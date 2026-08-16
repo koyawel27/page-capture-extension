@@ -1,0 +1,422 @@
+// PageCapture end-to-end test runner (extension page, test build only — DECISIONS.md D013).
+//
+// Drives the real pipeline: CAPTURE_START -> content bridge -> captureVisibleTab ->
+// stitch -> GET_CAPTURE, then verifies pixels against the deterministic fixture
+// geometry (tests/fixtures/fixtures.css: 496px color band + 4px black sentinel = 500px cycle).
+//
+// Message strings are duplicated here instead of importing src/shared so the runner
+// stays a standalone page; keep in sync with src/shared/messages.js.
+
+const params = new URLSearchParams(location.search);
+const BASE = params.get('base'); // e.g. http://127.0.0.1:PORT/fixture/
+const REPORT_URL = params.get('report'); // e.g. http://127.0.0.1:PORT/report
+
+const BAND_COLORS = ['#e11d48', '#f59e0b', '#10b981', '#3b82f6', '#8b5cf6', '#ec4899', '#14b8a6', '#f97316'];
+const COLOR_TOL = 26; // per-channel tolerance for text antialiasing edges
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const logEl = document.getElementById('log');
+const logLines = [];
+function log(...args) {
+  logLines.push(args.join(' '));
+  logEl.textContent += args.join(' ') + '\n';
+  console.log('[e2e]', ...args);
+}
+
+const results = [];
+function record(name, pass, detail = '', extra = {}) {
+  results.push({ name, pass, detail, ...extra });
+  log(`${pass ? 'PASS' : 'FAIL'} ${name}${detail ? ' — ' + detail : ''}`);
+}
+
+// ---------------------------------------------------------------- harness helpers
+
+function waitForJobDone(jobId, timeoutMs = 180000) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      cleanup();
+      resolve({ timeout: true });
+    }, timeoutMs);
+    function listener(msg) {
+      if (msg?.type === 'JOB_DONE' && msg.jobId === jobId) {
+        cleanup();
+        resolve(msg);
+      }
+    }
+    function cleanup() {
+      clearTimeout(timer);
+      chrome.runtime.onMessage.removeListener(listener);
+    }
+    chrome.runtime.onMessage.addListener(listener);
+  });
+}
+
+async function requestCapture(mode, tabId) {
+  let ack;
+  try {
+    ack = await chrome.runtime.sendMessage({ type: 'CAPTURE_START', mode, tabId });
+  } catch (err) {
+    return { ok: false, code: 'SEND_FAILED', message: String(err?.message ?? err) };
+  }
+  if (!ack?.ok) return { ok: false, code: ack?.code, message: ack?.message };
+  const done = await waitForJobDone(ack.jobId);
+  if (done.timeout) return { ok: false, code: 'JOB_TIMEOUT', message: 'JOB_DONE never arrived' };
+  return done;
+}
+
+async function openFixture(path) {
+  const tab = await chrome.tabs.create({ url: BASE + path, active: true });
+  // Headless Chromium may ignore active:true on creation — force and verify.
+  try {
+    await chrome.tabs.update(tab.id, { active: true });
+  } catch (err) {
+    log('tabs.update active failed:', err?.message ?? err);
+  }
+  const all = await chrome.tabs.query({});
+  log(
+    'tabs:',
+    all.map((t) => `${t.id}${t.active ? '*' : ' '}${(t.url ?? '').slice(0, 48)}`).join(' | '),
+  );
+  // Wait for load; localhost fixtures can complete before a listener attaches,
+  // so poll tab.status instead of relying only on onUpdated events.
+  const loadDeadline = Date.now() + 8000;
+  while (Date.now() < loadDeadline) {
+    const t = await chrome.tabs.get(tab.id);
+    if (t.status === 'complete') break;
+    await sleep(150);
+  }
+  await sleep(400); // initial paint + fonts
+  return tab;
+}
+
+async function pageInfo(tabId) {
+  const [entry] = await chrome.scripting.executeScript({
+    target: { tabId },
+    func: () => {
+      const doc = document.scrollingElement || document.documentElement;
+      const body = document.body;
+      return {
+        h: Math.max(doc.scrollHeight, doc.clientHeight, body ? body.scrollHeight : 0),
+        vh: window.innerHeight,
+        vw: window.innerWidth,
+        dpr: window.devicePixelRatio,
+        scrollY: window.scrollY,
+        behavior: getComputedStyle(document.documentElement).scrollBehavior,
+        forcedBehavior: document.documentElement.style.scrollBehavior,
+      };
+    },
+  });
+  return entry.result;
+}
+
+async function claim(captureId) {
+  const reply = await chrome.runtime.sendMessage({ type: 'GET_CAPTURE', captureId });
+  if (!reply?.ok) throw new Error('GET_CAPTURE failed: ' + (reply?.code ?? 'unknown'));
+  return reply; // { dataUrl, meta }
+}
+
+async function toCanvas(dataUrl) {
+  const blob = await (await fetch(dataUrl)).blob();
+  const bitmap = await createImageBitmap(blob);
+  const canvas = document.createElement('canvas');
+  canvas.width = bitmap.width;
+  canvas.height = bitmap.height;
+  canvas.getContext('2d', { willReadFrequently: true }).drawImage(bitmap, 0, 0);
+  bitmap.close();
+  return canvas;
+}
+
+function pixel(canvas, x, y) {
+  const d = canvas.getContext('2d').getImageData(Math.round(x), Math.round(y), 1, 1).data;
+  return [d[0], d[1], d[2]];
+}
+
+function hexToRgb(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function assertColor(canvas, x, y, hex, tol = COLOR_TOL) {
+  const [r, g, b] = pixel(canvas, x, y);
+  const [er, eg, eb] = hexToRgb(hex);
+  return Math.abs(r - er) <= tol && Math.abs(g - eg) <= tol && Math.abs(b - eb) <= tol;
+}
+
+function isBlackish(canvas, x, y, threshold = 70) {
+  const [r, g, b] = pixel(canvas, x, y);
+  return r < threshold && g < threshold && b < threshold;
+}
+
+/** Run-length encoding of a pixel column — diagnostic for stitching alignment. */
+function columnRle(canvas, x, maxRuns = 40) {
+  const ctx = canvas.getContext('2d');
+  const data = ctx.getImageData(x, 0, 1, canvas.height).data;
+  const runs = [];
+  let start = 0;
+  for (let y = 1; y <= canvas.height; y++) {
+    const prev = y - 1;
+    const a = [data[prev * 4], data[prev * 4 + 1], data[prev * 4 + 2]];
+    const b = y < canvas.height ? [data[y * 4], data[y * 4 + 1], data[y * 4 + 2]] : null;
+    const same = b && Math.abs(a[0] - b[0]) <= 12 && Math.abs(a[1] - b[1]) <= 12 && Math.abs(a[2] - b[2]) <= 12;
+    if (!same) {
+      runs.push({ y0: start, y1: y, rgb: a });
+      start = y;
+      if (runs.length >= maxRuns) break;
+    }
+  }
+  return runs.map((r) => `${r.y0}-${r.y1}:rgb(${r.rgb.join(',')})`).join(' ');
+}
+
+async function closeExtensionTabs() {
+  const tabs = await chrome.tabs.query({});
+  const mine = chrome.runtime.id;
+  await Promise.all(
+    tabs
+      .filter((t) => t.url?.startsWith('chrome-extension://' + mine + '/') && !t.url.includes('runner.html'))
+      .map((t) => chrome.tabs.remove(t.id).catch(() => {})),
+  );
+}
+
+async function cleanupTab(tab) {
+  await chrome.tabs.remove(tab.id).catch(() => {});
+  await closeExtensionTabs();
+}
+
+// ---------------------------------------------------------------- tests
+
+async function runBandTest(name, path, opts = {}) {
+  const { verifyBands = true, expectTruncated = false, expectSegments = null, headerHeight = 0, lenientHeight = false } = opts;
+  let tab;
+  try {
+    tab = await openFixture(path);
+    const before = await pageInfo(tab.id);
+    const done = await requestCapture('fullpage', tab.id);
+    if (!done.ok) {
+      record(name, false, `capture failed: ${done.code} ${done.detail ?? done.message ?? ''}`);
+      return;
+    }
+    const cap = await claim(done.captureId);
+    const after = await pageInfo(tab.id);
+    const canvas = await toCanvas(cap.dataUrl);
+    const meta = cap.meta;
+    const problems = [];
+
+    const expectedH = Math.round(after.h * after.dpr);
+    if (lenientHeight) {
+      // Truncation/h-scrollbar cases: covered height may be short of page height,
+      // but never beyond it, and never missing large chunks.
+      if (canvas.height > expectedH + 2 || canvas.height < expectedH - 60) {
+        problems.push(`height ${canvas.height} not within [${expectedH - 60}, ${expectedH + 2}]`);
+      }
+    } else if (Math.abs(canvas.height - expectedH) > 2) {
+      problems.push(`height ${canvas.height} != expected ${expectedH} (page ${after.h} @dpr ${after.dpr})`);
+    }
+    const maxW = Math.round(after.vw * after.dpr);
+    const minW = Math.round((after.vw - 40) * after.dpr);
+    if (canvas.width < minW || canvas.width > maxW) {
+      problems.push(`width ${canvas.width} outside [${minW}, ${maxW}] (viewport ${after.vw})`);
+    }
+    if (meta.width !== canvas.width || meta.height !== canvas.height) {
+      problems.push(`meta dims ${meta.width}x${meta.height} != canvas ${canvas.width}x${canvas.height}`);
+    }
+    if (expectTruncated !== null && meta.truncated !== expectTruncated) {
+      problems.push(`truncated=${meta.truncated}, expected ${expectTruncated}`);
+    }
+    if (expectSegments !== null && meta.segments !== expectSegments) {
+      problems.push(`segments ${meta.segments}, expected ${expectSegments}`);
+    }
+    // Page state restored: scroll back at the original position, no forced inline style.
+    if (Math.abs(after.scrollY - before.scrollY) > 1) {
+      problems.push(`scrollY not restored: ${before.scrollY} -> ${after.scrollY}`);
+    }
+    if (after.forcedBehavior === 'auto') {
+      problems.push('inline scroll-behavior still forced to auto');
+    }
+    if (meta.bytes < 2000) problems.push(`suspiciously small PNG: ${meta.bytes} bytes`);
+
+    if (verifyBands) {
+      const x = Math.floor(canvas.width * 0.75);
+      const bandCount = opts.bandCount;
+      for (let i = 0; i < bandCount; i++) {
+        const bandY = headerHeight + i * 500 + 400; // lower half of the band, clear of labels
+        const sentY = headerHeight + i * 500 + 498; // sentinel center
+        if (!assertColor(canvas, x, bandY * after.dpr, BAND_COLORS[i % 8])) {
+          problems.push(
+            `band ${i}: color at y=${bandY} is rgb(${pixel(canvas, x, bandY * after.dpr)}) expected ${BAND_COLORS[i % 8]}`,
+          );
+          problems.push(`column x=${x} runs: ` + columnRle(canvas, x, 50));
+          break;
+        }
+        if (!isBlackish(canvas, x, sentY * after.dpr)) {
+          problems.push(`band ${i}: sentinel at y=${sentY} not black (rgb(${pixel(canvas, x, sentY * after.dpr)})) — segment misalignment`);
+          break;
+        }
+      }
+    }
+
+    record(name, problems.length === 0, problems.join('; '), {
+      segments: meta.segments,
+      durationMs: meta.durationMs,
+      size: `${canvas.width}x${canvas.height}`,
+    });
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}`);
+  } finally {
+    if (tab) await cleanupTab(tab);
+  }
+}
+
+async function testVisibleCapture() {
+  const name = 'visible: short page';
+  let tab;
+  try {
+    tab = await openFixture('short.html');
+    const info = await pageInfo(tab.id);
+    const done = await requestCapture('visible', tab.id);
+    if (!done.ok) {
+      record(name, false, `capture failed: ${done.code}`);
+      return;
+    }
+    const cap = await claim(done.captureId);
+    const canvas = await toCanvas(cap.dataUrl);
+    const problems = [];
+    const expectedH = Math.round(info.vh * info.dpr);
+    if (Math.abs(canvas.height - expectedH) > 2) problems.push(`height ${canvas.height} != viewport ${expectedH}`);
+    if (!assertColor(canvas, Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), '#1d4ed8')) {
+      problems.push(`center pixel rgb(${pixel(canvas, Math.floor(canvas.width / 2), Math.floor(canvas.height / 2))}) != #1d4ed8`);
+    }
+    record(name, problems.length === 0, problems.join('; '), { size: `${canvas.width}x${canvas.height}` });
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}`);
+  } finally {
+    if (tab) await cleanupTab(tab);
+  }
+}
+
+async function testLazyContent() {
+  const name = 'fullpage: lazy-loaded slots turn green when scrolled';
+  let tab;
+  try {
+    tab = await openFixture('lazy-images.html');
+    const done = await requestCapture('fullpage', tab.id);
+    if (!done.ok) {
+      record(name, false, `capture failed: ${done.code}`);
+      return;
+    }
+    const cap = await claim(done.captureId);
+    const after = await pageInfo(tab.id);
+    const canvas = await toCanvas(cap.dataUrl);
+    const problems = [];
+    const expectedH = Math.round(after.h * after.dpr);
+    if (Math.abs(canvas.height - expectedH) > 2) problems.push(`height ${canvas.height} != ${expectedH}`);
+    // Slot geometry: 64px header, then 14 slots of 300px with 24px collapsed margins.
+    // The last slot's bottom edge sits 24px above the page bottom.
+    const lastSlotCenter = after.h - 24 - 150;
+    const x = Math.floor(canvas.width * 0.75);
+    if (!assertColor(canvas, x, Math.round(lastSlotCenter * after.dpr), '#059669', 30)) {
+      problems.push(
+        `last slot not green at y≈${lastSlotCenter}: rgb(${pixel(canvas, x, Math.round(lastSlotCenter * after.dpr))}) — lazy load not triggered by scrolling`,
+      );
+    }
+    record(name, problems.length === 0, problems.join('; '), { segments: cap.meta.segments });
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}`);
+  } finally {
+    if (tab) await cleanupTab(tab);
+  }
+}
+
+async function testRestrictedPage() {
+  const name = 'restricted page rejected with UNSUPPORTED_PAGE';
+  try {
+    const tab = await chrome.tabs.create({ url: 'about:blank', active: true });
+    await sleep(300);
+    const done = await requestCapture('fullpage', tab.id);
+    const pass = !done.ok && done.code === 'UNSUPPORTED_PAGE';
+    record(name, pass, `code=${done.code}`);
+    await chrome.tabs.remove(tab.id).catch(() => {});
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}`);
+  }
+}
+
+async function testConcurrentRejected() {
+  const name = 'second capture while busy is rejected';
+  let tab;
+  try {
+    tab = await openFixture('medium.html');
+    const ack = await chrome.runtime.sendMessage({ type: 'CAPTURE_START', mode: 'fullpage', tabId: tab.id });
+    if (!ack?.ok) {
+      record(name, false, 'first capture did not start');
+      return;
+    }
+    await sleep(150); // job is now mid-flight
+    const second = await chrome.runtime.sendMessage({ type: 'CAPTURE_START', mode: 'fullpage', tabId: tab.id });
+    const pass = second?.ok === false && second.code === 'CAPTURE_IN_PROGRESS';
+    await waitForJobDone(ack.jobId); // let the first finish
+    record(name, pass, `second.code=${second?.code}`);
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}`);
+  } finally {
+    if (tab) await cleanupTab(tab);
+  }
+}
+
+// ---------------------------------------------------------------- main
+
+async function main() {
+  log('runner starting; base =', BASE);
+  await testVisibleCapture();
+  await runBandTest('fullpage: short page (single segment)', 'short.html', { verifyBands: false, expectSegments: 1 });
+  await runBandTest('fullpage: exactly one viewport tall', 'one-viewport.html', { verifyBands: false, expectSegments: 1 });
+  await runBandTest('fullpage: slightly taller than viewport', 'slightly-taller.html', { verifyBands: false, expectSegments: 2 });
+  await runBandTest('fullpage: medium 4000px', 'medium.html', { bandCount: 8, headerHeight: 64 });
+  await runBandTest('fullpage: tall 10500px (acceptance)', 'tall-10000.html', { bandCount: 21, headerHeight: 64 });
+  await runBandTest('fullpage: page grows mid-capture', 'dynamic-height.html', { bandCount: 10, headerHeight: 64 });
+  await runBandTest('fullpage: CSS smooth scrolling overridden', 'smooth-scroll.html', { bandCount: 10, headerHeight: 64 });
+  await runBandTest('fullpage: sticky header (repetition tolerated)', 'sticky-header.html', {
+    verifyBands: false,
+    headerHeight: 64,
+  });
+  await runBandTest('fullpage: fixed footer + floating button', 'fixed-overlay.html', { verifyBands: false });
+  await runBandTest('fullpage: horizontal overflow (partial support)', 'horizontal-overflow.html', {
+    verifyBands: false,
+    expectTruncated: null, // either outcome allowed; must not corrupt
+    lenientHeight: true,
+  });
+  await testLazyContent();
+  await testRestrictedPage();
+  await testConcurrentRejected();
+
+  const summary = {
+    pass: results.filter((r) => r.pass).length,
+    fail: results.filter((r) => !r.pass).length,
+  };
+  log(`SUMMARY ${summary.pass} passed, ${summary.fail} failed`);
+  await postReport(summary);
+}
+
+async function postReport(summary) {
+  try {
+    await fetch(REPORT_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        results,
+        summary,
+        logs: logLines,
+        userAgent: navigator.userAgent,
+        finishedAt: new Date().toISOString(),
+      }),
+    });
+  } catch (err) {
+    console.error('report POST failed', err);
+    document.title = 'REPORT_FAILED';
+  }
+}
+
+// The report must reach the harness even if a test crashes unexpectedly.
+main().catch(async (err) => {
+  record('runner', false, `runner crashed: ${err?.message ?? err}\n${err?.stack ?? ''}`);
+  await postReport({ pass: results.filter((r) => r.pass).length, fail: results.filter((r) => !r.pass).length + 1 });
+});

@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fixture: CSS smooth scrolling (bridge must force instant scrolling)</title>
+    <link rel="stylesheet" href="fixtures.css" />
+    <style>
+      html {
+        scroll-behavior: smooth;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page-header"><h1>Smooth-scroll page — capture must override scroll-behavior: smooth</h1></div>
+    <div id="bands"></div>
+    <script src="fixtures.js"></script>
+    <script>window.__fixtures.buildBands(10);</script>
+  </body>
+</html>

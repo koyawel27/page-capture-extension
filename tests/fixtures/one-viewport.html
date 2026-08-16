@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fixture: exactly one viewport tall (self-calibrating)</title>
+    <link rel="stylesheet" href="fixtures.css" />
+  </head>
+  <body>
+    <div id="fill" style="background: #7c2d12; color: #fff"></div>
+    <script>
+      // Resize to exactly the current viewport height, and keep tracking resizes
+      // (headless tab geometry can settle after load).
+      var fill = document.getElementById('fill');
+      function sizeToViewport() {
+        fill.style.height = window.innerHeight + 'px';
+      }
+      sizeToViewport();
+      window.addEventListener('resize', sizeToViewport);
+      fill.textContent = 'Exactly one viewport tall (' + window.innerHeight + 'px) — solid #7c2d12';
+      fill.style.display = 'flex';
+      fill.style.alignItems = 'center';
+      fill.style.justifyContent = 'center';
+      fill.style.fontWeight = '700';
+    </script>
+  </body>
+</html>

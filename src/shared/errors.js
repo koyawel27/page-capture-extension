@@ -9,6 +9,7 @@ export const ERR = {
   COMMS_TIMEOUT: 'COMMS_TIMEOUT',
   PAGE_UNLOADED: 'PAGE_UNLOADED',
   TAB_NOT_ACTIVE: 'TAB_NOT_ACTIVE',
+  CAPTURE_PERMISSION: 'CAPTURE_PERMISSION',
   CAPTURE_FAILED: 'CAPTURE_FAILED',
   PAGE_TOO_LARGE: 'PAGE_TOO_LARGE',
   STITCH_FAILED: 'STITCH_FAILED',
@@ -28,6 +29,8 @@ export const USER_MESSAGES = {
   [ERR.PAGE_UNLOADED]: 'The page navigated away during capture. Capture was cancelled.',
   [ERR.TAB_NOT_ACTIVE]:
     'The captured tab was switched away or closed during capture. Capture was cancelled — keep the tab in the foreground until capture finishes.',
+  [ERR.CAPTURE_PERMISSION]:
+    'Capture permission was not granted. Start captures by clicking the PageCapture toolbar button.',
   [ERR.CAPTURE_FAILED]: 'The browser refused the screenshot request. Please retry.',
   [ERR.PAGE_TOO_LARGE]:
     'This page is too tall to stitch into one image at full resolution. Try capturing it in parts.',
@@ -68,8 +71,14 @@ export function isCaptureQuotaError(error) {
   return /maximum number of captureVisibleTab|quota/i.test(text);
 }
 
+/** True when captureVisibleTab failed because the capture permission is missing. */
+export function isCapturePermissionError(error) {
+  const text = String(error?.message ?? error ?? '');
+  return /'<all_urls>'|activeTab.*permission|permission.*activeTab/i.test(text);
+}
+
 /** True when captureVisibleTab failed because the tab/window is not accessible. */
 export function isCaptureAccessError(error) {
   const text = String(error?.message ?? error ?? '');
-  return /cannot access|permission|activeTab|not visible|no capture target/i.test(text);
+  return /cannot access|not visible|no capture target|window.*occluded|occluded.*window/i.test(text);
 }

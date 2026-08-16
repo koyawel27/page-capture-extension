@@ -9,7 +9,7 @@
 // the foreground tab, then calls captureVisibleTab (paced to Chrome's quota).
 
 import { MSG, MODE } from '../shared/messages.js';
-import { CaptureError, ERR, isCaptureQuotaError, isCaptureAccessError } from '../shared/errors.js';
+import { CaptureError, ERR, isCaptureQuotaError, isCaptureAccessError, isCapturePermissionError } from '../shared/errors.js';
 import { analyzePageUrl } from '../shared/pages.js';
 import { hostFromUrl } from '../shared/naming.js';
 import { MAX_SEGMENTS, estimateSegmentCount } from '../shared/capture-plan.js';
@@ -112,7 +112,14 @@ async function runJob(job) {
     console.error('[PageCapture] capture failed:', err);
     const code = ce ? ce.code : ERR.INTERNAL;
     const message = ce ? ce.userMessage : 'Something went wrong. Please retry.';
-    broadcast({ type: MSG.JOB_DONE, jobId: job.id, ok: false, code, message });
+    broadcast({
+      type: MSG.JOB_DONE,
+      jobId: job.id,
+      ok: false,
+      code,
+      message,
+      detail: ce?.detail ?? String(err?.message ?? err),
+    });
     openPreview(job.captureId, { error: code });
   } finally {
     activeJob = null;
@@ -140,6 +147,7 @@ async function runVisibleCapture(job) {
 async function runFullPageCapture(job) {
   const startedAt = Date.now();
   let prepared = false;
+  let restored = false;
 
   try {
     await injectBridge(job.tabId);
@@ -198,6 +206,14 @@ async function runFullPageCapture(job) {
       });
     }
 
+    // All segments captured — restore the user's page BEFORE the heavy stitch,
+    // so the tab is usable again even if stitching is slow (and before JOB_DONE).
+    const restoreReply = await sendToTab(job.tabId, { type: MSG.PC_RESTORE });
+    restored = true;
+    if (!restoreReply?.ok) {
+      console.warn('[PageCapture] state restore did not acknowledge:', restoreReply?.error);
+    }
+
     // What the segments actually cover (bottom segments clamp; truncation cuts short).
     const coveredHeightCss = Math.min(pageHeight, lastActualY + viewportHeight);
 
@@ -220,11 +236,11 @@ async function runFullPageCapture(job) {
     openPreview(job.captureId);
     broadcast({ type: MSG.JOB_DONE, jobId: job.id, ok: true, captureId: job.captureId });
   } finally {
-    if (prepared) {
-      // Always attempt restore, even after failures (CAP-010/011).
-      const restored = await sendToTab(job.tabId, { type: MSG.PC_RESTORE });
-      if (!restored?.ok) {
-        console.warn('[PageCapture] state restore did not acknowledge:', restored?.error);
+    if (prepared && !restored) {
+      // Failure path: always attempt restore so the page is left usable (CAP-010/011).
+      const restoreReply = await sendToTab(job.tabId, { type: MSG.PC_RESTORE });
+      if (!restoreReply?.ok) {
+        console.warn('[PageCapture] state restore (failure path) did not acknowledge:', restoreReply?.error);
       }
     }
   }
@@ -291,6 +307,10 @@ async function capturePaced(job) {
         console.warn(`[PageCapture] capture quota hit (attempt ${attempt + 1}), backing off`);
         await sleep(CAPTURE_QUOTA_RETRY_DELAYS_MS[attempt]);
         continue;
+      }
+      if (isCapturePermissionError(err)) {
+        // activeTab was not granted (e.g. capture started without a user invocation).
+        throw new CaptureError(ERR.CAPTURE_PERMISSION, { detail: message, cause: err });
       }
       if (isCaptureAccessError(err)) {
         // Window occluded/minimized or tab switched since our check.

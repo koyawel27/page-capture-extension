@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fixture: slightly taller than viewport</title>
+    <link rel="stylesheet" href="fixtures.css" />
+  </head>
+  <body>
+    <div id="fill" style="background: #065f46; color: #fff"></div>
+    <script>
+      // Exactly viewport height + 300px: exercises the final partial segment.
+      var fill = document.getElementById('fill');
+      fill.style.height = window.innerHeight + 300 + 'px';
+      fill.textContent = 'Viewport + 300px — solid #065f46';
+      fill.style.display = 'flex';
+      fill.style.alignItems = 'center';
+      fill.style.justifyContent = 'center';
+      fill.style.fontWeight = '700';
+    </script>
+  </body>
+</html>

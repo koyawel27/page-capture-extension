@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fixture: page grows while scrolled (infinite-scroll simulation)</title>
+    <link rel="stylesheet" href="fixtures.css" />
+  </head>
+  <body>
+    <div class="page-header"><h1>Dynamic height — starts at 3000px, grows +2000px when you scroll past 2000px</h1></div>
+    <div id="bands"></div>
+    <div id="extra" hidden></div>
+    <script src="fixtures.js"></script>
+    <script>
+      (function () {
+        var grown = false;
+        window.__fixtures.buildBands(6); // 3000px
+        window.addEventListener(
+          'scroll',
+          function () {
+            if (grown || window.scrollY < 2000) return;
+            grown = true;
+            var extra = document.getElementById('extra');
+            extra.hidden = false;
+            // Appending 4 more bands extends the page to 5000px mid-capture.
+            // Start index 6 continues the color cycle (fixture geometry contract).
+            window.__fixtures.buildBands(4, 6);
+          },
+          { passive: true },
+        );
+        window.__fixtureGrown = function () {
+          return grown;
+        };
+      })();
+    </script>
+  </body>
+</html>

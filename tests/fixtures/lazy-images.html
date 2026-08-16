@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fixture: lazy-loaded content (slots turn green when scrolled into view)</title>
+    <link rel="stylesheet" href="fixtures.css" />
+  </head>
+  <body>
+    <div class="page-header"><h1>Lazy content — slots turn green when they enter the viewport</h1></div>
+    <div id="slots"></div>
+    <script>
+      (function () {
+        var host = document.getElementById('slots');
+        for (var i = 0; i < 14; i++) {
+          var slot = document.createElement('div');
+          slot.className = 'lazy-slot';
+          slot.textContent = 'Slot ' + i + ' — pending';
+          host.appendChild(slot);
+        }
+        // Second slot is loaded immediately; the rest only when scrolled to.
+        var observer = new IntersectionObserver(
+          function (entries) {
+            entries.forEach(function (entry) {
+              if (!entry.isIntersecting) return;
+              entry.target.classList.add('loaded');
+              entry.target.textContent = entry.target.textContent.replace('pending', 'loaded');
+              observer.unobserve(entry.target);
+            });
+          },
+          { rootMargin: '0px', threshold: 0.1 },
+        );
+        document.querySelectorAll('.lazy-slot').forEach(function (s) {
+          observer.observe(s);
+        });
+      })();
+    </script>
+  </body>
+</html>
