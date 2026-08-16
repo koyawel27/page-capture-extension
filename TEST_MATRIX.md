@@ -1,0 +1,87 @@
+# TEST_MATRIX
+
+Verification levels used throughout (per spec §29 — never claim more than was run):
+
+- **UT** — unit test, automated (`node --test "tests/unit/*.test.js"`)
+- **E2E** — automated end-to-end in headless Edge (`node tools/e2e/run-e2e.js`),
+  driving the real extension pipeline over loopback-served fixtures
+- **Manual** — requires a human in a real browser; instructions below
+
+Last automated run (this session): **29/29 UT, 15/15 E2E** on
+HeadlessEdge/Chromium 151, Windows 10, DPR 1.
+
+## Automated unit tests (UT)
+
+| Area | Covered | Result |
+|---|---|---|
+| Scroll target math | shorter/exact/slightly-taller/exact-multiple/1px-remainder/10,000 px pages; contiguity+completeness invariants; invalid inputs | pass |
+| Canvas planning | scale mapping, rounding, side/area limits | pass |
+| Estimation | segment estimates incl. defensive zero viewport | pass |
+| Page policy | allowed http/https/file, restricted schemes, stores, PDF, empty | pass |
+| Naming | filename format, host sanitizing | pass |
+| Errors | every code has a user message; classification (instance, cross-realm, quota/access/permission strings) | pass |
+
+## Automated end-to-end (E2E)
+
+Pixel-level verification uses deterministic fixtures (496 px color band + 4 px black
+sentinel = 500 px cycle; `tests/fixtures/`).
+
+| # | Scenario | Expected | Result |
+|---|---|---|---|
+| 1 | Visible capture, short page | viewport-sized PNG, correct center pixel | pass |
+| 2 | Full page, shorter than viewport | 1 segment, exact height | pass |
+| 3 | Full page, exactly one viewport | 1 segment, height == innerHeight | pass |
+| 4 | Full page, viewport + 300 px | 2 segments (full step + clamped final), exact height | pass |
+| 5 | Medium 4,000 px, 8 bands | all band colors at exact rows, all sentinels black at ±2 px, height exact, scroll restored, inline style clean | pass |
+| 6 | **Tall 10,564 px (acceptance)** | 16 segments, pixel-verified bands/sentinels end-to-end, height exact, state restored | pass |
+| 7 | Page grows +2,000 px mid-capture | follows growth, full coverage, truncated=false | pass |
+| 8 | CSS `scroll-behavior: smooth` | overridden during capture, restored after | pass |
+| 9 | Sticky header | succeeds; repetition tolerated (limitation #1) | pass |
+| 10 | Fixed footer + floating button | succeeds; repetition tolerated | pass |
+| 11 | Horizontal overflow | succeeds; decodable; height within tolerance; no corruption | pass |
+| 12 | Lazy-loaded slots | slots turn green as the capture scrolls; last slot verified green | pass |
+| 13 | Restricted page (about:blank) | rejected `UNSUPPORTED_PAGE` | pass |
+| 14 | Concurrent capture | second request rejected `CAPTURE_IN_PROGRESS` | pass |
+| 15 | Window resized mid-capture | aborts `WINDOW_RESIZED`, state restored | pass |
+
+Report artifact: `tests/e2e/.artifacts/e2e-report.json` (written by each run).
+
+## Manual test matrix (needs a human on real Chrome)
+
+Priority order. For each: load the unpacked extension, open the page, click the
+PageCapture toolbar button, choose **Capture full page**, and observe.
+
+| ID | Scenario | Where | Expected | Observed | Pass? |
+|---|---|---|---|---|---|
+| M-01 | Install unpacked in Chrome | `chrome://extensions` → Developer mode → Load unpacked → this folder | extension loads, no errors | _pending_ | |
+| M-02 | Popup on a normal site | any https page | two enabled buttons | _pending_ | |
+| M-03 | Full page, real content site (news article) | e.g. a long article | complete PNG, no seams, preview opens, page restored | _pending_ | |
+| M-04 | Preview controls | after any capture | zoom in/out/fit/100 %, keyboard Ctrl +/-, 0, 1 | _pending_ | |
+| M-05 | Download PNG | preview → Download | file saved as `PageCapture-…_<host>.png`, opens correctly | _pending_ | |
+| M-06 | Copy to clipboard | preview → Copy → paste into an editor | PNG pastes | _pending_ | |
+| M-07 | chrome:// page | `chrome://settings` | popup shows "cannot be captured" inline | _pending_ | |
+| M-08 | Chrome Web Store page | any store listing | blocked as restricted | _pending_ | |
+| M-09 | Local HTML file | `file://` to a fixture (enable "Allow access to file URLs") | capture works; without the setting a clear error appears | _pending_ | |
+| M-10 | DPR > 1 display (laptop HiDPI, or zoom 125/150 %) | any long page | sharp 2× (or zoom-scaled) output, no seams | _pending_ | |
+| M-11 | Zoomed browser (Ctrl+wheel) at 80 %/125 % | long page | correct output dimensions, no scaling artifacts | _pending_ | |
+| M-12 | SPA (React/Vue app) | any SPA route | captures current view; scroll restored | _pending_ | |
+| M-13 | Switch tab mid-capture | start capture, click another tab quickly | error surfaced, page state restored on return | _pending_ | |
+| M-14 | Navigate mid-capture | start capture, press a link mid-scroll | clean error, no stuck state | _pending_ | |
+| M-15 | Video page (YouTube etc.) | video playing | frame or black area where video is (documented limitation) | _pending_ | |
+| M-16 | WebGL/canvas page (e.g. three.js demo) | any WebGL demo | content appears in output | _pending_ | |
+| M-17 | Very tall page (e.g. 50,000 px generator or long feed) | long real page | capture completes or truncation notice shown | _pending_ | |
+
+### What to send back after manual testing
+
+1. Which M-IDs passed/failed
+2. For failures: console errors from the page (F12), service-worker errors
+   (`chrome://extensions` → PageCapture → "service worker" link), and the produced
+   screenshot if it looks wrong
+3. The URL of any problematic page (public pages only)
+
+## Static review coverage
+
+All shipped code was written and re-reviewed in one pass; the self-audit
+(DECISIONS.md D017–D019 record its fixes) covered DPR math, off-by-one risks,
+final-segment handling, races, interruption, restoration, memory, permissions, and
+UX states. Unreviewed-by-human code paths: none known.

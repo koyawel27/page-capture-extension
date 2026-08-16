@@ -1,0 +1,62 @@
+# KNOWN_ISSUES
+
+Honest inventory of what does not work or only partially works in V1 (Phase A).
+None of these are hidden elsewhere; the preview surfaces truncation notices where
+applicable.
+
+## Known limitations (by design for V1)
+
+1. **Sticky headers / fixed footers / floating buttons repeat in every segment.**
+   They are viewport-positioned, so each captured segment contains a copy. Fixing
+   this reliably (capture once, then hide) is Phase C clean-capture work
+   (DECISIONS.md D014). Automated e2e covers the "capture succeeds, geometry
+   correct" part; the repetition itself is visible in the output.
+2. **Horizontal overflow: only the viewport-width slice is captured.** Pages wider
+   than the viewport are stitched vertically only. A horizontal scrollbar also
+   shrinks the scrollable range slightly, which can mark the result truncated
+   (`scroll-limited`) even though the missing strip is only the scrollbar height.
+3. **Custom scroll containers** (body locked to viewport height, inner `div` with
+   `overflow: auto`): the window cannot scroll, so only the outer viewport is
+   captured; the result is marked `scroll-limited` when content remains. Proper
+   support would require detecting and scrolling the inner container.
+4. **Segment cap = 50.** Extremely tall/infinite-scroll pages are captured up to
+   the cap and marked truncated (`segment-cap`).
+5. **Very tall pages beyond canvas limits** (side > 65,535 px or area > 2²⁸ px at
+   device resolution) fail with `PAGE_TOO_LARGE` instead of downscaling. A
+   downscaling or tiling strategy is Phase C.
+6. **Pacing is quota-bound:** Chrome allows 2 `captureVisibleTab` calls/second, so
+   full-page captures take ≈ 1 s per viewport segment (10,500 px page ≈ 10 s in
+   the automated environment). Not fixable from the extension; progress is shown.
+7. **Animations/videos may differ between segments.** CSS animations keep running;
+   each segment shows its own moment in time. Videos show a captured frame (or
+   black, depending on DRM/compositing). Pausing is Phase C.
+8. **Tab switch race:** the foreground check runs immediately before each capture,
+   but switching tabs in the milliseconds between check and capture could splice a
+   foreign frame. Not observed; inherently racy.
+9. **Mid-capture page shrink:** the loop keeps the largest observed page height,
+   so a page that shrinks may be over-marked truncated. Never produces gaps.
+10. **No explicit cancel button** in V1. Switching tabs, resizing the window, or
+    navigating away cancels with a clear error. (Intentional cancel is Phase C.)
+11. **PDF viewer pages are rejected** (content scripts cannot run there).
+12. **DPR > 1 and browser zoom** are handled via the derived scale (D007) and
+    verified only at DPR 1 in automation — manual validation on a HiDPI/zoomed
+    environment is still pending (see TEST_MATRIX.md).
+
+## Not-yet-tested (no automated coverage, no manual report yet)
+
+- HiDPI / DPR 1.5 / 2 / browser zoom ≠ 100 % (design handles it; unverified)
+- Real Chrome on the owner's machine (all automated runs used headless Edge)
+- file:// pages (require the "Allow access to file URLs" setting)
+- WebGL/canvas-heavy pages, DRM video, cross-origin iframe pixels (captureVisibleTab
+  captures composited output, so these *should* be fine; unverified)
+- SPA route changes during capture
+
+## Verified non-issues (checked by automated e2e)
+
+- Exact-fit and 1 px remainder pages (final partial segment)
+- Pages growing mid-capture (lazy load / infinite-scroll simulation)
+- CSS smooth-scrolling pages (forced instant scrolling + style restoration)
+- Scroll position restoration and inline-style cleanup after every capture
+- Window resize mid-capture → clean abort with restore
+- Concurrent captures rejected
+- Restricted pages rejected

@@ -132,6 +132,7 @@
     return {
       actualY: window.scrollY, // the truth the stitcher must use (browser clamps at max scroll)
       pageHeight: metrics.pageHeight,
+      viewportWidth: metrics.viewportWidth,
       viewportHeight: metrics.viewportHeight,
     };
   }

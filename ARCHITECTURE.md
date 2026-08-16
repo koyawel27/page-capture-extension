@@ -1,0 +1,109 @@
+# ARCHITECTURE
+
+## Overview
+
+PageCapture is a Manifest V3 Chrome extension with four execution contexts and no
+build step. All screenshot processing is local.
+
+```mermaid
+flowchart LR
+    subgraph Browser UI
+        P[Popup<br/>src/popup]
+        V[Preview page<br/>src/preview]
+    end
+    subgraph Extension
+        SW[Service worker<br/>src/background]
+        CB[Content bridge<br/>src/content]
+    end
+    T[Web page tab]
+
+    P -- "CAPTURE_START" --> SW
+    SW -- "executeScript" --> CB
+    SW <-- "PC_PREPARE / PC_SCROLL_TO / PC_RESTORE" --> CB
+    CB -- scrolls --> T
+    SW -- "captureVisibleTab (segments)" --> T
+    SW -- "OffscreenCanvas stitch" --> SW
+    SW -- "open tab + GET_CAPTURE" --> V
+    V -- "download anchor / clipboard" --> User
+```
+
+## Modules
+
+| Module | Context | Responsibility |
+|---|---|---|
+| `src/popup/popup.{html,js,css}` | popup | User-facing capture commands; fast inline validation of the active tab URL; progress display while open |
+| `src/background/service-worker.js` | service worker | Message routing only (`CAPTURE_START`, `GET_STATUS`, `GET_CAPTURE`) |
+| `src/background/capture-job.js` | service worker | Capture orchestration: validation, injection, scroll/capture loop, pacing, state restore, error taxonomy, preview hand-off |
+| `src/background/stitcher.js` | service worker | Pixel work: decode segment PNGs, derive scale, stitch on `OffscreenCanvas`, encode PNG data URL |
+| `src/content/capture-bridge.js` | content script (injected on demand) | Measure page; preserve/restore scroll state; force instant scrolling; scroll-and-settle with actual-position reporting |
+| `src/preview/preview.{html,js,css}` | extension page | Render capture; zoom/fit/100%; PNG download; clipboard copy; truncation/error notices |
+| `src/shared/messages.js` | all extension contexts | Message type constants |
+| `src/shared/capture-plan.js` | SW + Node tests | Pure planning math (scroll targets, canvas size, limits) |
+| `src/shared/errors.js` | all | `CaptureError` taxonomy + user-facing messages + Chrome error classifiers |
+| `src/shared/pages.js` | popup + SW | Restricted-page policy |
+| `src/shared/naming.js` | preview + tests | Filename construction |
+
+The content bridge is deliberately self-contained (content scripts injected via
+`chrome.scripting` cannot use ES module imports; DECISIONS.md D003) and mirrors the
+`PC_*` message constants with a keep-in-sync comment.
+
+## Capture flow (full page)
+
+1. Popup resolves the active tab, checks the page policy inline, sends
+   `CAPTURE_START {mode:'fullpage', tabId}`, closes. (activeTab was granted when
+   the user opened the popup.)
+2. Service worker `startCaptureJob` re-validates (URL policy, no concurrent job),
+   creates a job, sets the toolbar badge, and runs the job asynchronously.
+3. Job injects `capture-bridge.js` into the tab and pings it.
+4. `PC_PREPARE`: bridge saves `{scrollX, scrollY, inline scroll-behavior of
+   html/body}` and forces `scroll-behavior: auto !important`; returns page metrics
+   (page size, viewport size).
+5. Scroll/capture loop (see CAPTURE_ENGINE_SPEC.md for the math):
+   - request scroll to the next target; bridge scrolls, waits for settle
+     (stability + 2 presented frames + lazy-load grace), replies with the **actual**
+     scroll position and the **live** viewport dimensions;
+   - viewport change > 1px → abort `WINDOW_RESIZED`;
+   - page height growth is adopted (lazy load / infinite scroll) up to 50 segments;
+   - no forward progress (custom scroll containers) → stop, mark `scroll-limited`
+     truncation;
+   - verify the tab is still the foreground tab; capture via
+     `tabs.captureVisibleTab` (paced ≥ 600 ms; quota errors retried with backoff).
+6. `PC_RESTORE`: bridge scrolls back to the saved position and restores inline
+   styles (this happens before stitching, so the user gets their page back ASAP).
+7. Stitcher decodes segments, derives `scale = firstSegmentHeight / viewportCssHeight`
+   (D007), draws each segment at `round(yCss * scale)` on an `OffscreenCanvas`
+   (canvas clipping handles the final partial segment), encodes PNG.
+8. Artifact stored in SW memory; preview tab opens; preview claims the artifact via
+   `GET_CAPTURE`; `JOB_DONE` is broadcast.
+
+Visible-area capture skips 3–6 and captures once.
+
+## Preview / export flow
+
+- Preview reads `?id=<captureId>` (or `?error=<code>`), claims the artifact,
+  renders it with zoom (fit/100%/±/keyboard), shows dimensions, size, source, and
+  duration.
+- Download: `<a download>` with the data URL (no `downloads` permission, D011).
+- Copy: `navigator.clipboard.write` with a `ClipboardItem` (requires the
+  `clipboardWrite` permission for reliability without focus quirks).
+
+## Error flow
+
+Every failure maps to one `CaptureError` code (`src/shared/errors.js`): the user
+sees a concise message (popup inline or the preview error view); the technical
+detail goes to the service-worker console. Errors after the popup has closed open
+the preview page in error mode. Failed jobs always attempt state restore.
+
+## Permission model
+
+See PRIVACY_SECURITY.md for the permissions table with justifications.
+Summary: `activeTab` + `scripting` + `clipboardWrite`; no host permissions; nothing
+persistent. Content script is injected only into the tab the user invoked, only for
+the duration of a capture.
+
+## Service-worker lifetime
+
+MV3 workers are idle-killed after ~30 s. During a capture, messaging and API calls
+occur at least once per second, keeping the worker alive in practice. Artifacts live
+in worker memory only until the preview tab claims them; if the worker dies before
+the claim, the preview shows a clear "capture unavailable, retry" message (D010).

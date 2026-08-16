@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 
 import { buildPngFilename, sanitizeHost, hostFromUrl } from '../../src/shared/naming.js';
 import { analyzePageUrl } from '../../src/shared/pages.js';
-import { CaptureError, ERR, USER_MESSAGES, isCaptureQuotaError, isCaptureAccessError } from '../../src/shared/errors.js';
+import { CaptureError, ERR, USER_MESSAGES, isCaptureQuotaError, isCaptureAccessError, isCapturePermissionError } from '../../src/shared/errors.js';
 
 // ---------------------------------------------------------------- naming
 
@@ -97,10 +97,15 @@ test('CaptureError.is recognizes instances and cross-realm shapes', () => {
   assert.equal(CaptureError.is(null), false);
 });
 
-test('quota/access classifiers match Chrome error strings', () => {
+test('quota/access/permission classifiers match Chrome error strings', () => {
   assert.equal(isCaptureQuotaError(new Error('The maximum number of captureVisibleTab calls has been reached.')), true);
   assert.equal(isCaptureQuotaError(new Error('boom')), false);
   assert.equal(isCaptureAccessError(new Error('Cannot access contents of the page.')), true);
-  assert.equal(isCaptureAccessError(new Error('permission denied')), true);
+  assert.equal(isCaptureAccessError(new Error('permission denied')), false); // permission has its own classifier
+  assert.equal(
+    isCapturePermissionError(new Error("Either the '<all_urls>' or 'activeTab' permission is required.")),
+    true,
+  );
+  assert.equal(isCapturePermissionError(new Error('boom')), false);
   assert.equal(isCaptureAccessError(new Error('The maximum number of captureVisibleTab calls has been reached.')), false);
 });

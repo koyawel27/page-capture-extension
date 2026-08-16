@@ -1,0 +1,88 @@
+# PageCapture
+
+A privacy-first Chrome (Manifest V3) extension for webpage screenshots: capture the
+**visible area** or the **entire scrolling page** as one correctly stitched,
+full-resolution PNG. Everything is processed locally — no account, no uploads, no
+analytics, no backend.
+
+## Install (unpacked, developer mode)
+
+1. Open `chrome://extensions`
+2. Enable **Developer mode** (top right)
+3. Click **Load unpacked** and select this folder (`page-capture-extension`)
+
+Requires Chrome 114+ (or a current Chromium browser).
+
+## Use
+
+1. Open the page you want to capture
+2. Click the PageCapture toolbar icon
+3. Choose **Capture full page** or **Capture visible area**
+4. The page scrolls itself briefly (full-page mode), then a preview opens
+5. Download the PNG or copy it to the clipboard
+
+Note: keep the tab in the foreground and the window size fixed while a capture
+runs; both interruptions cancel the capture safely with a clear message.
+
+For `file://` pages, enable "Allow access to file URLs" for PageCapture in
+`chrome://extensions`.
+
+## Repository layout
+
+```
+manifest.json            MV3 manifest (activeTab + scripting + clipboardWrite only)
+src/
+  popup/                 toolbar popup (capture commands)
+  background/            service worker: routing, capture orchestration, stitching
+  content/               capture bridge (injected on demand per capture)
+  preview/               screenshot preview: zoom, download, clipboard
+  shared/                message protocol, planning math, errors, policies
+tests/
+  unit/                  node:test unit tests (pure modules)
+  fixtures/              deterministic HTML test pages (also for manual testing)
+  e2e/.artifacts/        generated test build + reports (gitignored)
+tools/
+  generate-icons.js      regenerates icons/ (Node built-ins only)
+  e2e/                   headless end-to-end harness (test-only extension build)
+*.md                    project documentation (see below)
+```
+
+## Development
+
+No build step, no dependencies, no bundler — the repo loads as-is.
+
+```bash
+# unit tests (29)
+node --test "tests/unit/*.test.js"
+
+# end-to-end suite (launches headless Edge/Chromium; 15 tests)
+node tools/e2e/run-e2e.js
+
+# regenerate icons after editing tools/generate-icons.js
+node tools/generate-icons.js
+```
+
+The e2e harness builds a **test-only** copy of the extension with a patched
+manifest (adds `<all_urls>` because `activeTab` cannot be granted headlessly —
+`captureVisibleTab` rejects narrow host permissions). The shipping manifest is
+never modified. See DECISIONS.md D013.
+
+## Documentation
+
+| File | Contents |
+|---|---|
+| PROJECT_BRIEF.md | purpose, users, scope, philosophy |
+| REQUIREMENTS.md | requirement IDs (CAP/EXP/PRV/UX/…) with status |
+| DECISIONS.md | D001+ architecture/product decisions (append-only) |
+| ARCHITECTURE.md | modules, contexts, data flow, permission model |
+| CAPTURE_ENGINE_SPEC.md | the capture subsystem in detail |
+| PRIVACY_SECURITY.md | data handling, permission justifications |
+| TEST_MATRIX.md | automated results + manual test instructions |
+| ROADMAP.md | Phase A/B/C and future direction |
+| KNOWN_ISSUES.md | honest limitations inventory |
+| HANDOFF.md | status and continuation guide for future engineers |
+
+## License / brand
+
+Independent design; not affiliated with, nor derived from, GoFullPage, Snappy
+Capture, Awesome Screenshot, or FireShot. Licensing to be decided by the owner.

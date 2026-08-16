@@ -362,6 +362,32 @@ async function testConcurrentRejected() {
   }
 }
 
+async function testWindowResizeAborts() {
+  const name = 'window resize mid-capture aborts with WINDOW_RESIZED';
+  let tab;
+  try {
+    tab = await openFixture('medium.html');
+    const ack = await chrome.runtime.sendMessage({ type: 'CAPTURE_START', mode: 'fullpage', tabId: tab.id });
+    if (!ack?.ok) {
+      record(name, false, 'first capture did not start');
+      return;
+    }
+    // Resize while the job is mid-flight; the guard should abort the job cleanly.
+    // Anchor at (0,0): headless virtual screens reject off-screen window bounds.
+    const win = await chrome.windows.getCurrent();
+    await sleep(1500);
+    await chrome.windows.update(win.id, { left: 0, top: 0, width: 900, height: 650 });
+    const done = await waitForJobDone(ack.jobId);
+    const pass = done.ok === false && done.code === 'WINDOW_RESIZED';
+    await chrome.windows.update(win.id, { left: 0, top: 0, width: 1200, height: 800 });
+    record(name, pass, `code=${done.code}`);
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}`);
+  } finally {
+    if (tab) await cleanupTab(tab);
+  }
+}
+
 // ---------------------------------------------------------------- main
 
 async function main() {
@@ -387,6 +413,7 @@ async function main() {
   await testLazyContent();
   await testRestrictedPage();
   await testConcurrentRejected();
+  await testWindowResizeAborts();
 
   const summary = {
     pass: results.filter((r) => r.pass).length,

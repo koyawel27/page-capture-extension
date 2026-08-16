@@ -152,6 +152,12 @@ function render({ dataUrl: url, meta: m }) {
     (m.durationMs ? ` · ${(m.durationMs / 1000).toFixed(1)}s` : '');
 
   els.truncatedNote.hidden = !m.truncated;
+  if (m.truncated) {
+    els.truncatedNote.textContent =
+      m.truncatedReason === 'scroll-limited'
+        ? 'This page could not be scrolled any further (custom scroll container or overflow layout) — only the top portion could be captured.'
+        : 'The page exceeded the maximum capture size — the top portion is shown.';
+  }
   document.title = `${filename} — PageCapture`;
 }
 

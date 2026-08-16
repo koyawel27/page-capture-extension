@@ -88,9 +88,14 @@ Append-only; never edit or delete an entry (supersede with a new entry instead).
 - **D013 — Automated e2e via headless Chromium (Edge) with a test-only manifest variant.**
   `activeTab` requires a user gesture that cannot be simulated headlessly, so the e2e
   build script copies the shipping tree and patches the manifest to add
-  `host_permissions: ["http://127.0.0.1/*"]` (fixtures are served from a loopback
-  HTTP server). The shipping manifest is untouched. The runner page drives the same
-  `CAPTURE_START` message the popup uses, so the tested path is the real pipeline.
+  `host_permissions: ["<all_urls>"]`. Empirically (Edge 151 headless), narrow host
+  permissions do NOT satisfy `captureVisibleTab` — it accepts only `activeTab` or
+  `<all_urls>` ("Either the '<all_urls>' or 'activeTab' permission is required").
+  The shipping manifest is untouched and uses `activeTab` (granted by the popup
+  click). The runner page drives the same `CAPTURE_START` message the popup uses,
+  so the tested path is the real pipeline. The harness navigates to the runner page
+  via a CDP WebSocket `Page.navigate` because `/json/new` silently downgrades
+  `chrome-extension://` URLs to about:blank.
 
 - **D014 — Known limitation, documented not hidden: fixed/sticky elements repeat in
   every segment.** Solving this reliably is Phase C clean-capture work; pretending
@@ -102,3 +107,22 @@ Append-only; never edit or delete an entry (supersede with a new entry instead).
 
 - **D016 — PNG only in V1.** Lossless is required for UI/QA evidence; JPEG/PDF are
   Phase B export concerns.
+
+- **D017 — Restore page state immediately after the last segment, before stitching.**
+  The first implementation restored in a `finally` that ran after `JOB_DONE` was
+  broadcast, so observers (tests, future UI) could see the page still in capture
+  state. Restore now happens on the success path right after the capture loop ends,
+  with the `finally` kept as the failure-path fallback (guarded by a `restored` flag
+  so it never double-runs; the bridge is also idempotent via `savedState = null`).
+
+- **D018 — Window resize during capture aborts with `WINDOW_RESIZED`.** Segment
+  geometry (viewport height/width, derived scale) must stay consistent across the
+  capture; resizing mid-capture would produce mismatched bitmaps that cannot be
+  stitched without gaps. The bridge reports live viewport dimensions with every
+  scroll reply; a change of more than 1px aborts with a clear retry message rather
+  than producing a corrupt image. Verified by automated e2e.
+
+- **D019 — Truncation carries a reason (`segment-cap` | `scroll-limited`).** "Page
+  exceeded the segment cap" and "page could not scroll further" (custom scroll
+  containers) are different situations; the preview banner explains which one
+  happened instead of hiding the distinction.

@@ -26,6 +26,8 @@ NFR (non-functional), PER (performance), COM (compatibility).
 | CAP-013 | Concurrent captures are rejected with a clear message | implemented |
 | CAP-014 | Restricted browser pages (chrome://, Web Store, PDF viewer, …) are rejected with a friendly error | implemented |
 | CAP-015 | Tab switch or navigation during capture aborts safely with restore attempt | implemented |
+| CAP-016 | Browser window resize during capture aborts cleanly (WINDOW_RESIZED) instead of producing a corrupt image | implemented (e2e-verified) |
+| CAP-017 | Truncated captures are marked with a reason (segment cap vs unscrollable page) and surfaced in the preview | implemented |
 
 ## Functional — Preview
 

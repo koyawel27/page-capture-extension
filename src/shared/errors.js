@@ -9,6 +9,7 @@ export const ERR = {
   COMMS_TIMEOUT: 'COMMS_TIMEOUT',
   PAGE_UNLOADED: 'PAGE_UNLOADED',
   TAB_NOT_ACTIVE: 'TAB_NOT_ACTIVE',
+  WINDOW_RESIZED: 'WINDOW_RESIZED',
   CAPTURE_PERMISSION: 'CAPTURE_PERMISSION',
   CAPTURE_FAILED: 'CAPTURE_FAILED',
   PAGE_TOO_LARGE: 'PAGE_TOO_LARGE',
@@ -29,6 +30,8 @@ export const USER_MESSAGES = {
   [ERR.PAGE_UNLOADED]: 'The page navigated away during capture. Capture was cancelled.',
   [ERR.TAB_NOT_ACTIVE]:
     'The captured tab was switched away or closed during capture. Capture was cancelled — keep the tab in the foreground until capture finishes.',
+  [ERR.WINDOW_RESIZED]:
+    'The browser window was resized during capture. Capture was cancelled — please keep the window size fixed and retry.',
   [ERR.CAPTURE_PERMISSION]:
     'Capture permission was not granted. Start captures by clicking the PageCapture toolbar button.',
   [ERR.CAPTURE_FAILED]: 'The browser refused the screenshot request. Please retry.',

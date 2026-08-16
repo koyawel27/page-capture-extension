@@ -157,13 +157,15 @@ async function runFullPageCapture(job) {
 
     const metrics = prep.metrics;
     let pageHeight = metrics.pageHeight;
-    const viewportHeight = metrics.viewportHeight;
+    const viewportWidth = metrics.viewportWidth;
+    let viewportHeight = metrics.viewportHeight;
     job.segmentsEstimated = estimateSegmentCount(pageHeight, viewportHeight);
 
     /** @type {{dataUrl:string, yCss:number}[]} */
     const segments = [];
     let lastActualY = null;
     let truncated = false;
+    let truncatedReason = null;
 
     while (true) {
       if (lastActualY !== null && lastActualY + viewportHeight >= pageHeight - 0.5) {
@@ -171,6 +173,7 @@ async function runFullPageCapture(job) {
       }
       if (segments.length >= MAX_SEGMENTS) {
         truncated = true;
+        truncatedReason = 'segment-cap';
         break;
       }
       const maxScroll = Math.max(0, pageHeight - viewportHeight);
@@ -178,6 +181,17 @@ async function runFullPageCapture(job) {
 
       const scrolled = await sendToTab(job.tabId, { type: MSG.PC_SCROLL_TO, y: requestY });
       if (!scrolled?.ok) throw new CaptureError(ERR.COMMS_TIMEOUT, { detail: scrolled?.error });
+
+      // Segment sizes must stay consistent; a window resize mid-capture would
+      // produce mismatched bitmaps that cannot be stitched correctly.
+      if (
+        Math.abs((scrolled.viewportHeight ?? viewportHeight) - viewportHeight) > 1 ||
+        Math.abs((scrolled.viewportWidth ?? viewportWidth) - viewportWidth) > 1
+      ) {
+        throw new CaptureError(ERR.WINDOW_RESIZED, {
+          detail: `viewport ${viewportWidth}x${viewportHeight} -> ${scrolled.viewportWidth}x${scrolled.viewportHeight}`,
+        });
+      }
 
       if (scrolled.pageHeight > pageHeight) {
         pageHeight = scrolled.pageHeight; // page grew while scrolling (CAP-012)
@@ -189,6 +203,7 @@ async function runFullPageCapture(job) {
         // The page cannot scroll further than we already captured (custom scroll
         // container, clamped scrolling). Stop instead of capturing duplicates (D009).
         truncated = lastActualY + viewportHeight < pageHeight - 0.5;
+        truncatedReason = truncated ? 'scroll-limited' : null;
         break;
       }
 
@@ -230,6 +245,7 @@ async function runFullPageCapture(job) {
       scale: stitched.scale,
       segments: segments.length,
       truncated,
+      truncatedReason,
       startedAt,
     });
     storeCapture(job.captureId, stitched.dataUrl, meta);
@@ -321,7 +337,7 @@ async function capturePaced(job) {
   }
 }
 
-function buildMeta(job, { width, height, bytes, scale, segments, truncated, startedAt }) {
+function buildMeta(job, { width, height, bytes, scale, segments, truncated, truncatedReason = null, startedAt }) {
   return {
     mode: job.mode,
     url: job.url,
@@ -333,6 +349,7 @@ function buildMeta(job, { width, height, bytes, scale, segments, truncated, star
     scale,
     segments,
     truncated,
+    truncatedReason,
     capturedAt: new Date().toISOString(),
     durationMs: Date.now() - startedAt,
   };
