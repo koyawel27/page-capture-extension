@@ -1,0 +1,331 @@
+// Capture orchestration. One job at a time; the service worker routes CAPTURE_START
+// here and the job drives the pipeline described in CAPTURE_ENGINE_SPEC.md:
+//
+//   validate -> inject bridge -> prepare (save state) -> scroll/capture loop
+//            -> restore state -> stitch -> cache -> open preview -> broadcast done
+//
+// The scroll/capture handshake (D009): for each segment the SW asks the bridge to
+// scroll, waits for the bridge's ACTUAL settled position, checks the tab is still
+// the foreground tab, then calls captureVisibleTab (paced to Chrome's quota).
+
+import { MSG, MODE } from '../shared/messages.js';
+import { CaptureError, ERR, isCaptureQuotaError, isCaptureAccessError } from '../shared/errors.js';
+import { analyzePageUrl } from '../shared/pages.js';
+import { hostFromUrl } from '../shared/naming.js';
+import { MAX_SEGMENTS, estimateSegmentCount } from '../shared/capture-plan.js';
+import { stitchSegments, decodeImageInfo } from './stitcher.js';
+
+// Chrome enforces MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND = 2 (D008).
+const CAPTURE_MIN_INTERVAL_MS = 600;
+const CAPTURE_QUOTA_RETRY_DELAYS_MS = [1200, 2500];
+const TAB_MESSAGE_TIMEOUT_MS = 10000;
+
+/** @type {{id:string, captureId:string, mode:string, tabId:number, windowId:number,
+ *          startedAt:number, lastCaptureAt:number, segmentsDone:number,
+ *          segmentsEstimated:number}|null} */
+let activeJob = null;
+
+/** Latest capture artifact, kept in memory only (D010). @type {{id:string, dataUrl:string, meta:object}|null} */
+let lastCapture = null;
+let captureSeq = 0;
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export function getJobStatus() {
+  if (!activeJob) return { busy: false };
+  return {
+    busy: true,
+    jobId: activeJob.id,
+    mode: activeJob.mode,
+    segmentsDone: activeJob.segmentsDone,
+    segmentsEstimated: activeJob.segmentsEstimated,
+  };
+}
+
+export async function getCapture(id) {
+  if (!lastCapture || lastCapture.id !== id) {
+    return { ok: false, code: ERR.CAPTURE_UNAVAILABLE };
+  }
+  return { ok: true, dataUrl: lastCapture.dataUrl, meta: lastCapture.meta };
+}
+
+function broadcast(payload) {
+  // No listeners (popup closed, no preview yet) is normal — swallow that error.
+  chrome.runtime.sendMessage(payload).catch(() => {});
+}
+
+function setBadge(text, color = '#4f46e5') {
+  const badge = { text };
+  try {
+    if (text) chrome.action.setBadgeBackgroundColor({ color });
+    chrome.action.setBadgeText(badge);
+  } catch (err) {
+    console.warn('[PageCapture] badge update failed:', err);
+  }
+}
+
+/**
+ * Validate the request, create the job, and kick the async run.
+ * Resolves as soon as the job is accepted (or rejected with a CaptureError).
+ */
+export async function startCaptureJob({ mode, tabId }) {
+  if (activeJob) throw new CaptureError(ERR.CAPTURE_IN_PROGRESS);
+
+  let tab;
+  try {
+    tab = await chrome.tabs.get(tabId);
+  } catch (err) {
+    throw new CaptureError(ERR.NO_ACTIVE_TAB, { detail: `tabs.get(${tabId})`, cause: err });
+  }
+
+  const analysis = analyzePageUrl(tab.url);
+  if (!analysis.allowed) throw new CaptureError(ERR.UNSUPPORTED_PAGE, { detail: tab.url });
+
+  const now = Date.now();
+  activeJob = {
+    id: `job-${now}-${Math.random().toString(36).slice(2, 8)}`,
+    captureId: `cap-${now}-${++captureSeq}`,
+    mode,
+    tabId: tab.id,
+    windowId: tab.windowId,
+    url: tab.url,
+    title: tab.title || '',
+    startedAt: now,
+    lastCaptureAt: 0,
+    segmentsDone: 0,
+    segmentsEstimated: 1,
+  };
+  setBadge('\u2022'); // "recording" dot
+  runJob(activeJob).catch((err) => console.error('[PageCapture] job crashed:', err)); // runJob never rejects
+  return { jobId: activeJob.id, captureId: activeJob.captureId };
+}
+
+async function runJob(job) {
+  try {
+    if (job.mode === MODE.VISIBLE) {
+      await runVisibleCapture(job);
+    } else {
+      await runFullPageCapture(job);
+    }
+  } catch (err) {
+    const ce = CaptureError.is(err) ? err : null;
+    console.error('[PageCapture] capture failed:', err);
+    const code = ce ? ce.code : ERR.INTERNAL;
+    const message = ce ? ce.userMessage : 'Something went wrong. Please retry.';
+    broadcast({ type: MSG.JOB_DONE, jobId: job.id, ok: false, code, message });
+    openPreview(job.captureId, { error: code });
+  } finally {
+    activeJob = null;
+    setBadge('');
+  }
+}
+
+// ---------------------------------------------------------------- visible area
+
+async function runVisibleCapture(job) {
+  const startedAt = Date.now();
+  await assertTabForeground(job); // tab must be the active one we were invoked on
+  const dataUrl = await capturePaced(job);
+  const { width, height } = await decodeImageInfo(dataUrl);
+  const bytes = Math.round((dataUrl.length - 'data:image/png;base64,'.length) * 0.75);
+
+  const meta = buildMeta(job, { width, height, bytes, scale: null, segments: 1, truncated: false, startedAt });
+  storeCapture(job.captureId, dataUrl, meta);
+  openPreview(job.captureId);
+  broadcast({ type: MSG.JOB_DONE, jobId: job.id, ok: true, captureId: job.captureId });
+}
+
+// ----------------------------------------------------------------- full page
+
+async function runFullPageCapture(job) {
+  const startedAt = Date.now();
+  let prepared = false;
+
+  try {
+    await injectBridge(job.tabId);
+    const prep = await sendToTab(job.tabId, { type: MSG.PC_PREPARE });
+    if (!prep?.ok) throw new CaptureError(ERR.COMMS_TIMEOUT, { detail: prep?.error });
+    prepared = true;
+
+    const metrics = prep.metrics;
+    let pageHeight = metrics.pageHeight;
+    const viewportHeight = metrics.viewportHeight;
+    job.segmentsEstimated = estimateSegmentCount(pageHeight, viewportHeight);
+
+    /** @type {{dataUrl:string, yCss:number}[]} */
+    const segments = [];
+    let lastActualY = null;
+    let truncated = false;
+
+    while (true) {
+      if (lastActualY !== null && lastActualY + viewportHeight >= pageHeight - 0.5) {
+        break; // coverage complete
+      }
+      if (segments.length >= MAX_SEGMENTS) {
+        truncated = true;
+        break;
+      }
+      const maxScroll = Math.max(0, pageHeight - viewportHeight);
+      const requestY = lastActualY === null ? 0 : Math.min(lastActualY + viewportHeight, maxScroll);
+
+      const scrolled = await sendToTab(job.tabId, { type: MSG.PC_SCROLL_TO, y: requestY });
+      if (!scrolled?.ok) throw new CaptureError(ERR.COMMS_TIMEOUT, { detail: scrolled?.error });
+
+      if (scrolled.pageHeight > pageHeight) {
+        pageHeight = scrolled.pageHeight; // page grew while scrolling (CAP-012)
+        job.segmentsEstimated = Math.max(job.segmentsEstimated, estimateSegmentCount(pageHeight, viewportHeight));
+      }
+      const actualY = scrolled.actualY ?? 0;
+
+      if (lastActualY !== null && actualY <= lastActualY + 0.5) {
+        // The page cannot scroll further than we already captured (custom scroll
+        // container, clamped scrolling). Stop instead of capturing duplicates (D009).
+        truncated = lastActualY + viewportHeight < pageHeight - 0.5;
+        break;
+      }
+
+      await assertTabForeground(job);
+      const dataUrl = await capturePaced(job);
+      segments.push({ yCss: actualY, dataUrl });
+      lastActualY = actualY;
+      job.segmentsDone = segments.length;
+      broadcast({
+        type: MSG.JOB_PROGRESS,
+        jobId: job.id,
+        mode: job.mode,
+        segmentsDone: job.segmentsDone,
+        segmentsEstimated: job.segmentsEstimated,
+      });
+    }
+
+    // What the segments actually cover (bottom segments clamp; truncation cuts short).
+    const coveredHeightCss = Math.min(pageHeight, lastActualY + viewportHeight);
+
+    const stitched = await stitchSegments({
+      segments,
+      viewportHeightCss: viewportHeight,
+      coveredHeightCss,
+    });
+
+    const meta = buildMeta(job, {
+      width: stitched.width,
+      height: stitched.height,
+      bytes: stitched.bytes,
+      scale: stitched.scale,
+      segments: segments.length,
+      truncated,
+      startedAt,
+    });
+    storeCapture(job.captureId, stitched.dataUrl, meta);
+    openPreview(job.captureId);
+    broadcast({ type: MSG.JOB_DONE, jobId: job.id, ok: true, captureId: job.captureId });
+  } finally {
+    if (prepared) {
+      // Always attempt restore, even after failures (CAP-010/011).
+      const restored = await sendToTab(job.tabId, { type: MSG.PC_RESTORE });
+      if (!restored?.ok) {
+        console.warn('[PageCapture] state restore did not acknowledge:', restored?.error);
+      }
+    }
+  }
+}
+
+// ------------------------------------------------------------------ helpers
+
+async function injectBridge(tabId) {
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      files: ['src/content/capture-bridge.js'],
+    });
+  } catch (err) {
+    throw new CaptureError(ERR.INJECTION_FAILED, { detail: String(err?.message ?? err), cause: err });
+  }
+  const pong = await sendToTab(tabId, { type: MSG.PC_PING });
+  if (!pong?.ok) {
+    throw new CaptureError(ERR.INJECTION_FAILED, { detail: `bridge not responding: ${pong?.error}` });
+  }
+}
+
+function sendToTab(tabId, message) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve({ ok: false, error: `timeout after ${TAB_MESSAGE_TIMEOUT_MS}ms` }), TAB_MESSAGE_TIMEOUT_MS);
+    chrome.tabs.sendMessage(tabId, message, (response) => {
+      clearTimeout(timer);
+      if (chrome.runtime.lastError) {
+        resolve({ ok: false, error: chrome.runtime.lastError.message });
+        return;
+      }
+      resolve(response ?? { ok: false, error: 'no response (page navigated or bridge missing)' });
+    });
+  });
+}
+
+async function assertTabForeground(job) {
+  let tab;
+  try {
+    tab = await chrome.tabs.get(job.tabId);
+  } catch (err) {
+    throw new CaptureError(ERR.PAGE_UNLOADED, { detail: 'tab disappeared', cause: err });
+  }
+  if (!tab.active) throw new CaptureError(ERR.TAB_NOT_ACTIVE, { detail: `tab ${job.tabId} not active` });
+  job.windowId = tab.windowId;
+}
+
+/**
+ * captureVisibleTab with quota pacing and retry (D008). Never call twice within
+ * CAPTURE_MIN_INTERVAL_MS; on a quota error, back off and retry.
+ */
+async function capturePaced(job) {
+  const since = Date.now() - job.lastCaptureAt;
+  if (since < CAPTURE_MIN_INTERVAL_MS) await sleep(CAPTURE_MIN_INTERVAL_MS - since);
+
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const dataUrl = await chrome.tabs.captureVisibleTab(job.windowId, { format: 'png' });
+      job.lastCaptureAt = Date.now();
+      return dataUrl;
+    } catch (err) {
+      const message = String(err?.message ?? err);
+      if (isCaptureQuotaError(err) && attempt < CAPTURE_QUOTA_RETRY_DELAYS_MS.length) {
+        console.warn(`[PageCapture] capture quota hit (attempt ${attempt + 1}), backing off`);
+        await sleep(CAPTURE_QUOTA_RETRY_DELAYS_MS[attempt]);
+        continue;
+      }
+      if (isCaptureAccessError(err)) {
+        // Window occluded/minimized or tab switched since our check.
+        throw new CaptureError(ERR.TAB_NOT_ACTIVE, { detail: message, cause: err });
+      }
+      throw new CaptureError(ERR.CAPTURE_FAILED, { detail: message, cause: err });
+    }
+  }
+}
+
+function buildMeta(job, { width, height, bytes, scale, segments, truncated, startedAt }) {
+  return {
+    mode: job.mode,
+    url: job.url,
+    title: job.title,
+    host: hostFromUrl(job.url),
+    width,
+    height,
+    bytes,
+    scale,
+    segments,
+    truncated,
+    capturedAt: new Date().toISOString(),
+    durationMs: Date.now() - startedAt,
+  };
+}
+
+function storeCapture(captureId, dataUrl, meta) {
+  lastCapture = { id: captureId, dataUrl, meta };
+}
+
+function openPreview(captureId, extraQuery = {}) {
+  const params = new URLSearchParams({ id: captureId });
+  for (const [k, v] of Object.entries(extraQuery)) params.set(k, String(v));
+  chrome.tabs.create({ url: `src/preview/preview.html?${params.toString()}` }).catch((err) => {
+    console.error('[PageCapture] could not open preview tab:', err);
+  });
+}

@@ -1,0 +1,99 @@
+# REQUIREMENTS
+
+Status legend: `planned` (accepted, not yet implemented), `implemented` (code exists,
+verification level recorded in TEST_MATRIX.md), `partial` (exists with documented gaps),
+`deferred` (deliberately postponed).
+
+Requirement ID prefixes: CAP (capture), EXP (export), PRV (preview), UX, PRV-P (privacy),
+NFR (non-functional), PER (performance), COM (compatibility).
+
+## Functional — Capture
+
+| ID | Requirement | Status |
+|----|-------------|--------|
+| CAP-001 | Capture the currently visible viewport as a PNG | implemented |
+| CAP-002 | Capture the full scrolling page as one stitched PNG | implemented |
+| CAP-003 | Full-page capture determines page dimensions before scrolling | implemented |
+| CAP-004 | Full-page capture preserves page state (scroll position, scroll-behavior) before capture | implemented |
+| CAP-005 | Full-page capture scrolls programmatically and captures viewport-sized segments | implemented |
+| CAP-006 | Device pixel ratio is accounted for; output resolution matches native rendering | implemented |
+| CAP-007 | Segments are stitched without visible gaps or duplicate rows | implemented (automated e2e on fixtures) |
+| CAP-008 | The final partial viewport is handled correctly (no missing bottom section) | implemented |
+| CAP-009 | Original scroll position is restored after capture (success or failure) | implemented |
+| CAP-010 | Temporary page modifications are reverted after capture | implemented |
+| CAP-011 | Capture fails safely and restores state if interrupted mid-capture | implemented (error paths tested; mid-capture tab-close covered by error handling design) |
+| CAP-012 | Pages that grow while scrolling (lazy load, infinite scroll) are followed up to a segment cap | implemented (cap = 50 segments; result marked truncated) |
+| CAP-013 | Concurrent captures are rejected with a clear message | implemented |
+| CAP-014 | Restricted browser pages (chrome://, Web Store, PDF viewer, …) are rejected with a friendly error | implemented |
+| CAP-015 | Tab switch or navigation during capture aborts safely with restore attempt | implemented |
+
+## Functional — Preview
+
+| ID | Requirement | Status |
+|----|-------------|--------|
+| PRV-001 | Preview page shows the completed screenshot | implemented |
+| PRV-002 | Zoom in / zoom out | implemented |
+| PRV-003 | Fit-to-screen | implemented |
+| PRV-004 | 100% scale view | implemented |
+| PRV-005 | Image information (dimensions, file size, source, time) | implemented |
+| PRV-006 | Truncation notice when a page exceeded the capture cap | implemented |
+
+## Functional — Export
+
+| ID | Requirement | Status |
+|----|-------------|--------|
+| EXP-001 | Download as PNG with a useful filename | implemented |
+| EXP-002 | Copy PNG to clipboard where browser APIs permit | implemented |
+
+## Privacy
+
+| ID | Requirement | Status |
+|----|-------------|--------|
+| PRVN-001 | No network requests; screenshots never leave the device | implemented |
+| PRVN-002 | No screenshot persistence; captures live only in service-worker memory until claimed by the preview page | implemented |
+| PRVN-003 | No analytics, accounts, or identifiers | implemented |
+| PRVN-004 | Least-privilege permissions; no broad host permissions | implemented |
+| PRVN-005 | No persistent extension storage in V1 (no settings yet) | implemented |
+
+## UX
+
+| ID | Requirement | Status |
+|----|-------------|--------|
+| UX-001 | Two clear actions in the popup: Full Page, Visible Area | implemented |
+| UX-002 | Capture progress is visible (popup status + toolbar badge) | implemented |
+| UX-003 | Errors are concise and actionable; technical detail goes to the console | implemented |
+| UX-004 | Accidental duplicate captures are prevented | implemented |
+
+## Non-functional
+
+| ID | Requirement | Status |
+|----|-------------|--------|
+| NFR-001 | Manifest V3, Chrome-first | implemented |
+| NFR-002 | No build step; loads as unpacked extension directly from the repo | implemented |
+| NFR-003 | No third-party runtime dependencies | implemented |
+| NFR-004 | Small focused modules; no framework | implemented |
+| NFR-005 | Defensive error handling everywhere a browser API can fail | implemented |
+
+## Performance
+
+| ID | Requirement | Status |
+|----|-------------|--------|
+| PER-001 | Full-page capture of a 10,000 px page completes in a reasonable time given Chrome's captureVisibleTab quota (2 calls/sec) — expected ≲ 15 s | implemented (pacing is quota-driven; measured in e2e) |
+| PER-002 | Stitching releases intermediate bitmaps promptly (memory conscious) | implemented |
+| PER-003 | Guard rails for canvas size limits on very tall pages (clear error instead of corrupt output) | implemented |
+
+## Compatibility
+
+| ID | Requirement | Status |
+|----|-------------|--------|
+| COM-001 | Chrome stable (minimum 114) on desktop | implemented (primary manual target) |
+| COM-002 | Works on normal HTTPS/HTTP pages and local file:// pages (file pages require the user's "Allow access to file URLs" setting) | implemented (error message covers the setting) |
+| COM-003 | Chromium derivatives (Edge, Brave) work for development testing | verified via automated e2e on Edge headless |
+| COM-004 | Firefox | deferred |
+
+## Deferred (explicitly out of V1)
+
+Accounts/auth, backend, cloud storage, sharing links, payments/subscriptions, AI, OCR,
+screen recording, collaboration, guide recorder, automatic documentation, screenshot
+history database, scheduled capture, batch URL capture, Firefox-specific work, mobile.
+See ROADMAP.md.

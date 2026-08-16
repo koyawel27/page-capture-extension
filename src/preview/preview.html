@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Screenshot — PageCapture</title>
+    <link rel="stylesheet" href="preview.css" />
+  </head>
+  <body>
+    <header class="toolbar">
+      <div class="toolbar-group info">
+        <span id="info-name" class="info-name" title="">Screenshot</span>
+        <span id="info-dims" class="info-dim"></span>
+      </div>
+
+      <div class="toolbar-group zoom">
+        <button id="zoom-out" class="btn icon-btn" title="Zoom out (Ctrl −)" aria-label="Zoom out">−</button>
+        <span id="zoom-level" class="zoom-level">100%</span>
+        <button id="zoom-in" class="btn icon-btn" title="Zoom in (Ctrl +)" aria-label="Zoom in">+</button>
+        <button id="zoom-fit" class="btn" title="Fit to screen (0)">Fit</button>
+        <button id="zoom-full" class="btn" title="Actual size (1)">100%</button>
+      </div>
+
+      <div class="toolbar-group export">
+        <button id="btn-copy" class="btn">Copy</button>
+        <button id="btn-download" class="btn btn-primary">Download PNG</button>
+      </div>
+    </header>
+
+    <div id="truncated-note" class="notice" hidden>
+      The page exceeded the maximum capture size — the top portion is shown.
+    </div>
+
+    <main id="viewport" class="viewport" tabindex="0">
+      <div id="canvas-wrap" class="canvas-wrap"><img id="shot" alt="Captured screenshot" hidden /></div>
+    </main>
+
+    <div id="message-view" class="message-view" hidden>
+      <div class="message-card">
+        <p id="message-text">Loading capture…</p>
+        <p id="message-detail" class="muted" hidden></p>
+      </div>
+    </div>
+
+    <script type="module" src="preview.js"></script>
+  </body>
+</html>

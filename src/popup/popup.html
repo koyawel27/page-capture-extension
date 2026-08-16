@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="header">
+      <span class="logo" aria-hidden="true"></span>
+      <span class="title">PageCapture</span>
+    </header>
+
+    <main class="actions">
+      <button id="btn-fullpage" class="btn btn-primary">
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <rect x="1.5" y="1.5" width="13" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.5" />
+          <path d="M8 4.5v7M8 11.5l-2.5-2.5M8 11.5l2.5-2.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+        </svg>
+        Capture full page
+      </button>
+      <button id="btn-visible" class="btn">
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <rect x="1.5" y="3.5" width="13" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5" />
+          <circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.5" />
+        </svg>
+        Capture visible area
+      </button>
+    </main>
+
+    <p id="status" class="status" role="status" hidden></p>
+
+    <footer class="footer">
+      <span>Processed locally</span><span class="dot">&bull;</span><span>No uploads</span>
+    </footer>
+
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

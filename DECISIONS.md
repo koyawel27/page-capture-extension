@@ -1,0 +1,104 @@
+# DECISIONS
+
+Format: ID — decision — reason — alternatives considered — implications.
+Append-only; never edit or delete an entry (supersede with a new entry instead).
+
+- **D001 — Manifest V3 service worker.** Required for new Chrome Web Store listings and
+  the current Chrome platform direction. Alternative: MV2 (rejected: deprecated).
+  Implication: no persistent background page; capture jobs must survive/complete within
+  service-worker lifetime constraints (see D010).
+
+- **D002 — Chrome-first.** The owner's target browser is Chrome. Chromium derivatives
+  (Edge/Brave) work for development testing because the APIs used are standard Chromium.
+  Firefox is deferred (different capture API behavior and manifest requirements).
+
+- **D003 — No build step, no third-party dependencies, no bundler.** The repo loads
+  directly as an unpacked extension; native browser APIs cover every need so far.
+  Alternatives: TypeScript + bundler (rejected for V1: adds toolchain friction for
+  marginal benefit at this size; revisit if the codebase grows). Implication: content
+  script must be self-contained (content scripts injected via `chrome.scripting`
+  cannot use ES module imports), so a small set of message-type constants is
+  intentionally duplicated there with a sync-comment pointing to `src/shared/messages.js`.
+
+- **D004 — Permissions: `activeTab` + `scripting` + `clipboardWrite` only.**
+  `activeTab` grants temporary access to the current tab when the user invokes the
+  extension (opening the popup), which is exactly the capture model: no browsing-data
+  access at rest. `scripting` is required to inject the content bridge into that tab.
+  `clipboardWrite` guarantees the preview page's Copy button works without focus quirks.
+  Alternative: broad `<all_urls>`/`host_permissions` (rejected: violates least privilege
+  and privacy goals; also unnecessary for a user-initiated flow). Implication:
+  no host permissions in the shipping manifest; automated end-to-end tests use a
+  test-only manifest variant (D013) because `activeTab` cannot be granted headlessly.
+
+- **D005 — Capture mechanism: `chrome.tabs.captureVisibleTab` segments + programmatic
+  scrolling by an injected content bridge.** This is the only Chromium API that captures
+  rendered page pixels (including cross-origin iframes, canvas, WebGL) without a DevTools
+  debugger attach. The page is scrolled in viewport-height steps; each step captures one
+  segment; the service worker stitches. Alternatives: single oversized render via
+  `chrome.debugger` + emulation (rejected: scary permission banner, fragile),
+  DOM-serialization approaches like "save-page" (different product: not pixels).
+
+- **D006 — Stitching in the service worker with `OffscreenCanvas` + `createImageBitmap`.**
+  Keeps all pixel data in one place, no extra page/context hops, works in MV3 service
+  workers. Segments are drawn at `round(segmentScrollY × scale)`; the canvas clips the
+  final partial segment automatically, which eliminates final-segment crop math and its
+  off-by-one class of bugs. Alternative: stitching on the preview page (rejected:
+  couples rendering UI to capture pipeline; SW is the natural owner of capture artifacts).
+
+- **D007 — DPR/zoom handling: derive pixel scale from the first captured segment.**
+  `scale = firstSegmentBitmapHeight / viewportCssHeight` instead of trusting
+  `window.devicePixelRatio` directly. This self-corrects for browser zoom, fractional
+  DPR, and scrollbar-width discrepancies (vertical scrollbars change captured width, not
+  height, so height is the reliable ratio source). Output canvas width equals the
+  segment bitmap width exactly (no horizontal resampling).
+
+- **D008 — Capture pacing ≥ 600 ms between `captureVisibleTab` calls, with quota-retry.**
+  Chrome enforces `MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND = 2`. Captures are spaced
+  and quota errors trigger an exponential backoff retry. Implication: a 10,000 px page
+  takes roughly 8–12 s to capture; acceptable for correctness-first V1.
+
+- **D009 — Scroll handshake: service worker sends `PC_SCROLL_TO`, the content bridge
+  scrolls, waits for settle (scrollend/poll + 2×requestAnimationFrame), replies with the
+  actual clamped scrollY, and only then does the SW capture.** Using the *actual* scroll
+  position (not the requested one) as the stitch coordinate makes clamping at page
+  bottom and mid-capture page-height changes safe. A no-forward-progress guard
+  (`actualY` not greater than the previous `actualY`) breaks the loop instead of
+  capturing duplicates on pathological pages (custom scroll containers, horizontal
+  scrollbars shrinking the scrollable height).
+
+- **D010 — Capture artifacts live in service-worker memory only, keyed by capture id;
+  the preview page claims them via `GET_CAPTURE`.** No `chrome.storage` writes
+  (session storage quota is 10 MB — too small for tall PNGs; local storage persists,
+  which the privacy spec forbids for screenshots). MV3 SW idle timeout (30 s) does not
+  threaten this window because the SW is continuously active until the preview tab is
+  opened, and hand-off happens immediately after. If the SW is killed before the claim,
+  the preview shows a clear "capture data unavailable, please retry" message.
+
+- **D011 — Download via `<a download>` anchor; no `downloads` permission.** Native and
+  sufficient for user-initiated saves from the preview page. Alternative:
+  `chrome.downloads` (rejected: extra permission for no V1 benefit).
+
+- **D012 — State restoration contract in the content bridge.** Before capture:
+  save scrollX/Y and inline `scroll-behavior` of html/body; force `scroll-behavior:
+  auto` (with `important`) because CSS smooth scrolling breaks segment positioning.
+  After capture (in a `finally` path): `scrollTo` back to the saved position, then
+  restore the saved inline styles. DOM is not otherwise mutated in V1 (no overlays,
+  no element hiding), so the restoration surface stays minimal and auditable.
+
+- **D013 — Automated e2e via headless Chromium (Edge) with a test-only manifest variant.**
+  `activeTab` requires a user gesture that cannot be simulated headlessly, so the e2e
+  build script copies the shipping tree and patches the manifest to add
+  `host_permissions: ["http://127.0.0.1/*"]` (fixtures are served from a loopback
+  HTTP server). The shipping manifest is untouched. The runner page drives the same
+  `CAPTURE_START` message the popup uses, so the tested path is the real pipeline.
+
+- **D014 — Known limitation, documented not hidden: fixed/sticky elements repeat in
+  every segment.** Solving this reliably is Phase C clean-capture work; pretending
+  otherwise or shipping a fragile heuristic in V1 would hurt trust. See KNOWN_ISSUES.md.
+
+- **D015 — Max 50 segments per capture; result marked `truncated`.** Guards
+  infinite-scroll pages and memory. The preview shows a truncation banner. Alternative:
+  hard error (rejected: partial capture with a clear notice is more useful).
+
+- **D016 — PNG only in V1.** Lossless is required for UI/QA evidence; JPEG/PDF are
+  Phase B export concerns.

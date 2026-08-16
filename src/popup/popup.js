@@ -1,0 +1,116 @@
+// Popup: resolve the active tab, give fast inline feedback for unsupported pages,
+// then hand the capture to the service worker and close.
+
+import { MSG, MODE } from '../shared/messages.js';
+import { analyzePageUrl } from '../shared/pages.js';
+
+const btnFull = document.getElementById('btn-fullpage');
+const btnVisible = document.getElementById('btn-visible');
+const statusEl = document.getElementById('status');
+
+function showStatus(text, { error = false } = {}) {
+  statusEl.hidden = false;
+  statusEl.textContent = text;
+  statusEl.classList.toggle('error', error);
+}
+
+function setBusy(busy) {
+  btnFull.disabled = busy;
+  btnVisible.disabled = busy;
+}
+
+async function getActiveTab() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  return tab;
+}
+
+function send(message) {
+  return chrome.runtime.sendMessage(message);
+}
+
+// While the popup is open, mirror capture progress coming from the service worker.
+chrome.runtime.onMessage.addListener((msg) => {
+  if (msg?.type === MSG.JOB_PROGRESS && msg.mode === MODE.FULLPAGE) {
+    showStatus(`Capturing… segment ${msg.segmentsDone}/${msg.segmentsEstimated}`);
+  } else if (msg?.type === MSG.JOB_DONE) {
+    showStatus(msg.ok ? 'Opening preview…' : `Capture failed: ${msg.message ?? 'unknown error'}`, {
+      error: !msg.ok,
+    });
+  }
+});
+
+async function startCapture(mode, tab) {
+  setBusy(true);
+  showStatus(mode === MODE.FULLPAGE ? 'Starting full-page capture…' : 'Capturing visible area…');
+  try {
+    // Wait briefly for the ack so startup errors surface inline; if the job takes
+    // longer, the service worker keeps running after the popup closes.
+    const reply = await Promise.race([
+      send({ type: MSG.CAPTURE_START, mode, tabId: tab.id }),
+      new Promise((resolve) => setTimeout(() => resolve({ timeout: true }), 2500)),
+    ]);
+    if (reply?.timeout) {
+      window.close(); // job accepted the long way; preview will open when done
+      return;
+    }
+    if (!reply?.ok) {
+      showStatus(reply?.message ?? 'Capture could not be started.', { error: true });
+      setBusy(false);
+      return;
+    }
+    window.close();
+  } catch (err) {
+    showStatus('Extension error. Please reopen the popup and retry.', { error: true });
+    console.error('[PageCapture popup] start failed:', err);
+    setBusy(false);
+  }
+}
+
+async function init() {
+  let tab;
+  try {
+    tab = await getActiveTab();
+  } catch {
+    /* tabs API available in popup by default */
+  }
+  if (!tab?.id) {
+    setBusy(true);
+    showStatus('No active tab found.', { error: true });
+    return;
+  }
+
+  const analysis = analyzePageUrl(tab.url);
+  if (!analysis.allowed) {
+    setBusy(true);
+    showStatus(
+      analysis.reason === 'pdf'
+        ? 'PDF viewer pages cannot be captured.'
+        : 'Browser-internal and store pages cannot be captured.',
+      { error: true },
+    );
+    return;
+  }
+  if (analysis.needsFileAccess) {
+    showStatus('Local file: requires "Allow access to file URLs" in chrome://extensions.');
+  }
+
+  try {
+    const status = await send({ type: MSG.GET_STATUS });
+    if (status?.busy) {
+      setBusy(true);
+      showStatus(
+        status.mode === MODE.FULLPAGE
+          ? `Capturing… segment ${status.segmentsDone}/${status.segmentsEstimated}`
+          : 'A capture is in progress…',
+      );
+      return;
+    }
+  } catch {
+    /* service worker asleep: not busy */
+  }
+
+  btnFull.addEventListener('click', () => startCapture(MODE.FULLPAGE, tab));
+  btnVisible.addEventListener('click', () => startCapture(MODE.VISIBLE, tab));
+}
+
+init();

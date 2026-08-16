@@ -1,0 +1,19 @@
+# OS junk
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Editor / tooling
+.vscode/
+.idea/
+*.swp
+node_modules/
+
+# Generated at build time by tools/generate-icons.js (source of truth is the script)
+# NOTE: icons are intentionally committed so the repo loads as-is in Chrome.
+# If you regenerate them, commit the results.
+
+# Test artifacts
+tests/e2e/.artifacts/
+*.log
+test-results/

@@ -1,0 +1,140 @@
+:root {
+  --bg: #ffffff;
+  --fg: #1f2430;
+  --muted: #6b7280;
+  --accent: #4f46e5;
+  --accent-pressed: #4338ca;
+  --accent-fg: #ffffff;
+  --border: #e5e7eb;
+  --btn-bg: #ffffff;
+  --btn-border: #d7dae0;
+  --btn-hover: #f6f7f9;
+  --error: #b42318;
+  --error-bg: #fef3f2;
+  --radius: 10px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1e2028;
+    --fg: #e8eaf0;
+    --muted: #9aa1ad;
+    --border: #333743;
+    --btn-bg: #262933;
+    --btn-border: #3a3f4d;
+    --btn-hover: #2d313d;
+    --error: #f97066;
+    --error-bg: #3a2222;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  width: 248px;
+  font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--fg);
+  background: var(--bg);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px 8px;
+}
+
+.logo {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  background:
+    radial-gradient(circle at 50% 58%, var(--bg) 0 2px, transparent 2.5px),
+    radial-gradient(circle at 50% 58%, #312e81 0 3.5px, transparent 4px),
+    #fff;
+  background-color: var(--accent);
+}
+
+.title {
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+
+.actions {
+  display: grid;
+  gap: 8px;
+  padding: 4px 14px 6px;
+}
+
+.btn {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid var(--btn-border);
+  border-radius: var(--radius);
+  background: var(--btn-bg);
+  color: var(--fg);
+  font: inherit;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--btn-hover);
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.btn svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--accent-pressed);
+  border-color: var(--accent-pressed);
+}
+
+.status {
+  margin: 2px 14px 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--muted) 10%, transparent);
+  overflow-wrap: anywhere;
+}
+
+.status.error {
+  color: var(--error);
+  background: var(--error-bg);
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px 10px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 11px;
+}
