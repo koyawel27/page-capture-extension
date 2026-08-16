@@ -388,6 +388,149 @@ async function testWindowResizeAborts() {
   }
 }
 
+// ------------------------------------------------- preview handoff (regression)
+//
+// Loads the REAL preview page in a same-origin iframe and inspects its DOM —
+// this is the shipping-build lifecycle (openPreview -> preview init ->
+// GET_CAPTURE -> render -> overlay dismissed) that the original e2e suite
+// never exercised (GH issue: "Loading capture…" forever in real Chrome).
+
+async function withPreviewIframe(query, probe, timeoutMs = 15000) {
+  const iframe = document.createElement('iframe');
+  iframe.src = chrome.runtime.getURL('src/preview/preview.html') + query;
+  iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:640px;height:420px;border:0;z-index:9999';
+  document.body.appendChild(iframe);
+  const deadline = Date.now() + timeoutMs;
+  try {
+    while (Date.now() < deadline) {
+      await sleep(250);
+      let verdict;
+      try {
+        verdict = probe(iframe);
+      } catch {
+        continue; // iframe not ready yet
+      }
+      if (verdict) return verdict;
+    }
+    return null;
+  } finally {
+    iframe.remove();
+  }
+}
+
+/**
+ * Probe a preview iframe: resolves when the screenshot is rendered, when a
+ * terminal error card is shown, or null while still loading.
+ */
+function probePreview(iframe) {
+  const doc = iframe.contentDocument;
+  if (!doc) return null;
+  const shot = doc.getElementById('shot');
+  const messageView = doc.getElementById('message-view');
+  const overlayShown = getComputedStyle(messageView).display !== 'none';
+  const messageText = doc.getElementById('message-text').textContent;
+
+  if (overlayShown && messageText !== 'Loading capture…') {
+    return { state: 'error', text: messageText }; // bounded error card
+  }
+  if (!overlayShown && !shot.hidden && shot.complete && shot.naturalWidth > 0) {
+    return {
+      state: 'rendered',
+      width: shot.naturalWidth,
+      height: shot.naturalHeight,
+      zoom: doc.getElementById('zoom-level').textContent,
+      overlayShown, // must be false — the original bug left the overlay up forever
+    };
+  }
+  return null; // still loading
+}
+
+async function captureFixture(mode, path) {
+  const tab = await openFixture(path);
+  const done = await requestCapture(mode, tab.id);
+  return { tab, done };
+}
+
+async function testPreviewHandoff() {
+  const name = 'preview: real preview.html renders capture and dismisses loading overlay';
+  let tab;
+  let done;
+  try {
+    ({ tab, done } = await captureFixture('visible', 'short.html'));
+    if (!done.ok) {
+      record(name, false, `capture failed: ${done.code}`);
+      return;
+    }
+    const verdict = await withPreviewIframe(`?id=${encodeURIComponent(done.captureId)}`, probePreview);
+    if (!verdict) {
+      record(name, false, 'preview never reached a terminal state (stuck loading)');
+      return;
+    }
+    const problems = [];
+    if (verdict.state !== 'rendered') problems.push(`error card shown: "${verdict.text}"`);
+    if (verdict.state === 'rendered' && verdict.overlayShown) problems.push('loading overlay still visible');
+    if (verdict.state === 'rendered' && !(verdict.width > 0)) problems.push('image has no pixels');
+    record(name, problems.length === 0, problems.join('; '), verdict.state === 'rendered' ? `${verdict.width}x${verdict.height}` : verdict.text);
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}`);
+  } finally {
+    if (tab) await cleanupTab(tab);
+  }
+}
+
+async function testPreviewStaleId() {
+  const name = 'preview: unknown capture id shows bounded error (never infinite loading)';
+  try {
+    const verdict = await withPreviewIframe('?id=cap-does-not-exist', probePreview);
+    const pass = verdict?.state === 'error' && /no longer available|unavailable/i.test(verdict.text);
+    record(name, pass, verdict ? `"${verdict.text}"` : 'no terminal state within timeout');
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}`);
+  }
+}
+
+async function testServiceWorkerRestartHandoff() {
+  const name = 'handoff survives service-worker termination (session mirror)';
+  let tab;
+  let done;
+  try {
+    ({ tab, done } = await captureFixture('visible', 'short.html'));
+    if (!done.ok) {
+      record(name, false, `capture failed: ${done.code}`);
+      return;
+    }
+    const captureId = done.captureId;
+
+    // Ask the harness (over loopback HTTP) to kill the extension service worker
+    // via CDP, then verify the artifact is still claimable and renderable.
+    const signalUrl = new URL(REPORT_URL).origin + '/signal';
+    const signal = await fetch(signalUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'kill-sw' }),
+    }).then((r) => r.json());
+    if (!signal?.ok) {
+      record(name, false, `harness could not kill the service worker: ${signal?.error ?? 'unknown'}`);
+      return;
+    }
+    await sleep(1000); // let the worker die; next message wakes a fresh one
+
+    const reply = await chrome.runtime.sendMessage({ type: 'GET_CAPTURE', captureId });
+    const problems = [];
+    if (!reply?.ok) problems.push(`claim failed after restart: ${reply?.code}`);
+    else if (reply.source !== 'session') problems.push(`expected rehydration from session, got ${reply.source}`);
+
+    const verdict = await withPreviewIframe(`?id=${encodeURIComponent(captureId)}`, probePreview);
+    if (verdict?.state !== 'rendered') problems.push(`preview did not render: ${verdict?.text ?? 'stuck'}`);
+
+    record(name, problems.length === 0, problems.join('; '), reply?.source ? `source=${reply.source}` : '');
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}`);
+  } finally {
+    if (tab) await cleanupTab(tab);
+  }
+}
+
 // ---------------------------------------------------------------- main
 
 async function main() {
@@ -414,6 +557,9 @@ async function main() {
   await testRestrictedPage();
   await testConcurrentRejected();
   await testWindowResizeAborts();
+  await testPreviewHandoff();
+  await testPreviewStaleId();
+  await testServiceWorkerRestartHandoff();
 
   const summary = {
     pass: results.filter((r) => r.pass).length,

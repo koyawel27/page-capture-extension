@@ -32,6 +32,12 @@
   box-sizing: border-box;
 }
 
+/* Hard guarantee that the [hidden] attribute works even where author rules
+   set display (same defensive reset as preview.css). */
+[hidden] {
+  display: none !important;
+}
+
 body {
   margin: 0;
   width: 248px;

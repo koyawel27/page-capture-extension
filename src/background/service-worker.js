@@ -3,7 +3,11 @@
 
 import { MSG, MODE, isMode } from '../shared/messages.js';
 import { CaptureError, ERR } from '../shared/errors.js';
-import { startCaptureJob, getJobStatus, getCapture } from './capture-job.js';
+import { startCaptureJob, getJobStatus } from './capture-job.js';
+import { getCapture, purgeExpired } from './capture-store.js';
+
+// Runs on every worker (re)start: drop artifacts past their TTL (D020).
+purgeExpired().catch((err) => console.warn('[PageCapture:handoff] startup purge failed:', err));
 
 function errorPayload(err) {
   const ce = CaptureError.is(err) ? err : null;

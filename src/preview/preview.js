@@ -130,6 +130,10 @@ function render({ dataUrl: url, meta: m }) {
   dataUrl = url;
   meta = m;
 
+  // Dismiss the loading/error overlay explicitly — never rely on the [hidden]
+  // attribute alone (see the CSS reset note in preview.css).
+  els.messageView.hidden = true;
+
   els.shot.hidden = false;
   els.shot.src = url;
   els.shot.addEventListener(
@@ -161,32 +165,78 @@ function render({ dataUrl: url, meta: m }) {
   document.title = `${filename} — PageCapture`;
 }
 
+/**
+ * Claim the capture from the service worker with bounded retries and a hard
+ * watchdog. The result is stored before this tab is created, so retries only
+ * guard against cold-start timing; the watchdog guarantees the preview can
+ * never sit on "Loading capture…" indefinitely.
+ */
+const CLAIM_RETRY_DELAYS_MS = [600, 2500];
+const CLAIM_WATCHDOG_MS = 12000;
+
+function sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+async function claimWithRetry(captureId) {
+  const startedAt = performance.now();
+  let lastReply = null;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      lastReply = await chrome.runtime.sendMessage({ type: MSG.GET_CAPTURE, captureId });
+    } catch (err) {
+      console.error('[PageCapture preview] GET_CAPTURE transport error:', err);
+      lastReply = { ok: false, code: ERR.INTERNAL, detail: String(err?.message ?? err) };
+    }
+    if (lastReply?.ok) {
+      console.info(
+        `[PageCapture preview] claimed ${captureId} from ${lastReply.source ?? 'unknown'} ` +
+          `on attempt ${attempt + 1} after ${Math.round(performance.now() - startedAt)}ms`,
+      );
+      return lastReply;
+    }
+    if (attempt >= CLAIM_RETRY_DELAYS_MS.length) {
+      console.error(`[PageCapture preview] claim failed for ${captureId}: ${lastReply?.code}`);
+      return lastReply;
+    }
+    console.warn(`[PageCapture preview] claim attempt ${attempt + 1} failed (${lastReply?.code}), retrying…`);
+    await sleep(CLAIM_RETRY_DELAYS_MS[attempt]);
+  }
+}
+
 async function init() {
   const params = new URLSearchParams(location.search);
 
   const errorCode = params.get('error');
   if (errorCode) {
+    console.warn('[PageCapture preview] opened in error mode:', errorCode);
     showMessage(USER_MESSAGES[errorCode] ?? USER_MESSAGES[ERR.INTERNAL]);
     return;
   }
 
   const captureId = params.get('id');
   if (!captureId) {
-    showMessage(USER_MESSAGES[ERR.INTERNAL]);
+    showMessage(USER_MESSAGES[ERR.INTERNAL], { detail: 'no capture id in URL' });
     return;
   }
 
+  const watchdog = setTimeout(() => {
+    console.error(`[PageCapture preview] claim watchdog fired after ${CLAIM_WATCHDOG_MS}ms for ${captureId}`);
+    showMessage('The capture took too long to load. Please capture again.', {
+      detail: `capture id ${captureId}`,
+    });
+  }, CLAIM_WATCHDOG_MS);
+
   let reply;
   try {
-    reply = await chrome.runtime.sendMessage({ type: MSG.GET_CAPTURE, captureId });
-  } catch (err) {
-    console.error('[PageCapture preview] GET_CAPTURE failed:', err);
-    reply = { ok: false, code: ERR.CAPTURE_UNAVAILABLE };
+    reply = await claimWithRetry(captureId);
+  } finally {
+    clearTimeout(watchdog);
   }
 
   if (!reply?.ok) {
     showMessage(USER_MESSAGES[reply?.code] ?? USER_MESSAGES[ERR.CAPTURE_UNAVAILABLE], {
-      detail: 'Capture id ' + captureId,
+      detail: `capture id ${captureId}`,
     });
     return;
   }

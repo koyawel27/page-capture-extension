@@ -14,6 +14,7 @@ import { analyzePageUrl } from '../shared/pages.js';
 import { hostFromUrl } from '../shared/naming.js';
 import { MAX_SEGMENTS, estimateSegmentCount } from '../shared/capture-plan.js';
 import { stitchSegments, decodeImageInfo } from './stitcher.js';
+import { storeCapture, releaseCapture } from './capture-store.js';
 
 // Chrome enforces MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND = 2 (D008).
 const CAPTURE_MIN_INTERVAL_MS = 600;
@@ -21,12 +22,21 @@ const CAPTURE_QUOTA_RETRY_DELAYS_MS = [1200, 2500];
 const TAB_MESSAGE_TIMEOUT_MS = 10000;
 
 /** @type {{id:string, captureId:string, mode:string, tabId:number, windowId:number,
- *          startedAt:number, lastCaptureAt:number, segmentsDone:number,
- *          segmentsEstimated:number}|null} */
+ *          url:string, title:string, startedAt:number, lastCaptureAt:number,
+ *          segmentsDone:number, segmentsEstimated:number}|null} */
 let activeJob = null;
 
-/** Latest capture artifact, kept in memory only (D010). @type {{id:string, dataUrl:string, meta:object}|null} */
-let lastCapture = null;
+// Preview tab -> capture id: closing a preview releases its artifact (D020).
+const previewTabs = new Map();
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  const captureId = previewTabs.get(tabId);
+  if (captureId !== undefined) {
+    previewTabs.delete(tabId);
+    releaseCapture(captureId).catch(() => {});
+  }
+});
+
 let captureSeq = 0;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -40,13 +50,6 @@ export function getJobStatus() {
     segmentsDone: activeJob.segmentsDone,
     segmentsEstimated: activeJob.segmentsEstimated,
   };
-}
-
-export async function getCapture(id) {
-  if (!lastCapture || lastCapture.id !== id) {
-    return { ok: false, code: ERR.CAPTURE_UNAVAILABLE };
-  }
-  return { ok: true, dataUrl: lastCapture.dataUrl, meta: lastCapture.meta };
 }
 
 function broadcast(payload) {
@@ -355,14 +358,17 @@ function buildMeta(job, { width, height, bytes, scale, segments, truncated, trun
   };
 }
 
-function storeCapture(captureId, dataUrl, meta) {
-  lastCapture = { id: captureId, dataUrl, meta };
-}
-
 function openPreview(captureId, extraQuery = {}) {
   const params = new URLSearchParams({ id: captureId });
   for (const [k, v] of Object.entries(extraQuery)) params.set(k, String(v));
-  chrome.tabs.create({ url: `src/preview/preview.html?${params.toString()}` }).catch((err) => {
-    console.error('[PageCapture] could not open preview tab:', err);
-  });
+  chrome.tabs
+    .create({ url: `src/preview/preview.html?${params.toString()}` })
+    .then((tab) => {
+      if (tab?.id) {
+        // Closing this tab releases the artifact (D020 cleanup contract).
+        previewTabs.set(tab.id, captureId);
+        while (previewTabs.size > 8) previewTabs.delete(previewTabs.keys().next().value);
+      }
+    })
+    .catch((err) => console.error('[PageCapture] could not open preview tab:', err));
 }

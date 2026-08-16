@@ -48,6 +48,8 @@ function extensionIdFromPath(path) {
 function startFixtureServer() {
   let reportResolver = null;
   const reportPromise = new Promise((resolve) => (reportResolver = resolve));
+  /** Set by main() once the browser is up; handles POST /signal actions. */
+  let signalHandler = null;
 
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
@@ -57,6 +59,19 @@ function startFixtureServer() {
       for await (const chunk of req) chunks.push(chunk);
       res.writeHead(204).end();
       reportResolver(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+      return;
+    }
+
+    if (url.pathname === '/signal' && req.method === 'POST') {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      let reply = { ok: false, error: 'no signal handler (browser not ready)' };
+      try {
+        reply = signalHandler ? await signalHandler(JSON.parse(Buffer.concat(chunks).toString('utf8'))) : reply;
+      } catch (err) {
+        reply = { ok: false, error: err?.message ?? String(err) };
+      }
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(reply));
       return;
     }
 
@@ -82,8 +97,57 @@ function startFixtureServer() {
   });
 
   return new Promise((resolve) => {
-    server.listen(0, '127.0.0.1', () => resolve({ server, port: server.address().port, reportPromise }));
+    server.listen(0, '127.0.0.1', () =>
+      resolve({ server, port: server.address().port, reportPromise, setSignalHandler: (fn) => (signalHandler = fn) }),
+    );
   });
+}
+
+/** Terminate the extension service worker via the browser-level CDP endpoint. */
+async function killServiceWorker(cdpPort) {
+  const targets = await cdpJson(cdpPort, '/json/list');
+  const sw = targets.find((t) => t.type === 'service_worker' && t.url.includes('src/background/service-worker.js'));
+  if (!sw) return { ok: false, error: 'service worker target not found' };
+
+  const version = await cdpJson(cdpPort, '/json/version');
+  const ws = new WebSocket(version.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    ws.onopen = resolve;
+    ws.onerror = () => reject(new Error('browser websocket connect failed'));
+  });
+  let msgId = 0;
+  const pending = new Map();
+  ws.onmessage = (ev) => {
+    const msg = JSON.parse(ev.data);
+    if (msg.id && pending.has(msg.id)) {
+      pending.get(msg.id)(msg);
+      pending.delete(msg.id);
+    }
+  };
+  const send = (method, params = {}) =>
+    new Promise((resolve) => {
+      const id = ++msgId;
+      pending.set(id, resolve);
+      ws.send(JSON.stringify({ id, method, params }));
+    });
+  try {
+    const reply = await send('Target.closeTarget', { targetId: sw.id });
+    if (reply.error) return { ok: false, error: reply.error.message };
+
+    // Verify the worker actually terminated (closeTarget has silently no-op'd on
+    // some builds); if it survives, the test would pass for the wrong reason.
+    let workerGone = false;
+    for (let i = 0; i < 10 && !workerGone; i++) {
+      await sleep(300);
+      const targets = await cdpJson(cdpPort, '/json/list');
+      workerGone = !targets.some((t) => t.type === 'service_worker' && t.url.includes('src/background/service-worker.js'));
+    }
+    console.log(`[e2e] closeTarget on service worker: workerGone=${workerGone}`);
+    if (!workerGone) return { ok: false, error: 'service worker survived Target.closeTarget' };
+    return { ok: true };
+  } finally {
+    ws.close();
+  }
 }
 
 function launchBrowser(browserPath, extDir, userDataDir) {
@@ -197,7 +261,7 @@ async function main() {
   const extDir = buildTestExtension();
 
   console.log('[e2e] starting fixture server...');
-  const { server, port, reportPromise } = await startFixtureServer();
+  const { server, port, reportPromise, setSignalHandler } = await startFixtureServer();
   console.log(`[e2e] fixtures at http://127.0.0.1:${port}/fixture/`);
 
   const browserPath = findBrowser();
@@ -205,6 +269,10 @@ async function main() {
   console.log(`[e2e] launching ${browserPath} (headless)...`);
   const { child, cdpPort } = await launchBrowser(browserPath, extDir, userDataDir);
   console.log(`[e2e] DevTools on port ${cdpPort}`);
+  setSignalHandler(async (body) => {
+    if (body?.action === 'kill-sw') return killServiceWorker(cdpPort);
+    return { ok: false, error: `unknown action ${body?.action}` };
+  });
 
   let exitCode = 0;
   try {

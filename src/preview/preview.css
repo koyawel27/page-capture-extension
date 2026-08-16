@@ -41,6 +41,13 @@
   box-sizing: border-box;
 }
 
+/* The [hidden] attribute must always win: author display rules (e.g.
+   .message-view's display:flex) otherwise override the UA's [hidden]
+   { display: none } and overlays can never be dismissed. */
+[hidden] {
+  display: none !important;
+}
+
 html,
 body {
   height: 100%;

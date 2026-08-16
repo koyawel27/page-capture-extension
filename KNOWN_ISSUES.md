@@ -4,6 +4,19 @@ Honest inventory of what does not work or only partially works in V1 (Phase A).
 None of these are hidden elsewhere; the preview surfaces truncation notices where
 applicable.
 
+## Fixed during hardening (kept for the record)
+
+- **Preview stuck on "Loading capture…" forever (first real-Chrome report, fixed).**
+  Author CSS (`display: flex`) overrode the UA's `[hidden] { display: none }`, so the
+  loading overlay could never dismiss even though the capture pipeline had fully
+  succeeded. Fixed via a `[hidden] { display: none !important }` reset, explicit
+  overlay management, bounded claim retries + watchdog (D021), and an e2e
+  regression test that loads the real preview page.
+- **Handoff lost if the service worker was terminated before the preview claimed
+  the artifact (fixed).** Artifacts now mirror to `chrome.storage.session`
+  (memory-backed, TTL-bounded; D020), verified by an e2e test that kills the
+  worker via CDP and then renders the preview from the session mirror.
+
 ## Known limitations (by design for V1)
 
 1. **Sticky headers / fixed footers / floating buttons repeat in every segment.**
@@ -41,6 +54,16 @@ applicable.
 12. **DPR > 1 and browser zoom** are handled via the derived scale (D007) and
     verified only at DPR 1 in automation — manual validation on a HiDPI/zoomed
     environment is still pending (see TEST_MATRIX.md).
+13. **Oversized captures (> 10 MB PNG data URL) are not mirrored to session
+    storage** (quota). If the service worker happens to be terminated between
+    capture and preview, such a capture is lost and the preview shows a clear
+    "capture again" card. Memory handoff otherwise works normally.
+14. **Reloading the preview after its tab was closed** (or after the 10-minute
+    TTL / browser restart) shows "capture no longer available" — captures are not
+    persisted as history by design; take a new capture.
+15. **Very large PNGs over extension messaging**: claims near the message-size
+    ceiling could fail; the preview shows the bounded error card instead of a
+    partial image.
 
 ## Not-yet-tested (no automated coverage, no manual report yet)
 

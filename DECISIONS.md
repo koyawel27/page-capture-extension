@@ -126,3 +126,31 @@ Append-only; never edit or delete an entry (supersede with a new entry instead).
   exceeded the segment cap" and "page could not scroll further" (custom scroll
   containers) are different situations; the preview banner explains which one
   happened instead of hiding the distinction.
+
+- **D020 — Capture artifacts: service-worker memory primary, `chrome.storage.session`
+  mirror, bounded TTL/capacity, released on preview-tab close.**
+  Supersedes the memory-only part of D010 after the first real-Chrome validation
+  found the handoff architecture fragile under MV3 worker termination (globals die
+  with the worker). The session storage area is memory-backed, never written to
+  disk, and cleared when the browsing session ends — so the handoff survives worker
+  restarts without creating any persistent screenshot history. Bounds: at most 3
+  captures, 10-minute TTL, entries dropped when the preview tab closes (via
+  `tabs.onRemoved`), purged at worker startup and on every store. Payloads larger
+  than the session quota (10 MB default) stay memory-only and degrade to a clear
+  "capture again" error if the worker died — never to an unbounded wait. This adds
+  the `storage` permission (see PRIVACY_SECURITY.md). No cloud, no disk persistence,
+  no history feature — this is a handoff buffer, not storage.
+
+- **D021 — Preview claim is bounded and self-diagnosing.**
+  Root cause of the first real-Chrome defect ("Loading capture…" forever) was a CSS
+  cascade bug: the author rule `.message-view { display: flex }` overrides the UA
+  stylesheet's `[hidden] { display: none }`, so the loading overlay could never be
+  dismissed even though the entire pipeline had succeeded. Fixes, kept as policy:
+  (1) both extension stylesheets start with `[hidden] { display: none !important }`
+  so the attribute always wins; (2) code explicitly hides/shows overlays instead of
+  trusting the attribute alone; (3) the preview claims with bounded retries
+  (600 ms / 2.5 s) plus a 12 s watchdog that converts to an error card — the
+  preview can never display "Loading capture…" indefinitely; (4) handoff steps log
+  with a `[PageCapture:handoff]` prefix (store/claim/release, memory vs session
+  source, quota skips) so future lifecycle failures are diagnosable from the
+  service-worker console.

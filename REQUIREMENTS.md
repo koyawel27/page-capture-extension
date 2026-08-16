@@ -52,10 +52,10 @@ NFR (non-functional), PER (performance), COM (compatibility).
 | ID | Requirement | Status |
 |----|-------------|--------|
 | PRVN-001 | No network requests; screenshots never leave the device | implemented |
-| PRVN-002 | No screenshot persistence; captures live only in service-worker memory until claimed by the preview page | implemented |
+| PRVN-002 | No screenshot persistence beyond a bounded handoff buffer: worker memory + `chrome.storage.session` (≤3 captures, 10-min TTL, released when the preview closes, cleared at browser exit) | implemented |
 | PRVN-003 | No analytics, accounts, or identifiers | implemented |
 | PRVN-004 | Least-privilege permissions; no broad host permissions | implemented |
-| PRVN-005 | No persistent extension storage in V1 (no settings yet) | implemented |
+| PRVN-005 | No persistent extension storage in V1 (no settings yet; `storage` permission is used only for the session-area handoff buffer) | implemented |
 
 ## UX
 
@@ -65,6 +65,8 @@ NFR (non-functional), PER (performance), COM (compatibility).
 | UX-002 | Capture progress is visible (popup status + toolbar badge) | implemented |
 | UX-003 | Errors are concise and actionable; technical detail goes to the console | implemented |
 | UX-004 | Accidental duplicate captures are prevented | implemented |
+| UX-005 | The preview can never remain in a loading state indefinitely (bounded claim retries + watchdog → error card) | implemented (e2e-verified) |
+| UX-006 | Handoff diagnostics available in the service-worker console (`[PageCapture:handoff]` logs) | implemented |
 
 ## Non-functional
 

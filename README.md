@@ -30,15 +30,16 @@ For `file://` pages, enable "Allow access to file URLs" for PageCapture in
 ## Repository layout
 
 ```
-manifest.json            MV3 manifest (activeTab + scripting + clipboardWrite only)
+manifest.json            MV3 manifest (activeTab, scripting, clipboardWrite, storage)
 src/
   popup/                 toolbar popup (capture commands)
-  background/            service worker: routing, capture orchestration, stitching
+  background/            service worker: routing, capture orchestration, artifact
+                         store, stitching
   content/               capture bridge (injected on demand per capture)
   preview/               screenshot preview: zoom, download, clipboard
   shared/                message protocol, planning math, errors, policies
 tests/
-  unit/                  node:test unit tests (pure modules)
+  unit/                  node:test unit tests (pure modules + store w/ mock)
   fixtures/              deterministic HTML test pages (also for manual testing)
   e2e/.artifacts/        generated test build + reports (gitignored)
 tools/
@@ -47,15 +48,19 @@ tools/
 *.md                    project documentation (see below)
 ```
 
+The `storage` permission backs a single use: `chrome.storage.session` (memory-only,
+never on disk) as a bounded buffer so a finished capture survives a service-worker
+restart until the preview claims it. See PRIVACY_SECURITY.md.
+
 ## Development
 
 No build step, no dependencies, no bundler — the repo loads as-is.
 
 ```bash
-# unit tests (29)
+# unit tests (37)
 node --test "tests/unit/*.test.js"
 
-# end-to-end suite (launches headless Edge/Chromium; 15 tests)
+# end-to-end suite (launches headless Edge/Chromium; 18 tests)
 node tools/e2e/run-e2e.js
 
 # regenerate icons after editing tools/generate-icons.js

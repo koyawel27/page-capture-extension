@@ -34,6 +34,7 @@ flowchart LR
 | `src/popup/popup.{html,js,css}` | popup | User-facing capture commands; fast inline validation of the active tab URL; progress display while open |
 | `src/background/service-worker.js` | service worker | Message routing only (`CAPTURE_START`, `GET_STATUS`, `GET_CAPTURE`) |
 | `src/background/capture-job.js` | service worker | Capture orchestration: validation, injection, scroll/capture loop, pacing, state restore, error taxonomy, preview hand-off |
+| `src/background/capture-store.js` | service worker | Capture artifact buffer: memory Map + `chrome.storage.session` mirror (survives worker restarts), TTL/capacity bounds, release-on-preview-close (D020) |
 | `src/background/stitcher.js` | service worker | Pixel work: decode segment PNGs, derive scale, stitch on `OffscreenCanvas`, encode PNG data URL |
 | `src/content/capture-bridge.js` | content script (injected on demand) | Measure page; preserve/restore scroll state; force instant scrolling; scroll-and-settle with actual-position reporting |
 | `src/preview/preview.{html,js,css}` | extension page | Render capture; zoom/fit/100%; PNG download; clipboard copy; truncation/error notices |
@@ -73,8 +74,13 @@ The content bridge is deliberately self-contained (content scripts injected via
 7. Stitcher decodes segments, derives `scale = firstSegmentHeight / viewportCssHeight`
    (D007), draws each segment at `round(yCss * scale)` on an `OffscreenCanvas`
    (canvas clipping handles the final partial segment), encodes PNG.
-8. Artifact stored in SW memory; preview tab opens; preview claims the artifact via
-   `GET_CAPTURE`; `JOB_DONE` is broadcast.
+8. Artifact goes to the capture store (`capture-store.js`, D020): service-worker
+   memory + a `chrome.storage.session` mirror so the handoff survives MV3 worker
+   termination. Bounded: ≤ 3 captures, 10-minute TTL, released when the preview
+   tab closes, purged at worker startup.
+9. Preview tab opens; preview claims the artifact via `GET_CAPTURE` with bounded
+   retries and a 12 s watchdog (D021) — a failed/missing claim becomes an error
+   card, never an infinite "Loading…"; `JOB_DONE` is broadcast.
 
 Visible-area capture skips 3–6 and captures once.
 
@@ -104,6 +110,9 @@ the duration of a capture.
 ## Service-worker lifetime
 
 MV3 workers are idle-killed after ~30 s. During a capture, messaging and API calls
-occur at least once per second, keeping the worker alive in practice. Artifacts live
-in worker memory only until the preview tab claims them; if the worker dies before
-the claim, the preview shows a clear "capture unavailable, retry" message (D010).
+occur at least once per second, keeping the worker alive in practice. Capture
+artifacts additionally survive worker termination via the `chrome.storage.session`
+mirror (D020) — a restarted worker rehydrates the artifact from session storage on
+the next claim (verified by automated e2e that kills the worker via CDP). If the
+artifact is expired, released, or was too large for the session quota, the preview
+shows a bounded "capture unavailable" error.

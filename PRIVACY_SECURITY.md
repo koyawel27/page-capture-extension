@@ -34,15 +34,19 @@ browsing history.
 | `activeTab` | Temporary access to the invoked tab (URL read, script injection, `captureVisibleTab`) after the user clicks the toolbar | all captures | No — this *is* the least-privilege mechanism; the alternative is permanent host access (worse) |
 | `scripting` | Inject the capture bridge into the active tab | full-page capture | No — required to run the scroll bridge; `tabs.executeScript` (MV2) is gone |
 | `clipboardWrite` | Copy the PNG from the preview page without document-focus quirks | preview "Copy" | Possible to omit and rely on user gesture; kept for reliability |
+| `storage` | `chrome.storage.session` only: a memory-backed buffer so a finished capture survives a service-worker restart until the preview claims it (≤ 3 captures, 10-minute TTL, never written to disk, cleared when the browser exits) | capture→preview handoff (D020) | Memory-only (fragile under MV3 worker termination); persistent storage would violate the no-history rule |
 
-No `tabs`, `downloads`, `storage`, `host_permissions`, or `notifications`.
+No `tabs`, `downloads`, `host_permissions`, or `notifications`. `chrome.storage.session`
+is never synced, never persists to disk, and is the only storage area used.
 
 ## Data retained / not retained
 
-- Retained (memory only, until the preview claims it): the latest capture's PNG
-  data URL + metadata. Service-worker restart discards it.
-- Not retained anywhere: no `chrome.storage.local`, no IndexedDB, no filesystem,
-  no screenshots on disk unless the user downloads one.
+- Retained (temporary handoff buffer, D020): the latest ≤ 3 captures' PNG data URLs
+  + metadata, in service-worker memory **and** the session storage area (memory-only,
+  cleared at browser exit). Each entry is dropped when its preview tab closes, when
+  superseded, or after 10 minutes at the latest.
+- Not retained anywhere persistent: no `chrome.storage.local`, no IndexedDB, no
+  filesystem, no screenshots on disk unless the user downloads one.
 
 ## Network behavior
 
