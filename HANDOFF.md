@@ -1,15 +1,17 @@
 # HANDOFF
 
 Read this first. Written so a fresh engineering session (human or AI) can continue
-without any prior conversation. Last updated: 2026-08-17, root-scrollbar artifact hardening.
+without any prior conversation. Last updated: 2026-08-17, Editor Stage 1 foundation.
 
 **Phase A status: owner-accepted for the normal capture workflow.** All automated
-tests green: **43/43 unit, 18/18 end-to-end** (headless Edge 151, Windows 10, DPR 1).
+tests green: **47/47 unit, 18/18 end-to-end** (headless Edge 151, Windows 10, DPR 1).
 Real-Chrome owner validation has PASSED for extension loading, popup rendering,
 the previously affected full-page capture, scrollbar removal, right-edge content,
 stitching/final content, scroll restoration, Chrome 100%/80%/125% zoom, preview
 controls, PNG download/open, clipboard copy/paste, and preview F5 refresh
-(2026-08-17). HiDPI/DPR > 1 remains unverified. No Phase B work has started.
+(2026-08-17). HiDPI/DPR > 1 remains unverified. **Phase B Editor Stage 1 is
+implemented and automation-verified; it has not received separate owner manual
+validation.** No editor tool is implemented.
 
 ## Current architecture (short version)
 
@@ -22,8 +24,11 @@ Manifest V3, no build step, no dependencies, loads as-is. Four contexts:
 - **Content bridge** (`src/content/capture-bridge.js`) — injected per capture only;
   measures, preserves/restores scroll state, forces instant scrolling, reports the
   ACTUAL settled scroll position per segment.
-- **Preview page** (`src/preview/`) — claims the artifact, zoom/fit/100 %,
-  PNG download (anchor), clipboard copy.
+- **Preview page** (`src/preview/`) — claims the artifact, zoom/fit/100 %, and
+  hosts the non-destructive Stage 1 editor foundation: semantic document, separate
+  view state, centralized image-pixel geometry, and an inert overlay host. The
+  original PNG remains immutable; PNG download (anchor) and clipboard copy retain
+  the pristine image exactly.
 
 Full detail: ARCHITECTURE.md (flows, diagram) and CAPTURE_ENGINE_SPEC.md (the
 capture math: scroll targets, settle handshake, scale derivation, stitch + clip).
@@ -44,7 +49,7 @@ Key implementation assumptions (do not "simplify" these — each is load-bearing
 - Page state is restored **before** stitching (D017); window resize mid-capture
   aborts (D018); a mid-capture closed/navigated tab is `PAGE_UNLOADED` (D022).
 
-## Proven automatically (18 e2e + 43 unit; see TEST_MATRIX.md)
+## Proven automatically (18 e2e + 47 unit; see TEST_MATRIX.md)
 
 Visible & full-page capture incl. a pixel-verified 10,564 px acceptance page,
 exact-fit and 1 px-remainder pages, mid-capture page growth, CSS smooth-scroll
@@ -56,6 +61,11 @@ service worker** (rehydration from `chrome.storage.session`), plus root-scrollba
 source-rect geometry: normal classic gutters, zero-width/overlay behavior,
 fractional DPR/scale math, a bitmap API that already excludes the gutter, and the
 right content edge of a final partial segment.
+
+Editor Stage 1 is unit-verified for neutral document state, separate fit/custom
+view state, actual-size identity and fractional-zoom coordinate transforms on a
+tall image, and byte-for-byte pristine export. The real-preview e2e additionally
+asserts that the inert editor host matches the rendered image bounds.
 
 ## Manually verified in real Chrome (owner, 2026-08-17)
 
@@ -109,7 +119,7 @@ size on claim → bounded error card, never partial output.
 ## Commands
 
 ```bash
-node --test "tests/unit/*.test.js"   # unit tests (43) — run from repo root
+node --test "tests/unit/*.test.js"   # unit tests (47) — run from repo root
 node tools/e2e/run-e2e.js            # e2e suite (18) — needs Edge or Chrome installed
 node tools/generate-icons.js         # regenerate icons/ (rarely needed)
 ```
@@ -121,22 +131,26 @@ After ANY change to `manifest.json` or files under `src/`, press the extension's
 reload (↻) icon on its card. Test artifacts live in `tests/e2e/.artifacts/`
 (generated, gitignored) — the shipping build is the repo root itself.
 
-## Recommended Phase B starting point
+## Phase B — Editor Stage 1 (current state)
 
-Phase A's normal capture workflow is now owner-accepted. No Phase B work has been
-started in this task; the editor below remains the documented next direction.
+Phase A's normal capture workflow is owner-accepted. Stage 1 is intentionally a
+small downstream addition in `src/preview/`: `editor-document.js` contains only
+original-image-pixel semantics (`cropRect: null`, empty annotations),
+`editor-view-state.js` holds fit/custom zoom plus future tool/selection state,
+`editor-geometry.js` centralizes coordinate conversion, and `editor-export.js`
+returns the exact original data URL while the document is pristine. `preview.html`
+contains an empty pointer-transparent overlay host aligned to the image.
 
-Editor in `src/preview/` on top of the claimed artifact: an annotation command
-list (crop, arrow, rectangle, ellipse, text, highlighter, blur/pixelation,
-numbered markers) rendered as an overlay, undo/redo via command stack, export by
-re-rendering onto a canvas (PNG first; JPEG quality setting; PDF later). Keep the
-original capture bitmap immutable. Add `jpeg`/`pdf` export behind explicit code,
-no new permissions needed for canvas encoding. Do not restructure the capture
-engine for the editor — it is downstream of the artifact only.
+Do not turn this into a canvas editor casually: it has no Crop, Rectangle,
+annotation, selection interaction, undo/redo history, Capture Area, JPEG/PDF,
+or edited-document renderer yet. The current export boundary deliberately avoids a
+second bitmap decode/canvas allocation until an actual editing command exists.
+Keep the capture engine and capture-to-preview handoff unchanged; future editor
+tools remain downstream of the claimed artifact.
 
 ## Files to read first (in order)
 
-1. `HANDOFF.md` (this file) → `PROJECT_BRIEF.md` → `DECISIONS.md` (D001–D023)
+1. `HANDOFF.md` (this file) → `PROJECT_BRIEF.md` → `DECISIONS.md` (D001–D024)
 2. `CAPTURE_ENGINE_SPEC.md` → `src/background/capture-job.js`
 3. `src/content/capture-bridge.js` → `src/background/stitcher.js`
 4. `src/background/capture-store.js` → `src/preview/preview.js`

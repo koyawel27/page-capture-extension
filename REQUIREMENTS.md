@@ -4,8 +4,8 @@ Status legend: `planned` (accepted, not yet implemented), `implemented` (code ex
 verification level recorded in TEST_MATRIX.md), `partial` (exists with documented gaps),
 `deferred` (deliberately postponed).
 
-Requirement ID prefixes: CAP (capture), EXP (export), PRV (preview), UX, PRV-P (privacy),
-NFR (non-functional), PER (performance), COM (compatibility).
+Requirement ID prefixes: CAP (capture), EXP (export), PRV (preview), EDI (editor), UX,
+PRV-P (privacy), NFR (non-functional), PER (performance), COM (compatibility).
 
 ## Functional — Capture
 
@@ -28,7 +28,7 @@ NFR (non-functional), PER (performance), COM (compatibility).
 | CAP-015 | Tab switch or navigation during capture aborts safely with restore attempt | implemented |
 | CAP-016 | Browser window resize during capture aborts cleanly (WINDOW_RESIZED) instead of producing a corrupt image | implemented (e2e-verified) |
 | CAP-017 | Truncated captures are marked with a reason (segment cap vs unscrollable page) and surfaced in the preview | implemented |
-| CAP-018 | Full-page stitching excludes a captured root native-scrollbar gutter without losing CSS content or changing page layout | implemented (geometry-derived source crop; automated coverage, real-Chrome classic-scrollbar retest pending) |
+| CAP-018 | Full-page stitching excludes a captured root native-scrollbar gutter without losing CSS content or changing page layout | implemented (geometry-derived source crop; automated coverage and owner real-Chrome validation at 80%/100%/125% zoom) |
 
 ## Functional — Preview
 
@@ -40,6 +40,17 @@ NFR (non-functional), PER (performance), COM (compatibility).
 | PRV-004 | 100% scale view | implemented |
 | PRV-005 | Image information (dimensions, file size, source, time) | implemented |
 | PRV-006 | Truncation notice when a page exceeded the capture cap | implemented |
+
+## Functional — Editor foundation (Stage 1)
+
+| ID | Requirement | Status |
+|----|-------------|--------|
+| EDI-001 | Keep a neutral editor document with `cropRect` and annotations expressed in original image pixels, separate from the captured PNG data | implemented |
+| EDI-002 | Keep zoom/fit and future active-tool/selection state separate from document state | implemented |
+| EDI-003 | Centralize image-pixel ↔ preview-viewport coordinate transforms, including fractional zoom | implemented (unit-tested) |
+| EDI-004 | Provide an inert overlay host that does not change screenshot layout or intercept input | implemented (real-preview e2e-checked) |
+| EDI-005 | An unchanged editor document exports the exact original PNG without decode, resampling, or canvas allocation | implemented (unit-tested) |
+| EDI-006 | Crop, Rectangle, annotations, selected-area capture, and edited-document rendering | deferred (not part of Stage 1) |
 
 ## Functional — Export
 

@@ -4,9 +4,14 @@
 import { MSG } from '../shared/messages.js';
 import { USER_MESSAGES, ERR } from '../shared/errors.js';
 import { buildPngFilename } from '../shared/naming.js';
+import { createEditorDocument } from './editor-document.js';
+import { createEditorViewState, withCustomZoom, withFitZoom, ZOOM_MODE } from './editor-view-state.js';
+import { createImageViewportTransform, imageRectToViewport } from './editor-geometry.js';
+import { renderEditorExport } from './editor-export.js';
 
 const els = {
   viewport: document.getElementById('viewport'),
+  editorOverlay: document.getElementById('editor-overlay'),
   shot: document.getElementById('shot'),
   infoName: document.getElementById('info-name'),
   infoDims: document.getElementById('info-dims'),
@@ -30,8 +35,8 @@ let naturalWidth = 0;
 let naturalHeight = 0;
 let meta = null;
 let dataUrl = null;
-let zoomMode = 'fit';
-let customZoom = 1;
+let editorDocument = null;
+let editorViewState = createEditorViewState();
 
 function showMessage(text, { detail = '' } = {}) {
   els.messageView.hidden = false;
@@ -56,18 +61,21 @@ function fitScale() {
 }
 
 function currentZoom() {
-  return zoomMode === 'fit' ? fitScale() : customZoom;
+  return editorViewState.zoomMode === ZOOM_MODE.FIT ? fitScale() : editorViewState.customZoom;
 }
 
 function applyZoom() {
   const z = currentZoom();
-  els.shot.style.width = `${Math.max(1, Math.round(naturalWidth * z))}px`;
+  const transform = createImageViewportTransform({ zoom: z });
+  const bounds = imageRectToViewport({ x: 0, y: 0, width: naturalWidth, height: naturalHeight }, transform);
+  els.shot.style.width = `${Math.max(1, Math.round(bounds.width))}px`;
+  // Kept on the host for future overlay interaction; no tool is active in Stage 1.
+  els.editorOverlay.dataset.imageScale = String(transform.zoom);
   els.zoomLevel.textContent = `${Math.round(z * 100)}%`;
 }
 
 function setCustomZoom(z) {
-  zoomMode = 'custom';
-  customZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
+  editorViewState = withCustomZoom(editorViewState, Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z)));
   applyZoom();
 }
 
@@ -75,7 +83,7 @@ function wireZoomControls() {
   els.zoomIn.addEventListener('click', () => setCustomZoom(currentZoom() * 1.25));
   els.zoomOut.addEventListener('click', () => setCustomZoom(currentZoom() / 1.25));
   els.zoomFit.addEventListener('click', () => {
-    zoomMode = 'fit';
+    editorViewState = withFitZoom(editorViewState);
     applyZoom();
   });
   els.zoomFull.addEventListener('click', () => setCustomZoom(1));
@@ -88,7 +96,7 @@ function wireZoomControls() {
       e.preventDefault();
       setCustomZoom(currentZoom() / 1.25);
     } else if (e.key === '0') {
-      zoomMode = 'fit';
+      editorViewState = withFitZoom(editorViewState);
       applyZoom();
     } else if (e.key === '1') {
       setCustomZoom(1);
@@ -96,15 +104,20 @@ function wireZoomControls() {
   });
 
   const ro = new ResizeObserver(() => {
-    if (zoomMode === 'fit') applyZoom();
+    if (editorViewState.zoomMode === ZOOM_MODE.FIT) applyZoom();
   });
   ro.observe(els.viewport);
+}
+
+function exportDataUrl() {
+  const exported = renderEditorExport({ document: editorDocument, originalDataUrl: dataUrl });
+  return exported.dataUrl;
 }
 
 function wireExportControls() {
   els.download.addEventListener('click', () => {
     const a = document.createElement('a');
-    a.href = dataUrl;
+    a.href = exportDataUrl();
     a.download = buildPngFilename({ host: meta?.host });
     document.body.appendChild(a);
     a.click();
@@ -114,7 +127,7 @@ function wireExportControls() {
   els.copy.addEventListener('click', async () => {
     const label = els.copy.textContent;
     try {
-      const blob = await (await fetch(dataUrl)).blob();
+      const blob = await (await fetch(exportDataUrl())).blob();
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
       els.copy.textContent = 'Copied ✓';
     } catch (err) {
@@ -129,6 +142,7 @@ function wireExportControls() {
 function render({ dataUrl: url, meta: m }) {
   dataUrl = url;
   meta = m;
+  editorDocument = createEditorDocument({ imageWidth: m.width, imageHeight: m.height });
 
   // Dismiss the loading/error overlay explicitly — never rely on the [hidden]
   // attribute alone (see the CSS reset note in preview.css).

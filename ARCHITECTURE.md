@@ -37,7 +37,11 @@ flowchart LR
 | `src/background/capture-store.js` | service worker | Capture artifact buffer: memory Map + `chrome.storage.session` mirror (survives worker restarts), TTL/capacity bounds, release-on-preview-close (D020) |
 | `src/background/stitcher.js` | service worker | Pixel work: decode segment PNGs, derive scale, stitch on `OffscreenCanvas`, encode PNG data URL |
 | `src/content/capture-bridge.js` | content script (injected on demand) | Measure page; preserve/restore scroll state; force instant scrolling; scroll-and-settle with actual-position reporting |
-| `src/preview/preview.{html,js,css}` | extension page | Render capture; zoom/fit/100%; PNG download; clipboard copy; truncation/error notices |
+| `src/preview/preview.{html,js,css}` | extension page | Render capture; zoom/fit/100%; inert editor stage/overlay host; PNG download; clipboard copy; truncation/error notices |
+| `src/preview/editor-document.js` | extension page + Node tests | Immutable semantic document in original image pixels (`cropRect`, annotations); never owns bitmap data |
+| `src/preview/editor-view-state.js` | extension page + Node tests | Ephemeral fit/zoom and future tool/selection state, separate from the document |
+| `src/preview/editor-geometry.js` | extension page + Node tests | Central image-pixel ↔ viewport coordinate transforms |
+| `src/preview/editor-export.js` | extension page + Node tests | Export boundary; pristine documents return the original PNG data URL without decode/canvas work |
 | `src/shared/messages.js` | all extension contexts | Message type constants |
 | `src/shared/capture-plan.js` | SW + Node tests | Pure planning math (scroll targets, canvas size, limits) |
 | `src/shared/errors.js` | all | `CaptureError` taxonomy + user-facing messages + Chrome error classifiers |
@@ -87,11 +91,15 @@ Visible-area capture skips 3–6 and captures once.
 ## Preview / export flow
 
 - Preview reads `?id=<captureId>` (or `?error=<code>`), claims the artifact,
-  renders it with zoom (fit/100%/±/keyboard), shows dimensions, size, source, and
-  duration.
+  creates a neutral editor document, and renders it with zoom (fit/100%/±/keyboard),
+  shows dimensions, size, source, and duration. The editor overlay host is present
+  but inert in Stage 1; it has no capture-side effects.
 - Download: `<a download>` with the data URL (no `downloads` permission, D011).
 - Copy: `navigator.clipboard.write` with a `ClipboardItem` (requires the
   `clipboardWrite` permission for reliability without focus quirks).
+- Before either export action, the editor export boundary is consulted. With the
+  Stage 1 pristine document it returns the original data URL byte-for-byte; no
+  second full-size canvas or decoded bitmap is allocated (D024).
 
 ## Error flow
 

@@ -182,3 +182,15 @@ Append-only; never edit or delete an entry (supersede with a new entry instead).
   reflows. Visible-area capture remains unchanged. Automated coverage includes
   classic, overlay, fractional-scale, pre-cropped-API, left-side, and final-partial
   geometry; a real-Chrome classic-scrollbar retest remains required.
+
+- **D024 — Editor Stage 1 is a non-destructive preview-side foundation.** The
+  preview owns a small semantic document (`cropRect: null`, empty annotations),
+  separate ephemeral view state (fit/custom zoom, future active tool and selection),
+  and pure original-image-pixel coordinate transforms. The claimed PNG data URL
+  remains outside the document and is never copied into history/state. An unchanged
+  document crosses the export boundary by returning that original data URL exactly,
+  with no decode, canvas, or resampling. Alternative: introduce a drawing canvas
+  and tool UI now (rejected: duplicates large-image memory and widens Phase B
+  before the interaction model is proven). The Stage 1 overlay host is inert and
+  pointer-transparent; Crop, Rectangle, annotations, selected-area capture, and
+  rendering edited documents remain later explicitly scoped work.

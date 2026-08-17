@@ -175,7 +175,22 @@ body {
   text-align: center;
 }
 
+/* Stage 1 editor shell: the overlay has no tools yet and never changes image
+   layout. Future editor UI is positioned here in image-pixel coordinates. */
+.editor-stage {
+  position: relative;
+  display: inline-block;
+  line-height: 0;
+}
+
+.editor-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
 #shot {
+  display: block;
   image-rendering: auto;
   box-shadow: 0 2px 14px rgba(0, 0, 0, 0.18);
   background-image:

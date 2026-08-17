@@ -7,7 +7,7 @@ Verification levels used throughout (per spec §29 — never claim more than was
   driving the real extension pipeline over loopback-served fixtures
 - **Manual** — requires a human in a real browser; instructions below
 
-Last automated run (this session, root-scrollbar hardening): **43/43 UT, 18/18
+Last automated run (this session, Editor Stage 1 foundation): **47/47 UT, 18/18
 E2E** on HeadlessEdge/Chromium 151, Windows 10, DPR 1. (Harness note: Edge's first-run
 sync-consent tab occasionally appeared mid-suite on fresh profiles, stealing tab
 activation — the extension correctly aborted those captures with `TAB_NOT_ACTIVE`
@@ -41,6 +41,7 @@ All further owner reports are treated as authoritative validation evidence.
 | Naming | filename format, host sanitizing | pass |
 | Errors | every code has a user message; classification (instance, cross-realm, quota/access/permission strings, comms-failure → PAGE_UNLOADED vs COMMS_TIMEOUT) | pass |
 | Capture store | store/peek; worker-restart rehydration from session mirror (fresh module instance); unknown ids; release cleanup; TTL expiry; capacity eviction (≤3); oversized-payload quota skip; storage-less degradation | pass |
+| Editor Stage 1 | neutral document and independent view state; fractional-zoom coordinate round-trip on a tall image; pristine export preserves the exact original data URL without invoking an edited renderer | pass |
 
 ## Automated end-to-end (E2E)
 
@@ -64,7 +65,7 @@ sentinel = 500 px cycle; `tests/fixtures/`).
 | 13 | Restricted page (about:blank) | rejected `UNSUPPORTED_PAGE` | pass |
 | 14 | Concurrent capture | second request rejected `CAPTURE_IN_PROGRESS` | pass |
 | 15 | Window resized mid-capture | aborts `WINDOW_RESIZED`, state restored | pass |
-| 16 | **Real preview page handoff** (regression for the "Loading capture…" defect): loads the actual `preview.html` after a capture, asserts the screenshot renders with pixels AND the loading overlay's computed `display` is `none` | renders, overlay dismissed | pass |
+| 16 | **Real preview page handoff** (regression for the "Loading capture…" defect and Stage 1 shell): loads the actual `preview.html` after a capture, asserts the screenshot renders with pixels, the loading overlay's computed `display` is `none`, and the inert editor host matches the image bounds | renders, overlay dismissed, host aligned | pass |
 | 17 | Preview with unknown capture id | bounded error card ("no longer available"), never infinite loading | pass |
 | 18 | **Service worker killed after capture** (CDP `Target.closeTarget`, verified gone) | claim rehydrates from `chrome.storage.session` (`source=session`); real preview page still renders | pass |
 

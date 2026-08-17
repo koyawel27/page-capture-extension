@@ -30,7 +30,12 @@
     <div id="truncated-note" class="notice" hidden></div>
 
     <main id="viewport" class="viewport" tabindex="0">
-      <div id="canvas-wrap" class="canvas-wrap"><img id="shot" alt="Captured screenshot" hidden /></div>
+      <div id="canvas-wrap" class="canvas-wrap">
+        <div id="editor-stage" class="editor-stage">
+          <img id="shot" alt="Captured screenshot" hidden />
+          <div id="editor-overlay" class="editor-overlay" aria-hidden="true"></div>
+        </div>
+      </div>
     </main>
 
     <div id="message-view" class="message-view" hidden>

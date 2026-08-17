@@ -446,6 +446,8 @@ function probePreview(iframe) {
   const doc = iframe.contentDocument;
   if (!doc) return null;
   const shot = doc.getElementById('shot');
+  const editorStage = doc.getElementById('editor-stage');
+  const editorOverlay = doc.getElementById('editor-overlay');
   const messageView = doc.getElementById('message-view');
   const overlayShown = getComputedStyle(messageView).display !== 'none';
   const messageText = doc.getElementById('message-text').textContent;
@@ -454,12 +456,18 @@ function probePreview(iframe) {
     return { state: 'error', text: messageText }; // bounded error card
   }
   if (!overlayShown && !shot.hidden && shot.complete && shot.naturalWidth > 0) {
+    const shotBounds = shot.getBoundingClientRect();
+    const stageBounds = editorStage?.getBoundingClientRect();
     return {
       state: 'rendered',
       width: shot.naturalWidth,
       height: shot.naturalHeight,
       zoom: doc.getElementById('zoom-level').textContent,
       overlayShown, // must be false — the original bug left the overlay up forever
+      editorHostMatchesImage:
+        Boolean(editorOverlay && stageBounds) &&
+        Math.abs(stageBounds.width - shotBounds.width) < 1 &&
+        Math.abs(stageBounds.height - shotBounds.height) < 1,
     };
   }
   return null; // still loading
@@ -490,6 +498,7 @@ async function testPreviewHandoff() {
     if (verdict.state !== 'rendered') problems.push(`error card shown: "${verdict.text}"`);
     if (verdict.state === 'rendered' && verdict.overlayShown) problems.push('loading overlay still visible');
     if (verdict.state === 'rendered' && !(verdict.width > 0)) problems.push('image has no pixels');
+    if (verdict.state === 'rendered' && !verdict.editorHostMatchesImage) problems.push('editor overlay host does not match image bounds');
     record(name, problems.length === 0, problems.join('; '), verdict.state === 'rendered' ? `${verdict.width}x${verdict.height}` : verdict.text);
   } catch (err) {
     record(name, false, `exception: ${err?.message ?? err}`);

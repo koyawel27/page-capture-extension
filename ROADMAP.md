@@ -2,7 +2,7 @@
 
 No deadlines are assigned; phases are ordered by dependency and risk.
 
-## Phase A — Capture foundation (V1) — current
+## Phase A — Capture foundation (V1)
 
 - [x] Extension shell: manifest, popup, service worker, icons
 - [x] Visible-area capture
@@ -11,12 +11,13 @@ No deadlines are assigned; phases are ordered by dependency and risk.
 - [x] Preview page (zoom / fit / info), PNG download, clipboard copy
 - [x] Error taxonomy and safe cleanup
 - [x] Automated unit tests + headless end-to-end tests + manual test matrix
-- [ ] Manual validation on real Chrome by the owner (see TEST_MATRIX.md "how to help")
+- [x] Manual validation on real Chrome by the owner for the normal capture workflow (see TEST_MATRIX.md; HiDPI remains unverified)
 
 ## Phase B — Screenshot editor
 
 Only after Phase A is validated in real Chrome.
 
+- [x] Stage 1 foundation: non-destructive document/view state split, image-pixel geometry, inert overlay host, and pristine PNG export boundary
 - Crop, arrow, rectangle, ellipse, text, highlighter, freehand, blur/pixelation,
   numbered markers
 - Undo/redo
