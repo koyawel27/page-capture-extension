@@ -118,6 +118,81 @@ export function resizeCropRect(rect, handle, point, bounds, minimumSize = 8) {
   return resizeSourceRect(rect, handle, point, bounds, minimumSize);
 }
 
+/** Translate an Arrow without allowing either endpoint to leave the active source region. */
+export function moveArrow(annotation, delta, bounds, { round = true } = {}) {
+  const region = normalizedBounds(bounds);
+  const dx = finite(delta.x, 'delta.x');
+  const dy = finite(delta.y, 'delta.y');
+  const minX = Math.min(annotation.x1, annotation.x2);
+  const maxX = Math.max(annotation.x1, annotation.x2);
+  const minY = Math.min(annotation.y1, annotation.y2);
+  const maxY = Math.max(annotation.y1, annotation.y2);
+  const nextDx = clamp(round ? Math.round(dx) : dx, region.x - minX, region.x + region.width - maxX);
+  const nextDy = clamp(round ? Math.round(dy) : dy, region.y - minY, region.y + region.height - maxY);
+  return { x1: annotation.x1 + nextDx, y1: annotation.y1 + nextDy, x2: annotation.x2 + nextDx, y2: annotation.y2 + nextDy };
+}
+
+/** Move one Arrow endpoint while preserving the other endpoint exactly. */
+export function moveArrowEndpoint(annotation, endpoint, point, bounds, { round = true } = {}) {
+  if (endpoint !== 'start' && endpoint !== 'end') throw new RangeError(`unsupported arrow endpoint: ${endpoint}`);
+  const p = clampSourcePoint(point, bounds, { round });
+  return endpoint === 'start'
+    ? { x1: p.x, y1: p.y, x2: annotation.x2, y2: annotation.y2 }
+    : { x1: annotation.x1, y1: annotation.y1, x2: p.x, y2: p.y };
+}
+
+/** Finalize a fractional Arrow draft under the persisted integer source-pixel policy. */
+export function finalizeArrow(annotation, bounds) {
+  const start = clampSourcePoint({ x: annotation.x1, y: annotation.y1 }, bounds);
+  const end = clampSourcePoint({ x: annotation.x2, y: annotation.y2 }, bounds);
+  return { x1: start.x, y1: start.y, x2: end.x, y2: end.y };
+}
+
+export function isArrowValid(annotation, bounds, minimumLength = 8) {
+  return Boolean(
+    annotation &&
+      [annotation.x1, annotation.y1, annotation.x2, annotation.y2].every(Number.isInteger) &&
+      annotation.x1 >= 0 && annotation.x1 <= bounds.width && annotation.x2 >= 0 && annotation.x2 <= bounds.width &&
+      annotation.y1 >= 0 && annotation.y1 <= bounds.height && annotation.y2 >= 0 && annotation.y2 <= bounds.height &&
+      Math.hypot(annotation.x2 - annotation.x1, annotation.y2 - annotation.y1) >= minimumLength,
+  );
+}
+
+/** Clamp a marker's center so its fixed source-pixel radius remains visible. */
+export function clampMarkerCenter(point, radius, bounds, { round = true } = {}) {
+  if (!(radius > 0) || !Number.isFinite(radius)) throw new RangeError('marker radius must be > 0');
+  const region = normalizedBounds(bounds);
+  if (region.width < radius * 2 || region.height < radius * 2) throw new RangeError('bounds are too small for marker radius');
+  const p = clampSourcePoint(point, region, { round });
+  return {
+    x: clamp(p.x, region.x + radius, region.x + region.width - radius),
+    y: clamp(p.y, region.y + radius, region.y + region.height - radius),
+  };
+}
+
+export function moveMarker(annotation, delta, bounds, { round = true } = {}) {
+  const center = clampMarkerCenter({ x: annotation.x + finite(delta.x, 'delta.x'), y: annotation.y + finite(delta.y, 'delta.y') }, annotation.style.radius, bounds, { round });
+  return { x: center.x, y: center.y };
+}
+
+/** Common source bounds for clipping, selection, and DOM placement. */
+export function annotationBounds(annotation) {
+  if (annotation?.type === 'arrow') {
+    const x = Math.min(annotation.x1, annotation.x2);
+    const y = Math.min(annotation.y1, annotation.y2);
+    return { x, y, width: Math.max(1, Math.abs(annotation.x2 - annotation.x1)), height: Math.max(1, Math.abs(annotation.y2 - annotation.y1)) };
+  }
+  if (annotation?.type === 'marker') {
+    const radius = annotation.style.radius;
+    return { x: annotation.x - radius, y: annotation.y - radius, width: radius * 2, height: radius * 2 };
+  }
+  return { x: annotation.x, y: annotation.y, width: annotation.width, height: annotation.height };
+}
+
+export function sourceRectsIntersect(a, b) {
+  return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+}
+
 function clampSourcePoint(point, bounds, { round = true } = {}) {
   const region = normalizedBounds(bounds);
   const x = finite(point.x, 'x');

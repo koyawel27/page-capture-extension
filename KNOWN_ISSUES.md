@@ -96,15 +96,16 @@ applicable.
 15. **Very large PNGs over extension messaging**: claims near the message-size
     ceiling could fail; the preview shows the bounded error card instead of a
     partial image.
-16. **Crop/Rectangle edits and Undo/Redo are preview-tab ephemeral.** Reloading
+16. **Crop/annotation edits and Undo/Redo are preview-tab ephemeral.** Reloading
     the preview can reclaim the original capture artifact while its handoff TTL
     remains valid, but it intentionally starts a fresh editor document with no
     crop, annotation, or history. This avoids turning the temporary screenshot
     handoff into an editor-history store.
-17. **A Rectangle partly hidden by a committed crop is selectable but not
-    movable/resizable until fully visible.** This intentional Stage 3 policy
-    preserves the object's unmodified source-pixel geometry rather than applying
-    an ambiguous cropped-local constraint. Reset or expand the crop to edit it.
+17. **An annotation partly hidden by a committed crop is selectable but not
+    movable/resizable until fully visible.** This intentional Stage 3/4 policy
+    applies to Rectangle, Arrow, Highlight, and Numbered Marker; it preserves the
+    object's unmodified source-pixel geometry rather than applying an ambiguous
+    cropped-local constraint. Reset or expand the crop to edit it.
 
 ## Not-yet-tested (no automated coverage, no manual report yet)
 

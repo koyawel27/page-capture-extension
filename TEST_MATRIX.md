@@ -7,7 +7,7 @@ Verification levels used throughout (per spec §29 — never claim more than was
   driving the real extension pipeline over loopback-served fixtures
 - **Manual** — requires a human in a real browser; instructions below
 
-Last automated run (this session, Stage 3 Rectangle interaction continuity fix): **66/66 UT, 22/22
+Last automated run (this session, Stage 4 annotations): **74/74 UT, 23/23
 E2E** on HeadlessEdge/Chromium 151, Windows 10, DPR 1. (Harness note: Edge's first-run
 sync-consent tab occasionally appeared mid-suite on fresh profiles, stealing tab
 activation — the extension correctly aborted those captures with `TAB_NOT_ACTIVE`
@@ -57,6 +57,21 @@ scrolled screenshots; one completed move/resize remains one Undo/Redo action and
 no pointer-up snap remains. This does not validate HiDPI/DPR > 1. All further
 owner reports are treated as authoritative validation evidence.
 
+**Stage 4 Arrow, Highlight, and Numbered Marker owner validation (real Google
+Chrome, latest owner report): PASSED.** Arrow creation in multiple directions,
+whole-object movement, start/end endpoint editing, smooth Fit/100%/125% interaction,
+and arrowhead direction/appearance all passed. Highlight creation in both drag
+directions, movement, representative corner/horizontal/vertical resizing, and
+acceptable preview transparency passed. Marker placement, movement, stable labels
+through zoom/move, non-renumbering `1,2,3 → delete 2 → create 4` sequencing, and
+Undo/Redo number restoration passed. Mixed Rectangle/Arrow/Highlight/Marker selection,
+selected-only deletion, mixed-type Undo/Redo, non-destructive Crop/Reset and partial
+clipping, tall/scrolled alignment, Fit/100%/125% geometry, flattened Download and
+Clipboard Copy, and exclusion of handles, crop dimming, and editor UI from exports
+all passed. Existing Rectangle smooth interaction and visible/full-page capture plus
+scrollbar cleanup remained working. This is browser-zoom evidence only; it does not
+validate physical HiDPI/DPR > 1.
+
 > Harness gap closed: the original suite never loaded `preview.html`, which is how
 > the "Loading capture…" CSS defect shipped (it was masked — everything up to and
 > including `GET_CAPTURE` was tested, the preview UI itself was not). The suite now
@@ -77,6 +92,7 @@ owner reports are treated as authoritative validation evidence.
 | Editor Stage 1 | neutral document and independent view state; fractional-zoom coordinate round-trip on a tall image; pristine export preserves the exact original data URL without invoking an edited renderer | pass |
 | Editor Stage 2 | reverse-drag normalization, bounds/minimum-size clamping, source-coordinate stability at fit/100%/fractional zoom, move/resize bounds, document-only undo/redo and reset, divergent-redo invalidation, and cropped-export boundary | pass |
 | Editor Stage 3 | Rectangle model validation, reverse creation, source bounds/minimum size, immutable-origin live move/resize, fractional Fit/zoom coordinate math, final integer-source canonicalization, crop-preserving geometry, document-only create/move/resize/delete history, redo invalidation, selection/tool view-state isolation, and pristine/annotated export boundary | pass |
+| Editor Stage 4 | Arrow endpoint/minimum-length validation, immutable-origin move and endpoint resize, translucent rectangular Highlight geometry, Numbered Marker center/radius/`max(existing)+1` numbering, mixed-document history and divergent redo, Crop clipping, Fit/fractional scale mapping, tall-image geometry, and shared edited-export boundary | pass |
 
 ## Automated end-to-end (E2E)
 
@@ -107,6 +123,7 @@ sentinel = 500 px cycle; `tests/fixtures/`).
 | 20 | **Real preview Crop + history**: cleaned visible capture → Crop drag → Apply → PNG export | crop preview/export dimensions agree; exported center pixel matches source region; Undo restores full image without changing 100% zoom; Redo restores crop | pass |
 | 21 | **Real preview Rectangle + history + crop/export**: create/select/move/resize/delete → Undo/Redo → crop that hides/intersects annotations → export | at Fit and 125%, active move/resize drafts follow intermediate and final pointer positions without cumulative delta; stable-overlay pointer capture survives leaving the object; one history entry per completed edit; Crop preserves source geometry/clips editor-export output; no overlay controls export | pass |
 | 22 | **Tall full-page Rectangle while preview is scrolled**: full-page capture → 100% → scroll editor → create then move Rectangle | creation and continuous move stay aligned to the original-image source location and Rectangle returns to Select | pass |
+| 23 | **Stage 4 mixed annotations**: create/move/resize Arrow and Highlight; create/delete/recreate/move Numbered Markers; Crop → Reset; Undo/Redo; export | source-pixel object geometry stays stable at Fit/zoom and tall scrolling; Arrow/Highlight/Marker remain clipped non-destructively by Crop; marker labels do not renumber after deletion; flattened PNG contains annotations but never editor UI | pass |
 
 Report artifact: `tests/e2e/.artifacts/e2e-report.json` (written by each run).
 
@@ -145,6 +162,7 @@ PageCapture toolbar button, choose **Capture full page**, and observe.
 | M-26 | Stage 2 preview reload behavior | F5 after a crop | source capture returns; crop/history reset remains intentional | **PASS (owner, real Chrome, latest report)** | ✅ |
 | M-27 | Visible-area classic root-scrollbar regression | exact affected page or any scrollable Windows Chrome page with a visible classic root scrollbar; choose **Visible area** | no native track/thumb at the right edge; legitimate right-edge content remains; screenshot height remains viewport height; source layout/scroll position are unchanged; preview Fit/100%, Crop, Undo/Redo, Download, and Copy use that cleaned source | **PASS (owner, real Chrome, 2026-08-17)** | ✅ |
 | M-28 | Stage 3 Rectangle interaction and export | use a normal and a tall full-page screenshot; draw top-left→bottom-right and reverse; select/move and resize representative corner, horizontal-edge, and vertical-edge handles while crossing outside the object; Delete/Escape; Undo/Redo + divergent edit; Crop then Reset; Download/Copy at Fit/100%/zoom | Rectangle follows the pointer continuously without jumps/snaps; Rectangle remains source-aligned and clamped; one-shot tool returns Select; Crop clips without destroying it and Reset reveals it; exports contain only the selected source/crop plus annotation (never editor UI) | **PASS (owner, real Chrome, latest report)** | ✅ |
+| M-29 | Stage 4 Arrow, Highlight, and Numbered Marker | use a normal and tall full-page screenshot; create/select/move/resize Arrow and Highlight at Fit/100%/125%; edit both Arrow endpoints; create/delete/recreate/move markers; Crop then Reset; mixed selection/delete and Undo/Redo; Download/Copy | all objects remain source-aligned and smooth; arrowheads remain correct; marker labels remain stable (`1,3,4`) and restore through history; Crop is non-destructive with documented partial clipping; tall/scrolled and Fit/100%/125% geometry stays correct; exports contain the flattened annotations but never editor UI | **PASS (owner, real Chrome, latest report)** | ✅ |
 
 ### What to send back after manual testing
 

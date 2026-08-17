@@ -37,11 +37,11 @@ flowchart LR
 | `src/background/capture-store.js` | service worker | Capture artifact buffer: memory Map + `chrome.storage.session` mirror (survives worker restarts), TTL/capacity bounds, release-on-preview-close (D020) |
 | `src/background/stitcher.js` | service worker | Pixel work: decode segment PNGs, derive scale, stitch on `OffscreenCanvas`, encode PNG data URL |
 | `src/content/capture-bridge.js` | content script (injected on demand) | Measure page; preserve/restore scroll state; force instant scrolling; scroll-and-settle with actual-position reporting |
-| `src/preview/preview.{html,js,css}` | extension page | Render capture; zoom/fit/100%; Crop and Rectangle interaction overlays; PNG download; clipboard copy; truncation/error notices |
+| `src/preview/preview.{html,js,css}` | extension page | Render capture; zoom/fit/100%; Crop plus Rectangle, Arrow, Highlight, and Numbered Marker interaction overlays; PNG download; clipboard copy; truncation/error notices |
 | `src/preview/editor-document.js` | extension page + Node tests | Immutable semantic document in original image pixels (`cropRect`, annotations); never owns bitmap data |
 | `src/preview/editor-history.js` | extension page + Node tests | Linear immutable snapshots of document state only; no image/view/draft data |
 | `src/preview/editor-view-state.js` | extension page + Node tests | Ephemeral fit/zoom, active-tool, selection, and pointer-draft state, separate from the document |
-| `src/preview/editor-geometry.js` | extension page + Node tests | Central image-pixel ↔ viewport coordinate transforms plus normalized/clamped source-rectangle move/resize math |
+| `src/preview/editor-geometry.js` | extension page + Node tests | Central image-pixel ↔ viewport coordinate transforms plus normalized/clamped source-geometry move/resize math for boxes, arrows, and markers |
 | `src/preview/editor-export.js` | extension page + Node tests | Export boundary; pristine documents return the original PNG data URL without decode/canvas work; any crop or annotation delegates to one flattened renderer |
 | `src/shared/messages.js` | all extension contexts | Message type constants |
 | `src/shared/capture-plan.js` | SW + Node tests | Pure planning math (scroll targets, canvas size, limits) |
@@ -95,14 +95,15 @@ bitmap includes that gutter. It does not prepare, scroll, or alter page layout.
 
 - Preview reads `?id=<captureId>` (or `?error=<code>`), claims the artifact,
   creates a neutral editor document, and renders it with zoom (fit/100%/±/keyboard),
-  shows dimensions, size, source, and duration. Crop drafts and Rectangle drafts
-  are manipulated in original-image pixels; Crop Apply/Reset and completed
-  Rectangle create/move/resize/delete each add one document snapshot. Selection,
-  tool choice, and drafts stay out of history. Active Rectangle move/resize drafts
-  are rendered directly against the stable overlay under pointer capture, retaining
-  fractional live coordinates through Fit/custom zoom and finalizing to integer
-  source pixels only at commit. A committed crop clips the source image and
-  annotations without rebasing either object's stored coordinates.
+  shows dimensions, size, source, and duration. Crop and annotation drafts
+  (Rectangle, Arrow, Highlight, and Numbered Marker) are manipulated in original-
+  image pixels; Crop Apply/Reset and each completed annotation create/move/resize/
+  delete add one document snapshot. Selection, tool choice, and drafts stay out of
+  history. Active annotation drafts are rendered directly against the stable
+  overlay under pointer capture, retaining fractional live coordinates through
+  Fit/custom zoom and finalizing to integer source pixels only at commit. A
+  committed crop clips the source image and annotations without rebasing either
+  object's stored coordinates.
 - Download: `<a download>` with the data URL (no `downloads` permission, D011).
 - Copy: `navigator.clipboard.write` with a `ClipboardItem` (requires the
   `clipboardWrite` permission for reliability without focus quirks).
@@ -110,7 +111,7 @@ bitmap includes that gutter. It does not prepare, scroll, or alter page layout.
   pristine document it returns the original data URL byte-for-byte; no second
   full-size canvas or decoded bitmap is allocated. With a crop or annotation, it
   draws the visible source rectangle and all clipped annotations into one temporary
-  PNG canvas, then releases it after encoding (D024/D025/D027).
+  PNG canvas, then releases it after encoding (D024/D025/D027/D029).
 
 ## Error flow
 

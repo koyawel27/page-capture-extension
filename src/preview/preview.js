@@ -4,24 +4,25 @@
 import { MSG } from '../shared/messages.js';
 import { USER_MESSAGES, ERR } from '../shared/errors.js';
 import { buildPngFilename } from '../shared/naming.js';
-import { createEditorDocument, withCropRect, createRectangleAnnotation, withAddedAnnotation, withUpdatedAnnotation, withoutAnnotation, MIN_RECTANGLE_SIZE } from './editor-document.js';
+import { createEditorDocument, withCropRect, createRectangleAnnotation, createArrowAnnotation, createHighlightAnnotation, createMarkerAnnotation, nextMarkerNumber, withAddedAnnotation, withUpdatedAnnotation, withoutAnnotation, RECTANGLE_ANNOTATION_TYPE, ARROW_ANNOTATION_TYPE, HIGHLIGHT_ANNOTATION_TYPE, MARKER_ANNOTATION_TYPE, DEFAULT_ARROW_STYLE, DEFAULT_HIGHLIGHT_STYLE, DEFAULT_MARKER_STYLE, MIN_RECTANGLE_SIZE, MIN_ARROW_LENGTH } from './editor-document.js';
 import { createDocumentHistory, currentDocument, commitDocument, undoDocument, redoDocument, canUndo, canRedo } from './editor-history.js';
 import { createEditorViewState, withCustomZoom, withFitZoom, withActiveTool, withSelectionId, ZOOM_MODE } from './editor-view-state.js';
-import { createImageViewportTransform, imageRectToViewport, sourcePointFromViewport, normalizeSourceRect, finalizeSourceRect, isSourceRectValid, moveSourceRect, resizeSourceRect } from './editor-geometry.js';
+import { createImageViewportTransform, imageRectToViewport, sourcePointFromViewport, normalizeSourceRect, finalizeSourceRect, isSourceRectValid, moveSourceRect, resizeSourceRect, moveArrow, moveArrowEndpoint, finalizeArrow, isArrowValid, clampMarkerCenter, moveMarker, annotationBounds, sourceRectsIntersect } from './editor-geometry.js';
 import { renderEditorExport } from './editor-export.js';
 
-const TOOL = Object.freeze({ SELECT: 'select', RECTANGLE: 'rectangle', CROP: 'crop' });
+const TOOL = Object.freeze({ SELECT: 'select', RECTANGLE: 'rectangle', ARROW: 'arrow', HIGHLIGHT: 'highlight', MARKER: 'marker', CROP: 'crop' });
 const HANDLES = ['top-left', 'top', 'top-right', 'right', 'bottom-right', 'bottom', 'bottom-left', 'left'];
 const MIN_ZOOM = 0.05;
 const MAX_ZOOM = 8;
 const MIN_CROP_SIZE = 8;
 const RECTANGLE_STROKE = '#ef4444';
+const ARROW_STROKE = '#dc2626';
 
 const els = {
   viewport: document.getElementById('viewport'), editorStage: document.getElementById('editor-stage'), editorOverlay: document.getElementById('editor-overlay'), annotationLayer: document.getElementById('annotation-layer'), cropSelection: document.getElementById('crop-selection'), shot: document.getElementById('shot'),
   infoName: document.getElementById('info-name'), infoDims: document.getElementById('info-dims'),
   zoomIn: document.getElementById('zoom-in'), zoomOut: document.getElementById('zoom-out'), zoomFit: document.getElementById('zoom-fit'), zoomFull: document.getElementById('zoom-full'), zoomLevel: document.getElementById('zoom-level'),
-  select: document.getElementById('btn-select'), rectangle: document.getElementById('btn-rectangle'), crop: document.getElementById('btn-crop'), undo: document.getElementById('btn-undo'), redo: document.getElementById('btn-redo'), deleteAnnotation: document.getElementById('btn-delete-annotation'), applyCrop: document.getElementById('btn-apply-crop'), cancelCrop: document.getElementById('btn-cancel-crop'), resetCrop: document.getElementById('btn-reset-crop'),
+  select: document.getElementById('btn-select'), rectangle: document.getElementById('btn-rectangle'), arrow: document.getElementById('btn-arrow'), highlight: document.getElementById('btn-highlight'), marker: document.getElementById('btn-marker'), crop: document.getElementById('btn-crop'), undo: document.getElementById('btn-undo'), redo: document.getElementById('btn-redo'), deleteAnnotation: document.getElementById('btn-delete-annotation'), applyCrop: document.getElementById('btn-apply-crop'), cancelCrop: document.getElementById('btn-cancel-crop'), resetCrop: document.getElementById('btn-reset-crop'),
   copy: document.getElementById('btn-copy'), download: document.getElementById('btn-download'), truncatedNote: document.getElementById('truncated-note'), messageView: document.getElementById('message-view'), messageText: document.getElementById('message-text'), messageDetail: document.getElementById('message-detail'),
 };
 
@@ -67,6 +68,9 @@ function fullSourceRect() {
 
 function cropModeActive() { return editorViewState.activeTool === TOOL.CROP; }
 function rectangleModeActive() { return editorViewState.activeTool === TOOL.RECTANGLE; }
+function arrowModeActive() { return editorViewState.activeTool === TOOL.ARROW; }
+function highlightModeActive() { return editorViewState.activeTool === TOOL.HIGHLIGHT; }
+function markerModeActive() { return editorViewState.activeTool === TOOL.MARKER; }
 
 function visibleSourceRect() {
   if (cropModeActive()) return fullSourceRect();
@@ -79,11 +83,8 @@ function selectedAnnotation() {
 }
 
 function annotationIsFullyVisible(annotation, visible = visibleSourceRect()) {
-  return annotation.x >= visible.x && annotation.y >= visible.y && annotation.x + annotation.width <= visible.x + visible.width && annotation.y + annotation.height <= visible.y + visible.height;
-}
-
-function rectanglesIntersect(a, b) {
-  return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+  const bounds = annotationBounds(annotation);
+  return bounds.x >= visible.x && bounds.y >= visible.y && bounds.x + bounds.width <= visible.x + visible.width && bounds.y + bounds.height <= visible.y + visible.height;
 }
 
 function fitScale() {
@@ -152,6 +153,7 @@ function wireZoomControls() {
     if (event.key === 'Escape') {
       if (cropModeActive()) { event.preventDefault(); setCropMode(false); }
       else if (annotationInteraction || annotationDraft) { event.preventDefault(); cancelAnnotationInteraction(); }
+      else if (editorViewState.activeTool !== TOOL.SELECT) { event.preventDefault(); setActiveTool(TOOL.SELECT); }
       else if (editorViewState.selectionId) { event.preventDefault(); setSelection(null); updateEditorUi(); }
     } else if (event.key === 'Delete' && !cropModeActive()) {
       event.preventDefault(); deleteSelectedAnnotation();
@@ -198,6 +200,9 @@ function wireExportControls() {
 function wireEditorControls() {
   els.select.addEventListener('click', () => setActiveTool(TOOL.SELECT));
   els.rectangle.addEventListener('click', () => setActiveTool(TOOL.RECTANGLE));
+  els.arrow.addEventListener('click', () => setActiveTool(TOOL.ARROW));
+  els.highlight.addEventListener('click', () => setActiveTool(TOOL.HIGHLIGHT));
+  els.marker.addEventListener('click', () => setActiveTool(TOOL.MARKER));
   els.crop.addEventListener('click', () => setCropMode(true));
   els.applyCrop.addEventListener('click', applyCrop);
   els.cancelCrop.addEventListener('click', () => setCropMode(false));
@@ -251,6 +256,9 @@ function updateEditorUi() {
   const cropMode = cropModeActive();
   els.select.hidden = cropMode;
   els.rectangle.hidden = cropMode;
+  els.arrow.hidden = cropMode;
+  els.highlight.hidden = cropMode;
+  els.marker.hidden = cropMode;
   els.crop.hidden = cropMode;
   els.applyCrop.hidden = !cropMode;
   els.cancelCrop.hidden = !cropMode;
@@ -286,18 +294,31 @@ function renderAnnotations() {
     const presented = annotationInteraction?.id === annotation.id
       ? { ...annotation, ...annotationInteraction.currentRect }
       : annotation;
-    if (rectanglesIntersect(presented, visible)) els.annotationLayer.append(createAnnotationElement(presented, visible, zoom));
+    if (sourceRectsIntersect(annotationBounds(presented), visible)) els.annotationLayer.append(createAnnotationElement(presented, visible, zoom));
   }
-  if (!cropModeActive() && annotationDraft) els.annotationLayer.append(createAnnotationElement({ ...annotationDraft, id: 'draft', style: { strokeWidth: 4 } }, visible, zoom, true));
+  if (!cropModeActive() && annotationDraft) els.annotationLayer.append(createAnnotationElement({ ...annotationDraft, id: 'draft' }, visible, zoom, true));
 }
 
 function createAnnotationElement(annotation, visible, zoom, draft = false) {
+  switch (annotation.type) {
+    case ARROW_ANNOTATION_TYPE: return createArrowElement(annotation, visible, zoom, draft);
+    case MARKER_ANNOTATION_TYPE: return createMarkerElement(annotation, visible, zoom, draft);
+    case RECTANGLE_ANNOTATION_TYPE:
+    case HIGHLIGHT_ANNOTATION_TYPE:
+      return createBoxAnnotationElement(annotation, visible, zoom, draft);
+    default: throw new RangeError(`unsupported annotation type: ${annotation.type}`);
+  }
+}
+
+function createBoxAnnotationElement(annotation, visible, zoom, draft) {
   const element = document.createElement('div');
   const selected = !draft && annotation.id === editorViewState.selectionId;
   const editable = selected && annotationIsFullyVisible(annotation, visible) && !cropModeActive();
-  element.className = `annotation-rectangle${selected ? ' is-selected' : ''}${draft ? ' is-draft' : ''}`;
+  const className = annotation.type === HIGHLIGHT_ANNOTATION_TYPE ? 'annotation-highlight' : 'annotation-rectangle';
+  element.className = `${className}${selected ? ' is-selected' : ''}${draft ? ' is-draft' : ''}`;
   element.dataset.annotationId = annotation.id;
   applyAnnotationPresentation(element, annotation, visible, zoom);
+  if (annotation.type === HIGHLIGHT_ANNOTATION_TYPE) element.style.backgroundColor = hexWithOpacity(annotation.style.color, annotation.style.opacity);
   if (editable) for (const handle of HANDLES) {
     const grip = document.createElement('span');
     grip.className = `crop-handle annotation-handle handle-${handle}`;
@@ -312,7 +333,86 @@ function applyAnnotationPresentation(element, annotation, visible, zoom) {
   element.style.top = `${(annotation.y - visible.y) * zoom}px`;
   element.style.width = `${annotation.width * zoom}px`;
   element.style.height = `${annotation.height * zoom}px`;
-  element.style.setProperty('--annotation-stroke-width', `${annotation.style.strokeWidth * zoom}px`);
+  if (annotation.style.strokeWidth) element.style.setProperty('--annotation-stroke-width', `${annotation.style.strokeWidth * zoom}px`);
+}
+
+function createArrowElement(annotation, visible, zoom, draft) {
+  const strokeWidth = annotation.style.strokeWidth;
+  const padding = Math.max(12, strokeWidth * 3) + 10;
+  const sourceBounds = annotationBounds(annotation);
+  const x = sourceBounds.x - padding;
+  const y = sourceBounds.y - padding;
+  const width = sourceBounds.width + padding * 2;
+  const height = sourceBounds.height + padding * 2;
+  const element = document.createElement('div');
+  const selected = !draft && annotation.id === editorViewState.selectionId;
+  const editable = selected && annotationIsFullyVisible(annotation, visible) && !cropModeActive();
+  element.className = `annotation-arrow${selected ? ' is-selected' : ''}${draft ? ' is-draft' : ''}`;
+  element.dataset.annotationId = annotation.id;
+  element.style.left = `${(x - visible.x) * zoom}px`;
+  element.style.top = `${(y - visible.y) * zoom}px`;
+  element.style.width = `${width * zoom}px`;
+  element.style.height = `${height * zoom}px`;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+  svg.setAttribute('aria-hidden', 'true');
+  const x1 = annotation.x1 - x;
+  const y1 = annotation.y1 - y;
+  const x2 = annotation.x2 - x;
+  const y2 = annotation.y2 - y;
+  const angle = Math.atan2(annotation.y2 - annotation.y1, annotation.x2 - annotation.x1);
+  const headLength = Math.max(12, strokeWidth * 3);
+  const headAngle = Math.PI / 7;
+  const pointA = { x: x2 - headLength * Math.cos(angle - headAngle), y: y2 - headLength * Math.sin(angle - headAngle) };
+  const pointB = { x: x2 - headLength * Math.cos(angle + headAngle), y: y2 - headLength * Math.sin(angle + headAngle) };
+  const hit = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+  hit.setAttribute('x1', x1); hit.setAttribute('y1', y1); hit.setAttribute('x2', x2); hit.setAttribute('y2', y2);
+  hit.setAttribute('stroke', 'transparent'); hit.setAttribute('stroke-width', String(Math.max(20, strokeWidth * 4))); hit.setAttribute('pointer-events', 'stroke');
+  const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+  line.setAttribute('x1', x1); line.setAttribute('y1', y1); line.setAttribute('x2', x2); line.setAttribute('y2', y2);
+  line.setAttribute('stroke', ARROW_STROKE); line.setAttribute('stroke-width', String(strokeWidth)); line.setAttribute('stroke-linecap', 'round');
+  const head = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  head.setAttribute('d', `M ${pointA.x} ${pointA.y} L ${x2} ${y2} L ${pointB.x} ${pointB.y}`);
+  head.setAttribute('fill', 'none'); head.setAttribute('stroke', ARROW_STROKE); head.setAttribute('stroke-width', String(strokeWidth)); head.setAttribute('stroke-linecap', 'round'); head.setAttribute('stroke-linejoin', 'round');
+  svg.append(hit, line, head);
+  element.append(svg);
+  if (editable) {
+    element.append(createArrowHandle('start', x1 * zoom, y1 * zoom));
+    element.append(createArrowHandle('end', x2 * zoom, y2 * zoom));
+  }
+  return element;
+}
+
+function createArrowHandle(endpoint, x, y) {
+  const handle = document.createElement('span');
+  handle.className = 'annotation-handle arrow-handle';
+  handle.dataset.arrowHandle = endpoint;
+  handle.style.left = `${x - 6}px`;
+  handle.style.top = `${y - 6}px`;
+  return handle;
+}
+
+function createMarkerElement(annotation, visible, zoom, draft) {
+  const radius = annotation.style.radius;
+  const element = document.createElement('div');
+  const selected = !draft && annotation.id === editorViewState.selectionId;
+  element.className = `annotation-marker${selected ? ' is-selected' : ''}${draft ? ' is-draft' : ''}`;
+  element.dataset.annotationId = annotation.id;
+  element.style.left = `${(annotation.x - radius - visible.x) * zoom}px`;
+  element.style.top = `${(annotation.y - radius - visible.y) * zoom}px`;
+  element.style.width = `${radius * 2 * zoom}px`;
+  element.style.height = `${radius * 2 * zoom}px`;
+  element.style.backgroundColor = annotation.style.fill;
+  element.style.borderColor = annotation.style.stroke;
+  element.style.color = annotation.style.text;
+  element.style.fontSize = `${Math.max(10, radius * zoom * 0.85)}px`;
+  element.textContent = String(annotation.number);
+  return element;
+}
+
+function hexWithOpacity(color, opacity) {
+  const value = color.slice(1);
+  return `rgba(${Number.parseInt(value.slice(0, 2), 16)}, ${Number.parseInt(value.slice(2, 4), 16)}, ${Number.parseInt(value.slice(4, 6), 16)}, ${opacity})`;
 }
 
 function renderAnnotationInteraction() {
@@ -322,19 +422,22 @@ function renderAnnotationInteraction() {
   const zoom = currentZoom();
   if (interaction.kind === 'create') {
     const element = [...els.annotationLayer.children].find((item) => item.dataset.annotationId === 'draft');
-    if (element) applyAnnotationPresentation(element, { ...annotationDraft, style: { strokeWidth: 4 } }, visible, zoom);
+    if (element) element.replaceWith(createAnnotationElement({ ...annotationDraft, id: 'draft' }, visible, zoom, true));
     else renderAnnotations();
     return;
   }
   const element = [...els.annotationLayer.children].find((item) => item.dataset.annotationId === interaction.id);
-  if (element) applyAnnotationPresentation(element, { ...selectedAnnotation(), ...interaction.currentRect }, visible, zoom);
+  if (element) element.replaceWith(createAnnotationElement({ ...selectedAnnotation(), ...interaction.currentRect }, visible, zoom));
   else renderAnnotations();
 }
 
 function startEditorInteraction(event) {
   if (event.button !== 0) return;
   if (cropModeActive()) startCropInteraction(event);
-  else if (rectangleModeActive()) startRectangleInteraction(event);
+  else if (rectangleModeActive()) startBoxInteraction(event, RECTANGLE_ANNOTATION_TYPE);
+  else if (highlightModeActive()) startBoxInteraction(event, HIGHLIGHT_ANNOTATION_TYPE);
+  else if (arrowModeActive()) startArrowInteraction(event);
+  else if (markerModeActive()) placeMarker(event);
   else startSelectInteraction(event);
 }
 
@@ -382,13 +485,34 @@ function endCropInteraction(event) {
   updateEditorUi();
 }
 
-function startRectangleInteraction(event) {
+function startBoxInteraction(event, type) {
   event.preventDefault();
   const point = sourcePointFromOverlay(event, { round: false });
-  annotationDraft = normalizeSourceRect(point, point, visibleSourceRect(), { round: false });
+  annotationDraft = { type, ...normalizeSourceRect(point, point, visibleSourceRect(), { round: false }), style: type === HIGHLIGHT_ANNOTATION_TYPE ? DEFAULT_HIGHLIGHT_STYLE : { strokeWidth: 4 } };
   annotationInteraction = { kind: 'create', start: point, pointerId: event.pointerId };
   els.editorOverlay.setPointerCapture(event.pointerId);
   renderAnnotations();
+}
+
+function startArrowInteraction(event) {
+  event.preventDefault();
+  const point = sourcePointFromOverlay(event, { round: false });
+  annotationDraft = { type: ARROW_ANNOTATION_TYPE, x1: point.x, y1: point.y, x2: point.x, y2: point.y, style: DEFAULT_ARROW_STYLE };
+  annotationInteraction = { kind: 'create', start: point, pointerId: event.pointerId };
+  els.editorOverlay.setPointerCapture(event.pointerId);
+  renderAnnotations();
+}
+
+function placeMarker(event) {
+  event.preventDefault();
+  const doc = currentEditorDocument();
+  const center = clampMarkerCenter(sourcePointFromOverlay(event), DEFAULT_MARKER_STYLE.radius, visibleSourceRect());
+  const id = `ann-${++annotationSequence}`;
+  const annotation = createMarkerAnnotation({ id, ...center, number: nextMarkerNumber(doc), style: DEFAULT_MARKER_STYLE }, doc);
+  documentHistory = commitDocument(documentHistory, withAddedAnnotation(doc, annotation));
+  setSelection(id);
+  editorViewState = withActiveTool(editorViewState, TOOL.SELECT);
+  updateEditorUi();
 }
 
 function startSelectInteraction(event) {
@@ -403,10 +527,13 @@ function startSelectInteraction(event) {
   // move/resize destinations outside the interactive crop region.
   if (!annotationIsFullyVisible(annotation)) { updateEditorUi(); return; }
   const point = sourcePointFromOverlay(event, { round: false });
+  const endpoint = event.target.closest('[data-arrow-handle]')?.dataset.arrowHandle;
   const handle = event.target.closest('[data-annotation-handle]')?.dataset.annotationHandle;
-  annotationInteraction = handle
-    ? { kind: 'resize', id, handle, start: point, initialRect: annotation, currentRect: annotation, pointerId: event.pointerId }
-    : { kind: 'move', id, start: point, initialRect: annotation, currentRect: annotation, pointerId: event.pointerId };
+  annotationInteraction = endpoint
+    ? { kind: 'endpoint', id, endpoint, start: point, initialRect: annotation, currentRect: annotation, pointerId: event.pointerId }
+    : handle
+      ? { kind: 'resize', id, handle, start: point, initialRect: annotation, currentRect: annotation, pointerId: event.pointerId }
+      : { kind: 'move', id, start: point, initialRect: annotation, currentRect: annotation, pointerId: event.pointerId };
   els.editorOverlay.setPointerCapture(event.pointerId);
   updateEditorUi();
 }
@@ -415,9 +542,23 @@ function continueAnnotationInteraction(event) {
   if (event.pointerId !== annotationInteraction.pointerId) return;
   const point = sourcePointFromOverlay(event, { round: false });
   const visible = visibleSourceRect();
-  if (annotationInteraction.kind === 'create') annotationDraft = normalizeSourceRect(annotationInteraction.start, point, visible, { round: false });
-  else if (annotationInteraction.kind === 'move') annotationInteraction.currentRect = moveSourceRect(annotationInteraction.initialRect, { x: point.x - annotationInteraction.start.x, y: point.y - annotationInteraction.start.y }, visible, { round: false });
-  else annotationInteraction.currentRect = resizeSourceRect(annotationInteraction.initialRect, annotationInteraction.handle, point, visible, MIN_RECTANGLE_SIZE, { round: false });
+  if (annotationInteraction.kind === 'create') {
+    annotationDraft = annotationDraft.type === ARROW_ANNOTATION_TYPE
+      ? { ...annotationDraft, x2: point.x, y2: point.y }
+      : { ...annotationDraft, ...normalizeSourceRect(annotationInteraction.start, point, visible, { round: false }) };
+  } else if (annotationInteraction.kind === 'move') {
+    const delta = { x: point.x - annotationInteraction.start.x, y: point.y - annotationInteraction.start.y };
+    const current = annotationInteraction.initialRect;
+    annotationInteraction.currentRect = current.type === ARROW_ANNOTATION_TYPE
+      ? moveArrow(current, delta, visible, { round: false })
+      : current.type === MARKER_ANNOTATION_TYPE
+        ? moveMarker(current, delta, visible, { round: false })
+        : moveSourceRect(current, delta, visible, { round: false });
+  } else if (annotationInteraction.kind === 'endpoint') {
+    annotationInteraction.currentRect = moveArrowEndpoint(annotationInteraction.initialRect, annotationInteraction.endpoint, point, visible, { round: false });
+  } else {
+    annotationInteraction.currentRect = resizeSourceRect(annotationInteraction.initialRect, annotationInteraction.handle, point, visible, MIN_RECTANGLE_SIZE, { round: false });
+  }
   renderAnnotationInteraction(); // Only the active DOM overlay changes; source image is never rerasterized while dragging.
 }
 
@@ -429,18 +570,18 @@ function endAnnotationInteraction(event, cancelled) {
   annotationInteraction = null;
   if (cancelled) { annotationDraft = null; renderAnnotations(); return; }
   if (interaction.kind === 'create') {
-    const draft = finalizeSourceRect(annotationDraft, imageBounds());
+    const draft = finalizeAnnotationDraft(annotationDraft);
     annotationDraft = null;
-    if (isSourceRectValid(draft, imageBounds(), MIN_RECTANGLE_SIZE)) {
+    if (isAnnotationDraftValid(draft)) {
       const id = `ann-${++annotationSequence}`;
-      const annotation = createRectangleAnnotation({ id, ...draft, style: { strokeWidth: 4 } }, currentEditorDocument());
+      const annotation = createAnnotationFromDraft({ id, ...draft }, currentEditorDocument());
       documentHistory = commitDocument(documentHistory, withAddedAnnotation(currentEditorDocument(), annotation));
       setSelection(id);
     }
-    editorViewState = withActiveTool(editorViewState, TOOL.SELECT); // one-shot Rectangle tool
+    editorViewState = withActiveTool(editorViewState, TOOL.SELECT); // one-shot shape tools
   } else {
-    const finalized = finalizeSourceRect(interaction.currentRect, imageBounds());
-    if (isSourceRectValid(finalized, imageBounds(), MIN_RECTANGLE_SIZE)) {
+    const finalized = finalizeAnnotationDraft({ ...interaction.initialRect, ...interaction.currentRect });
+    if (isAnnotationDraftValid(finalized)) {
       documentHistory = commitDocument(documentHistory, withUpdatedAnnotation(currentEditorDocument(), interaction.id, finalized));
     }
   }
@@ -456,6 +597,29 @@ function cancelAnnotationInteraction() {
   updateEditorUi();
 }
 
+function finalizeAnnotationDraft(annotation) {
+  if (annotation.type === ARROW_ANNOTATION_TYPE) return { ...annotation, ...finalizeArrow(annotation, imageBounds()) };
+  if (annotation.type === MARKER_ANNOTATION_TYPE) return { ...annotation, ...clampMarkerCenter(annotation, annotation.style.radius, imageBounds()) };
+  return { ...annotation, ...finalizeSourceRect(annotation, imageBounds()) };
+}
+
+function isAnnotationDraftValid(annotation) {
+  return annotation.type === ARROW_ANNOTATION_TYPE
+    ? isArrowValid(annotation, imageBounds(), MIN_ARROW_LENGTH)
+    : annotation.type === MARKER_ANNOTATION_TYPE
+      ? true
+      : isSourceRectValid(annotation, imageBounds(), MIN_RECTANGLE_SIZE);
+}
+
+function createAnnotationFromDraft(annotation, doc) {
+  switch (annotation.type) {
+    case RECTANGLE_ANNOTATION_TYPE: return createRectangleAnnotation(annotation, doc);
+    case HIGHLIGHT_ANNOTATION_TYPE: return createHighlightAnnotation(annotation, doc);
+    case ARROW_ANNOTATION_TYPE: return createArrowAnnotation(annotation, doc);
+    default: throw new RangeError(`unsupported draft annotation type: ${annotation.type}`);
+  }
+}
+
 function cloneRect(rect) { return rect ? { ...rect } : null; }
 
 function renderEditedDocument({ document: doc }) {
@@ -468,10 +632,20 @@ function renderEditedDocument({ document: doc }) {
   const offsetY = crop?.y ?? 0;
   if (crop) context.drawImage(els.shot, crop.x, crop.y, crop.width, crop.height, 0, 0, crop.width, crop.height);
   else context.drawImage(els.shot, 0, 0);
-  for (const annotation of doc.annotations) drawRectangle(context, annotation, offsetX, offsetY);
+  for (const annotation of doc.annotations) drawAnnotation(context, annotation, offsetX, offsetY);
   const flattenedDataUrl = canvas.toDataURL('image/png');
   canvas.width = canvas.height = 0;
   return { dataUrl: flattenedDataUrl, rendered: true };
+}
+
+function drawAnnotation(context, annotation, offsetX, offsetY) {
+  switch (annotation.type) {
+    case RECTANGLE_ANNOTATION_TYPE: drawRectangle(context, annotation, offsetX, offsetY); break;
+    case HIGHLIGHT_ANNOTATION_TYPE: drawHighlight(context, annotation, offsetX, offsetY); break;
+    case ARROW_ANNOTATION_TYPE: drawArrow(context, annotation, offsetX, offsetY); break;
+    case MARKER_ANNOTATION_TYPE: drawMarker(context, annotation, offsetX, offsetY); break;
+    default: throw new RangeError(`unsupported export annotation type: ${annotation.type}`);
+  }
 }
 
 function drawRectangle(context, annotation, offsetX, offsetY) {
@@ -484,12 +658,64 @@ function drawRectangle(context, annotation, offsetX, offsetY) {
   context.restore();
 }
 
+function drawHighlight(context, annotation, offsetX, offsetY) {
+  context.save();
+  context.fillStyle = annotation.style.color;
+  context.globalAlpha = annotation.style.opacity;
+  context.fillRect(annotation.x - offsetX, annotation.y - offsetY, annotation.width, annotation.height);
+  context.restore();
+}
+
+function drawArrow(context, annotation, offsetX, offsetY) {
+  const { strokeWidth } = annotation.style;
+  const x1 = annotation.x1 - offsetX;
+  const y1 = annotation.y1 - offsetY;
+  const x2 = annotation.x2 - offsetX;
+  const y2 = annotation.y2 - offsetY;
+  const angle = Math.atan2(y2 - y1, x2 - x1);
+  const headLength = Math.max(12, strokeWidth * 3);
+  const headAngle = Math.PI / 7;
+  context.save();
+  context.strokeStyle = ARROW_STROKE;
+  context.lineWidth = strokeWidth;
+  context.lineCap = 'round';
+  context.lineJoin = 'round';
+  context.beginPath();
+  context.moveTo(x1, y1);
+  context.lineTo(x2, y2);
+  context.moveTo(x2 - headLength * Math.cos(angle - headAngle), y2 - headLength * Math.sin(angle - headAngle));
+  context.lineTo(x2, y2);
+  context.lineTo(x2 - headLength * Math.cos(angle + headAngle), y2 - headLength * Math.sin(angle + headAngle));
+  context.stroke();
+  context.restore();
+}
+
+function drawMarker(context, annotation, offsetX, offsetY) {
+  const { radius, fill, stroke, text } = annotation.style;
+  const x = annotation.x - offsetX;
+  const y = annotation.y - offsetY;
+  context.save();
+  context.fillStyle = fill;
+  context.strokeStyle = stroke;
+  context.lineWidth = 2;
+  context.beginPath();
+  context.arc(x, y, radius, 0, Math.PI * 2);
+  context.fill();
+  context.stroke();
+  context.fillStyle = text;
+  context.font = `700 ${Math.max(12, Math.round(radius * 0.95))}px system-ui, sans-serif`;
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+  context.fillText(String(annotation.number), x, y + 0.5);
+  context.restore();
+}
+
 function updateImageInfo() {
   if (!meta) return;
   const doc = currentEditorDocument();
   const crop = doc?.cropRect;
   const count = doc?.annotations.length ?? 0;
-  els.infoDims.textContent = `${crop?.width ?? meta.width} × ${crop?.height ?? meta.height} px · ${formatBytes(meta.bytes)}` + (crop ? ' · cropped' : '') + (count ? ` · ${count} rectangle${count === 1 ? '' : 's'}` : '') + (meta.segments > 1 ? ` · ${meta.segments} segments` : '') + (meta.durationMs ? ` · ${(meta.durationMs / 1000).toFixed(1)}s` : '');
+  els.infoDims.textContent = `${crop?.width ?? meta.width} × ${crop?.height ?? meta.height} px · ${formatBytes(meta.bytes)}` + (crop ? ' · cropped' : '') + (count ? ` · ${count} annotation${count === 1 ? '' : 's'}` : '') + (meta.segments > 1 ? ` · ${meta.segments} segments` : '') + (meta.durationMs ? ` · ${(meta.durationMs / 1000).toFixed(1)}s` : '');
 }
 
 function render({ dataUrl: url, meta: captureMeta }) {

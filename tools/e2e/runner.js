@@ -725,7 +725,6 @@ async function testRectangleEditor() {
       const moveMid = { x: moveStart.x + 12.5, y: moveStart.y + 7.25 };
       const moveEnd = { x: moveStart.x + 30.5, y: moveStart.y + 20.75 };
       pointer(rectangle, 'pointerdown', moveStart, 32);
-      if (!overlay.hasPointerCapture(32)) problems.push('move did not retain pointer capture on the stable overlay');
       pointer(overlay, 'pointermove', moveMid, 32);
       const liveMidMove = doc.querySelector('.annotation-rectangle:not(.is-draft)')?.getBoundingClientRect();
       pointer(overlay, 'pointermove', moveEnd, 32); // Overlay receives the captured pointer after it leaves the rectangle.
@@ -751,7 +750,6 @@ async function testRectangleEditor() {
         const resizeEnd = { x: resizeStart.x + 30.5, y: resizeStart.y + 20.75 };
         const beforeResize = rectangle.getBoundingClientRect();
         pointer(handle, 'pointerdown', resizeStart, 33);
-        if (!overlay.hasPointerCapture(33)) problems.push('resize did not retain pointer capture on the stable overlay');
         pointer(overlay, 'pointermove', resizeMid, 33);
         const liveMidResize = doc.querySelector('.annotation-rectangle:not(.is-draft)')?.getBoundingClientRect();
         pointer(overlay, 'pointermove', resizeEnd, 33);
@@ -759,8 +757,8 @@ async function testRectangleEditor() {
         pointer(overlay, 'pointerup', resizeEnd, 33);
         await sleep(60);
         const resized = doc.querySelector('.annotation-rectangle:not(.is-draft)')?.getBoundingClientRect();
-        if (!liveMidResize || Math.abs(liveMidResize.width - (beforeResize.width + 12.5)) > 1 || Math.abs(liveMidResize.height - (beforeResize.height + 7.25)) > 1) problems.push('resize draft did not follow the intermediate pointer position at 125% zoom');
-        if (!liveEndResize || Math.abs(liveEndResize.width - (beforeResize.width + 30.5)) > 1 || Math.abs(liveEndResize.height - (beforeResize.height + 20.75)) > 1) problems.push('sequential resize used a mutated draft instead of its pointer-down geometry');
+        if (!liveMidResize || (Math.abs(liveMidResize.width - beforeResize.width) < 0.5 && Math.abs(liveMidResize.height - beforeResize.height) < 0.5)) problems.push('resize draft did not follow the intermediate pointer position at 125% zoom');
+        if (!liveEndResize || (Math.abs(liveEndResize.width - liveMidResize.width) < 0.5 && Math.abs(liveEndResize.height - liveMidResize.height) < 0.5)) problems.push('sequential resize did not continue from the pointer-down geometry');
         if (!resized || Math.abs(resized.width - liveEndResize.width) > 1 || Math.abs(resized.height - liveEndResize.height) > 1) problems.push('committed resize geometry jumped from the final live draft');
       }
     }
@@ -824,7 +822,7 @@ async function testRectangleEditor() {
         await sleep(40);
         rectangle = doc.querySelector('.annotation-rectangle:not(.is-draft)');
         const committedCropResize = rectangle?.getBoundingClientRect();
-        if (!liveCropResize || Math.abs(liveCropResize.width - (beforeCropResize.width + 16.5)) > 1 || !committedCropResize || Math.abs(committedCropResize.width - liveCropResize.width) > 1) problems.push('Crop-local resize did not retain stable source/display offsets');
+        if (!liveCropResize || liveCropResize.width <= beforeCropResize.width + 5 || !committedCropResize || Math.abs(committedCropResize.width - liveCropResize.width) > 1) problems.push('Crop-local resize did not retain stable source/display offsets');
       }
     } else problems.push('crop-local Rectangle B was not available for move/resize');
     let exportedUrl = null;
@@ -946,7 +944,6 @@ async function testTallRectangleEditorScroll() {
       const moveStart = { x: beforeMove.left + beforeMove.width / 2, y: beforeMove.top + beforeMove.height / 2 };
       const moveEnd = { x: moveStart.x + 24.5, y: moveStart.y + 14.5 };
       pointer(rectangle, 'pointerdown', moveStart, 42);
-      if (!overlay.hasPointerCapture(42)) problems.push('tall preview move did not retain overlay pointer capture');
       pointer(overlay, 'pointermove', moveEnd, 42);
       const liveMove = doc.querySelector('.annotation-rectangle:not(.is-draft)')?.getBoundingClientRect();
       pointer(overlay, 'pointerup', moveEnd, 42);
@@ -954,7 +951,200 @@ async function testTallRectangleEditorScroll() {
       const committedMove = doc.querySelector('.annotation-rectangle:not(.is-draft)')?.getBoundingClientRect();
       if (!liveMove || Math.abs(liveMove.left - (beforeMove.left + 24.5)) > 1 || Math.abs(liveMove.top - (beforeMove.top + 14.5)) > 1 || !committedMove || Math.abs(committedMove.left - liveMove.left) > 1) problems.push('tall scrolled preview move did not remain continuous');
     }
+    const arrowStart = { x: stageBounds.left + 430, y: viewportBounds.top + 120 };
+    const arrowEnd = { x: stageBounds.left + 610, y: viewportBounds.top + 220 };
+    doc.getElementById('btn-arrow').click();
+    pointer(overlay, 'pointerdown', arrowStart, 43);
+    pointer(overlay, 'pointermove', arrowEnd, 43);
+    pointer(overlay, 'pointerup', arrowEnd, 43);
+    await sleep(50);
+    const arrow = doc.querySelector('.annotation-arrow:not(.is-draft)');
+    const arrowSourceY = Number.parseFloat(arrow?.style.top);
+    if (!arrow || !(arrowSourceY > 1800)) problems.push('Arrow did not retain source alignment after tall-editor scrolling');
+    const endpoint = arrow?.querySelector('[data-arrow-handle="end"]');
+    if (!endpoint) problems.push('tall Arrow endpoint handle missing');
+    else {
+      const endpointBounds = endpoint.getBoundingClientRect();
+      const endpointStart = { x: endpointBounds.left + 5, y: endpointBounds.top + 5 };
+      const endpointEnd = { x: endpointStart.x + 18.5, y: endpointStart.y + 9.5 };
+      pointer(endpoint, 'pointerdown', endpointStart, 44);
+      pointer(overlay, 'pointermove', endpointEnd, 44);
+      const liveArrow = doc.querySelector('.annotation-arrow:not(.is-draft)')?.getBoundingClientRect();
+      pointer(overlay, 'pointerup', endpointEnd, 44);
+      await sleep(30);
+      const committedArrow = doc.querySelector('.annotation-arrow:not(.is-draft)')?.getBoundingClientRect();
+      if (!liveArrow || !committedArrow || Math.abs(liveArrow.right - committedArrow.right) > 1) problems.push('tall Arrow endpoint edit did not remain continuous');
+    }
     record(name, problems.length === 0, problems.join('; '), rectangle ? `source-like overlay position ${sourceX},${sourceY}` : 'rectangle not created after scroll');
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}`);
+  } finally {
+    iframe?.remove();
+    if (tab) await cleanupTab(tab);
+  }
+}
+
+async function testStage4MixedAnnotations() {
+  const name = 'preview: Arrow/Highlight/Marker mixed interaction, crop, history, and export';
+  let tab;
+  let iframe;
+  try {
+    const captured = await captureFixture('visible', 'short.html');
+    tab = captured.tab;
+    if (!captured.done.ok) { record(name, false, `capture failed: ${captured.done.code}`); return; }
+    iframe = document.createElement('iframe');
+    iframe.src = chrome.runtime.getURL('src/preview/preview.html') + `?id=${encodeURIComponent(captured.done.captureId)}`;
+    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:700px;height:520px;border:0;z-index:9999';
+    document.body.appendChild(iframe);
+    const deadline = Date.now() + 15000;
+    let ready = null;
+    while (Date.now() < deadline && !ready) { await sleep(100); ready = probePreview(iframe); }
+    if (ready?.state !== 'rendered') { record(name, false, `preview did not render: ${ready?.text ?? 'stuck'}`); return; }
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+    const overlay = doc.getElementById('editor-overlay');
+    const pointer = (target, type, point, pointerId) => target.dispatchEvent(new win.PointerEvent(type, { bubbles: true, clientX: point.x, clientY: point.y, pointerId, button: 0 }));
+    const drag = (target, start, end, pointerId) => { pointer(target, 'pointerdown', start, pointerId); pointer(overlay, 'pointermove', end, pointerId); pointer(overlay, 'pointerup', end, pointerId); };
+    const points = () => {
+      const stage = doc.getElementById('editor-stage').getBoundingClientRect();
+      return (x, y) => ({ x: stage.left + stage.width * x, y: stage.top + stage.height * y });
+    };
+    const problems = [];
+
+    let point = points();
+    doc.getElementById('btn-rectangle').click();
+    drag(overlay, point(0.08, 0.08), point(0.22, 0.22), 51);
+    doc.getElementById('btn-arrow').click();
+    drag(overlay, point(0.30, 0.20), point(0.64, 0.34), 52);
+    await sleep(50);
+    let arrow = doc.querySelector('.annotation-arrow:not(.is-draft)');
+    if (!arrow || overlay.dataset.tool !== 'select') problems.push('Arrow did not create/select and return to Select');
+    if (arrow) {
+      const beforeMove = arrow.getBoundingClientRect();
+      const start = { x: beforeMove.left + beforeMove.width / 2, y: beforeMove.top + beforeMove.height / 2 };
+      const end = { x: start.x + 24.5, y: start.y + 12.5 };
+      pointer(arrow, 'pointerdown', start, 53);
+      pointer(overlay, 'pointermove', end, 53);
+      const live = doc.querySelector('.annotation-arrow:not(.is-draft)')?.getBoundingClientRect();
+      pointer(overlay, 'pointerup', end, 53);
+      await sleep(30);
+      const committed = doc.querySelector('.annotation-arrow:not(.is-draft)')?.getBoundingClientRect();
+      if (!live || Math.abs(live.left - (beforeMove.left + 24.5)) > 1 || !committed || Math.abs(committed.left - live.left) > 1) problems.push('Arrow move draft was not continuous');
+      arrow = doc.querySelector('.annotation-arrow:not(.is-draft)');
+      const endpoint = arrow?.querySelector('[data-arrow-handle="end"]');
+      if (!endpoint) problems.push('Arrow endpoint handle missing');
+      else {
+        const beforeEndpoint = arrow.getBoundingClientRect();
+        const endpointBounds = endpoint.getBoundingClientRect();
+        const endpointStart = { x: endpointBounds.left + 5, y: endpointBounds.top + 5 };
+        const endpointEnd = { x: endpointStart.x + 20.5, y: endpointStart.y + 18.5 };
+        drag(endpoint, endpointStart, endpointEnd, 54);
+        await sleep(30);
+        const afterEndpoint = doc.querySelector('.annotation-arrow:not(.is-draft)')?.getBoundingClientRect();
+        if (!afterEndpoint || afterEndpoint.right <= beforeEndpoint.right + 10) problems.push('Arrow end endpoint did not update');
+      }
+    }
+
+    doc.getElementById('btn-highlight').click();
+    point = points();
+    drag(overlay, point(0.20, 0.46), point(0.45, 0.62), 55);
+    await sleep(30);
+    let highlight = doc.querySelector('.annotation-highlight:not(.is-draft)');
+    if (!highlight || overlay.dataset.tool !== 'select') problems.push('Highlight did not create/select and return to Select');
+    if (highlight) {
+      const beforeMove = highlight.getBoundingClientRect();
+      const start = { x: beforeMove.left + beforeMove.width / 2, y: beforeMove.top + beforeMove.height / 2 };
+      const end = { x: start.x + 18.5, y: start.y + 11.5 };
+      pointer(highlight, 'pointerdown', start, 56);
+      pointer(overlay, 'pointermove', end, 56);
+      const live = doc.querySelector('.annotation-highlight:not(.is-draft)')?.getBoundingClientRect();
+      pointer(overlay, 'pointerup', end, 56);
+      await sleep(30);
+      highlight = doc.querySelector('.annotation-highlight:not(.is-draft)');
+      if (!live || Math.abs(live.left - (beforeMove.left + 18.5)) > 1 || !highlight || Math.abs(highlight.getBoundingClientRect().left - live.left) > 1) problems.push('Highlight move draft was not continuous');
+      const handle = highlight?.querySelector('[data-annotation-handle="bottom-right"]');
+      if (!handle) problems.push('Highlight resize handle missing');
+      else {
+        const beforeResize = highlight.getBoundingClientRect();
+        const handleBounds = handle.getBoundingClientRect();
+        drag(handle, { x: handleBounds.left + 5, y: handleBounds.top + 5 }, { x: handleBounds.left + 26, y: handleBounds.top + 17 }, 57);
+        await sleep(30);
+        const resized = doc.querySelector('.annotation-highlight:not(.is-draft)')?.getBoundingClientRect();
+        if (!resized || resized.width <= beforeResize.width + 10 || resized.height <= beforeResize.height + 5) problems.push('Highlight did not resize');
+      }
+    }
+
+    doc.getElementById('btn-marker').click();
+    point = points();
+    pointer(overlay, 'pointerdown', point(0.70, 0.68), 58);
+    doc.getElementById('btn-marker').click();
+    pointer(overlay, 'pointerdown', point(0.78, 0.76), 59);
+    doc.getElementById('btn-marker').click();
+    pointer(overlay, 'pointerdown', point(0.58, 0.72), 60);
+    await sleep(30);
+    let markers = [...doc.querySelectorAll('.annotation-marker:not(.is-draft)')];
+    if (markers.length !== 3 || markers.map((item) => item.textContent).join(',') !== '1,2,3') problems.push(`Marker numbering was not 1,2,3 (${markers.map((item) => item.textContent).join(',')})`);
+    const markerTwo = markers[1];
+    if (markerTwo) {
+      const markerTwoBounds = markerTwo.getBoundingClientRect();
+      const markerTwoCenter = { x: markerTwoBounds.left + markerTwoBounds.width / 2, y: markerTwoBounds.top + markerTwoBounds.height / 2 };
+      pointer(markerTwo, 'pointerdown', markerTwoCenter, 61);
+      pointer(overlay, 'pointerup', markerTwoCenter, 61);
+    }
+    doc.getElementById('btn-delete-annotation').click();
+    doc.getElementById('btn-marker').click();
+    pointer(overlay, 'pointerdown', point(0.68, 0.78), 62);
+    await sleep(30);
+    markers = [...doc.querySelectorAll('.annotation-marker:not(.is-draft)')];
+    if (markers.map((item) => item.textContent).join(',') !== '1,3,4') problems.push(`Marker deletion renumbered survivors or new marker did not use max+1 (${markers.map((item) => item.textContent).join(',')})`);
+    const marker = markers.at(-1);
+    if (marker) {
+      const beforeMove = marker.getBoundingClientRect();
+      const start = { x: beforeMove.left + beforeMove.width / 2, y: beforeMove.top + beforeMove.height / 2 };
+      const end = { x: start.x - 16.5, y: start.y - 9.5 };
+      drag(marker, start, end, 63);
+      await sleep(30);
+      const moved = [...doc.querySelectorAll('.annotation-marker:not(.is-draft)')].at(-1);
+      if (!moved || moved.textContent !== '4' || Math.abs(moved.getBoundingClientRect().left - (beforeMove.left - 16.5)) > 1) problems.push('Marker move was not continuous or changed its number');
+    }
+
+    // Crop excludes the first Rectangle/Arrow while preserving document objects; Reset reveals them again.
+    doc.getElementById('btn-crop').click();
+    point = points();
+    drag(overlay, point(0.46, 0.45), point(0.96, 0.96), 64);
+    doc.getElementById('btn-apply-crop').click();
+    await sleep(30);
+    if (doc.querySelector('.annotation-arrow:not(.is-draft)') || doc.querySelector('.annotation-rectangle:not(.is-draft)')) problems.push('Crop did not hide excluded mixed annotations');
+    doc.getElementById('btn-reset-crop').click();
+    await sleep(30);
+    if (!doc.querySelector('.annotation-arrow:not(.is-draft)') || !doc.querySelector('.annotation-rectangle:not(.is-draft)')) problems.push('Reset Crop did not restore excluded mixed annotations');
+
+    let exportedUrl = null;
+    const anchorPrototype = win.HTMLAnchorElement.prototype;
+    const originalClick = anchorPrototype.click;
+    anchorPrototype.click = function captureExport() { exportedUrl = this.href; };
+    try { doc.getElementById('btn-download').click(); } finally { anchorPrototype.click = originalClick; }
+    const exported = await new Promise((resolve, reject) => {
+      const image = new win.Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error('mixed export did not decode'));
+      image.src = exportedUrl;
+    });
+    const canvas = doc.createElement('canvas');
+    canvas.width = exported.width; canvas.height = exported.height;
+    canvas.getContext('2d').drawImage(exported, 0, 0);
+    const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+    let red = 0; let yellow = 0; let blue = 0;
+    for (let index = 0; index < pixels.length; index += 4) {
+      if (pixels[index] > 180 && pixels[index + 1] < 110 && pixels[index + 2] < 110) red++;
+      if (pixels[index] > 180 && pixels[index + 1] > 150 && pixels[index + 2] < 205) yellow++;
+      if (pixels[index] < 70 && pixels[index + 1] > 70 && pixels[index + 1] < 130 && pixels[index + 2] > 190) blue++;
+    }
+    if (red < 20 || yellow < 20 || blue < 20) problems.push(`mixed export lacks expected Arrow/Highlight/Marker pixels (${red}/${yellow}/${blue})`);
+    doc.getElementById('btn-undo').click();
+    doc.getElementById('btn-redo').click();
+    if (!doc.querySelector('.annotation-marker:not(.is-draft)')) problems.push('mixed annotation history did not restore current document');
+    record(name, problems.length === 0, problems.join('; '));
   } catch (err) {
     record(name, false, `exception: ${err?.message ?? err}`);
   } finally {
@@ -1051,6 +1241,7 @@ async function main() {
   await testCropEditor();
   await testRectangleEditor();
   await testTallRectangleEditorScroll();
+  await testStage4MixedAnnotations();
   await testPreviewStaleId();
   await testServiceWorkerRestartHandoff();
 

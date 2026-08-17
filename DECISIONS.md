@@ -257,3 +257,17 @@ Append-only; never edit or delete an entry (supersede with a new entry instead).
   receiving the gesture outside the moved handle/rectangle. Alternative: round or
   commit every pointermove (rejected: visible snapping, noisy history, and no
   benefit to export precision).
+
+- **D029 — Stage 4 extends the shared annotation document without changing the
+  capture or export architecture.** Arrow stores immutable source-pixel
+  endpoints (`x1`, `y1`, `x2`, `y2`) and a fixed source-pixel stroke; Highlight
+  stores a normalized source rectangle with a fixed translucent fill style; and
+  Numbered Marker stores its source-pixel center, fixed source-pixel radius and
+  immutable label. New marker labels are `max(existing marker number) + 1`, so
+  deleting a marker never renumbers existing objects. All three use the existing
+  stable overlay/pointer-capture draft path, one pointer-up document-history
+  snapshot, crop clipping, and the one temporary flattened export canvas. Crop
+  never rebases or mutates their source geometry; partially crop-hidden
+  annotations remain selectable but non-editable until fully visible. Alternative:
+  give each tool a bitmap layer, independent history, or crop-local coordinates
+  (rejected: destructive edits, inconsistent Undo/Redo, and coordinate drift).

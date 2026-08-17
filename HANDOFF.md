@@ -1,10 +1,10 @@
 # HANDOFF
 
 Read this first. Written so a fresh engineering session (human or AI) can continue
-without any prior conversation. Last updated: 2026-08-17, Stage 3 Rectangle annotation.
+without any prior conversation. Last updated: 2026-08-17, Stage 4 shared annotations.
 
 **Phase A status: owner-accepted for the normal capture workflow.** All automated
-tests green: **66/66 unit, 22/22 end-to-end** (headless Edge 151, Windows 10, DPR 1).
+tests green: **74/74 unit, 23/23 end-to-end** (headless Edge 151, Windows 10, DPR 1).
 Real-Chrome owner validation has PASSED for extension loading, popup rendering,
 the previously affected full-page capture, scrollbar removal, right-edge content,
 stitching/final content, scroll restoration, Chrome 100%/80%/125% zoom, preview
@@ -34,6 +34,19 @@ completed move/resize remains one Undo/Redo action and no pointer-up snap remain
 The original jump defect was fixed before this acceptance. This is not HiDPI/DPR
 > 1 evidence.
 
+**Stage 4 Arrow, Highlight, and Numbered Marker is now owner-accepted in real
+Google Chrome.** Arrow creation, whole-object movement, both endpoint edits,
+arrowhead appearance, and smooth Fit/100%/125% interaction passed. Highlight
+creation in both directions, movement, representative corner/horizontal/vertical
+resizing, and acceptable transparency passed. Marker placement/movement, stable
+labels through zoom, non-renumbering `1,3,4` sequencing after deleting marker 2,
+and Undo/Redo numbering restoration passed. Mixed annotation selection and
+selected-only deletion, mixed Undo/Redo, non-destructive Crop/Reset and partial
+clipping, tall/scrolled alignment, Fit/100%/125% geometry, Download/Copy flattening,
+and editor-UI exclusion from exports passed. Existing Rectangle interaction and
+visible/full-page capture with scrollbar cleanup remained working. This does not
+validate physical HiDPI/DPR > 1.
+
 ## Current architecture (short version)
 
 Manifest V3, no build step, no dependencies, loads as-is. Four contexts:
@@ -46,11 +59,12 @@ Manifest V3, no build step, no dependencies, loads as-is. Four contexts:
   measures, preserves/restores scroll state, forces instant scrolling, reports the
   ACTUAL settled scroll position per segment.
 - **Preview page** (`src/preview/`) — claims the artifact, zoom/fit/100 %, and
-  hosts the non-destructive editor: source-pixel Crop and Rectangle document,
-  separate tool/selection view state, centralized image-pixel geometry, interaction
-  overlays, and document-only history. The original PNG remains immutable; pristine
-  PNG download/copy remains direct, while any crop or annotation flattens through
-  one temporary canvas.
+  hosts the non-destructive editor: source-pixel Crop, Rectangle, Arrow,
+  rectangular Highlight, and Numbered Marker document objects; separate
+  tool/selection view state; centralized image-pixel geometry; interaction overlays;
+  and document-only history. The original PNG remains immutable; pristine PNG
+  download/copy remains direct, while any crop or annotation flattens through one
+  temporary canvas.
 
 Full detail: ARCHITECTURE.md (flows, diagram) and CAPTURE_ENGINE_SPEC.md (the
 capture math: scroll targets, settle handshake, scale derivation, stitch + clip).
@@ -71,7 +85,7 @@ Key implementation assumptions (do not "simplify" these — each is load-bearing
 - Page state is restored **before** stitching (D017); window resize mid-capture
   aborts (D018); a mid-capture closed/navigated tab is `PAGE_UNLOADED` (D022).
 
-## Proven automatically (22 e2e + 64 unit; see TEST_MATRIX.md)
+## Proven automatically (23 e2e + 74 unit; see TEST_MATRIX.md)
 
 Visible & full-page capture incl. a pixel-verified 10,564 px acceptance page,
 exact-fit and 1 px-remainder pages, mid-capture page growth, CSS smooth-scroll
@@ -89,13 +103,16 @@ and scroll position, and editor Crop/export handoff.
 The editor is unit-verified for neutral document state, separate fit/custom view
 state, actual-size identity and fractional-zoom transforms on tall images, crop
 normalization/clamping/move/resize, Rectangle creation/continuous move/eight-handle
-resize/delete, document-only history, reset/redo invalidation, and pristine/edited
-export boundaries. The real-preview E2E covers Crop → Apply → export → 100% → Undo
-→ Redo and Rectangle creation/selection/history/crop clipping/export, including
-Fit/125% intermediate draft positions, pointer capture outside the object, and
-creation plus continuous movement after scrolling a tall full-page preview. Owner
-manual validation confirms the broader Crop interaction and Phase A regression
-matrix; Stage 3 is still automated-only.
+resize/delete, Arrow endpoint/minimum-length geometry, Highlight rectangle geometry,
+Numbered Marker numbering/center geometry, document-only history, reset/redo
+invalidation, and pristine/edited export boundaries. The real-preview E2E covers
+Crop → Apply → export → 100% → Undo → Redo; Rectangle
+creation/selection/history/crop clipping/export; and a mixed Arrow/Highlight/Marker
+workflow including Crop/Reset, marker deletion/recreation numbering, Undo/Redo, and
+flattened export. It also covers Fit/125% intermediate draft positions, pointer
+delivery outside the object, and creation plus continuous movement after scrolling a
+tall full-page preview. Owner manual validation now confirms Phase A through Stage 4;
+physical HiDPI/DPR > 1 remains unverified.
 
 ## Manually verified in real Chrome (owner, 2026-08-17)
 
@@ -108,7 +125,11 @@ scrollable page with a Windows classic root scrollbar also passes at Chrome 100%
 the viewport height/layout/scroll position remain correct, and Fit, 100%, Crop,
 Undo/Redo, PNG download, and clipboard Copy remain correct. Preview Fit/100%/zoom
 controls, PNG download/open, clipboard copy/paste, and preview F5 refresh all pass.
-This is browser-zoom evidence only; it is not HiDPI/DPR > 1 evidence.
+This is browser-zoom evidence only; it is not HiDPI/DPR > 1 evidence. Stage 4
+Arrow, Highlight, and Numbered Marker owner validation also passed: creation,
+selection, movement, endpoint/handle editing, stable marker numbering, mixed-type
+history, Crop clipping/reset, tall/scrolled alignment, Fit/100%/125% behavior,
+Download, Copy, and editor-UI exclusion from exports.
 
 ## Manually UNVERIFIED (highest-priority next tests, in order)
 
@@ -152,8 +173,8 @@ size on claim → bounded error card, never partial output.
 ## Commands
 
 ```bash
-node --test "tests/unit/*.test.js"   # unit tests (66) — run from repo root
-node tools/e2e/run-e2e.js            # e2e suite (22) — needs Edge or Chrome installed
+node --test "tests/unit/*.test.js"   # unit tests (74) — run from repo root
+node tools/e2e/run-e2e.js            # e2e suite (23) — needs Edge or Chrome installed
 node tools/generate-icons.js         # regenerate icons/ (rarely needed)
 ```
 
@@ -164,36 +185,43 @@ After ANY change to `manifest.json` or files under `src/`, press the extension's
 reload (↻) icon on its card. Test artifacts live in `tests/e2e/.artifacts/`
 (generated, gitignored) — the shipping build is the repo root itself.
 
-## Phase B — Editor Stage 3 (current state)
+## Phase B — Editor Stage 4 (current state)
 
-Phase A's normal capture workflow is owner-accepted; Stage 1, Stage 2, and Stage 3
-were owner-validated in real Chrome. Stage 3 adds only fixed-style Rectangle
-annotations downstream of the claimed artifact. `editor-document.js` stores
-immutable source-pixel `cropRect` and
-Rectangle objects; `editor-history.js` stores tiny document snapshots only;
-`editor-view-state.js` keeps zoom/tool/selection/drafts out of history;
-`editor-geometry.js` rounds/clamps pointer coordinates and reusable rectangle math;
-and `editor-export.js` keeps pristine exports direct while the preview creates one
-temporary flattened canvas for every edited Download/Copy.
+Phase A's normal capture workflow and Editor Stages 1–3 are owner-accepted in real
+Chrome. Stage 4 adds fixed-style Arrow, rectangular translucent Highlight, and
+Numbered Marker annotations downstream of the claimed artifact. `editor-document.js`
+stores immutable source-pixel `cropRect` plus typed annotation objects;
+`editor-history.js` stores tiny document snapshots only; `editor-view-state.js`
+keeps zoom/tool/selection/drafts out of history; `editor-geometry.js` centralizes box,
+arrow, and marker geometry; and `editor-export.js` keeps pristine exports direct while
+the preview creates one temporary flattened canvas for every edited Download/Copy.
 
-Crop drafts and annotation drafts are not document edits. Crop Apply/Reset and each
-completed Rectangle create/move/resize/delete add exactly one history entry. The
-Rectangle tool is one-shot and returns to Select with the new object selected. Crop
-never changes annotation source geometry: it clips them in the preview/export;
-partially crop-hidden Rectangles are selectable but intentionally non-editable until
-the crop is expanded or reset. No Arrow, ellipse, text, highlighter, Capture Area,
-JPEG/PDF, layers, or history UI is implemented. The capture-to-preview/editor
-contract remains unchanged: visible-area root-gutter cleanup occurs upstream as a
-natural source PNG, so a pristine editor export remains direct and editor coordinates
-use the cleaned image. Active Rectangle move/resize keeps a pointer-down geometry
-snapshot, derives each draft from the current pointer relative to that snapshot,
-and presents the draft in the stable `editorOverlay` under pointer capture. Drafts
-can use fractional source coordinates for smooth Fit/custom-zoom motion; source
-pixel rounding happens only at the single pointer-up document/history commit.
+Arrow stores endpoints; Highlight stores a normalized rectangle with fixed translucent
+fill; Marker stores a center, radius, and immutable number. New marker numbers are
+`max(existing markers) + 1`, so deleting a marker does not renumber the others. Crop
+drafts and annotation drafts are not document edits. Crop Apply/Reset and every
+completed annotation create/move/resize/delete add exactly one history entry.
+Rectangle, Arrow, and Highlight are one-shot tools that return to Select with the new
+object selected; Marker placement also returns to Select. Crop never changes source
+geometry: it clips annotations in preview/export; an object partly hidden by a crop
+is selectable but intentionally non-editable until the crop is expanded or reset.
+The capture-to-preview/editor contract remains unchanged: visible-area root-gutter
+cleanup occurs upstream as a natural source PNG, so a pristine editor export remains
+direct and editor coordinates use the cleaned image. Active annotation interactions
+keep an immutable pointer-down geometry snapshot, derive each draft from the current
+pointer against that snapshot, and present it in the stable `editorOverlay` under
+pointer capture. Drafts can use fractional source coordinates for smooth Fit/custom-
+zoom motion; source-pixel rounding happens only at the single pointer-up
+document/history commit.
+
+Stage 4 passed the complete automated suite (74 unit, 23 E2E) and is now owner-
+validated in real Chrome. Treat physical HiDPI/DPR > 1 as unverified for all editor
+stages; browser zoom is not equivalent evidence. Do not begin Stage 5 without
+explicit direction.
 
 ## Files to read first (in order)
 
-1. `HANDOFF.md` (this file) → `PROJECT_BRIEF.md` → `DECISIONS.md` (D001–D027)
+1. `HANDOFF.md` (this file) → `PROJECT_BRIEF.md` → `DECISIONS.md` (D001–D029)
 2. `CAPTURE_ENGINE_SPEC.md` → `src/background/capture-job.js`
 3. `src/content/capture-bridge.js` → `src/background/stitcher.js`
 4. `src/background/capture-store.js` → `src/preview/preview.js` → `src/preview/editor-document.js` → `src/preview/editor-geometry.js`
