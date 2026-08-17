@@ -671,6 +671,298 @@ async function testCropEditor() {
   }
 }
 
+async function testRectangleEditor() {
+  const name = 'preview: Rectangle create/select/move/resize/delete/history/crop/export';
+  let tab;
+  let iframe;
+  try {
+    const captured = await captureFixture('visible', 'short.html');
+    tab = captured.tab;
+    if (!captured.done.ok) {
+      record(name, false, `capture failed: ${captured.done.code}`);
+      return;
+    }
+    iframe = document.createElement('iframe');
+    iframe.src = chrome.runtime.getURL('src/preview/preview.html') + `?id=${encodeURIComponent(captured.done.captureId)}`;
+    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:700px;height:520px;border:0;z-index:9999';
+    document.body.appendChild(iframe);
+    const deadline = Date.now() + 15000;
+    let ready = null;
+    while (Date.now() < deadline && !ready) {
+      await sleep(100);
+      ready = probePreview(iframe);
+    }
+    if (ready?.state !== 'rendered') {
+      record(name, false, `preview did not render: ${ready?.text ?? 'stuck'}`);
+      return;
+    }
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+    const overlay = doc.getElementById('editor-overlay');
+    const stage = doc.getElementById('editor-stage');
+    const pointer = (target, type, point, pointerId) =>
+      target.dispatchEvent(new win.PointerEvent(type, { bubbles: true, clientX: point.x, clientY: point.y, pointerId, button: 0 }));
+    const drag = (target, start, end, pointerId) => {
+      pointer(target, 'pointerdown', start, pointerId);
+      pointer(overlay, 'pointermove', end, pointerId);
+      pointer(overlay, 'pointerup', end, pointerId);
+    };
+    const stageBounds = stage.getBoundingClientRect();
+    const point = (x, y) => ({ x: stageBounds.left + stageBounds.width * x, y: stageBounds.top + stageBounds.height * y });
+    const problems = [];
+
+    doc.getElementById('btn-rectangle').click();
+    drag(overlay, point(0.15, 0.15), point(0.48, 0.42), 31);
+    await sleep(80);
+    let rectangle = doc.querySelector('.annotation-rectangle:not(.is-draft)');
+    if (!rectangle) problems.push('Rectangle draw did not create an annotation');
+    if (doc.getElementById('btn-delete-annotation').hidden) problems.push('new rectangle was not selected');
+    if (overlay.dataset.tool !== 'select') problems.push('Rectangle tool did not return to Select');
+
+    if (rectangle) {
+      const beforeMove = rectangle.getBoundingClientRect();
+      const moveStart = { x: beforeMove.left + beforeMove.width / 2, y: beforeMove.top + beforeMove.height / 2 };
+      const moveMid = { x: moveStart.x + 12.5, y: moveStart.y + 7.25 };
+      const moveEnd = { x: moveStart.x + 30.5, y: moveStart.y + 20.75 };
+      pointer(rectangle, 'pointerdown', moveStart, 32);
+      if (!overlay.hasPointerCapture(32)) problems.push('move did not retain pointer capture on the stable overlay');
+      pointer(overlay, 'pointermove', moveMid, 32);
+      const liveMidMove = doc.querySelector('.annotation-rectangle:not(.is-draft)')?.getBoundingClientRect();
+      pointer(overlay, 'pointermove', moveEnd, 32); // Overlay receives the captured pointer after it leaves the rectangle.
+      const liveEndMove = doc.querySelector('.annotation-rectangle:not(.is-draft)')?.getBoundingClientRect();
+      pointer(overlay, 'pointerup', moveEnd, 32);
+      await sleep(60);
+      rectangle = doc.querySelector('.annotation-rectangle:not(.is-draft)');
+      const afterMove = rectangle?.getBoundingClientRect();
+      if (!liveMidMove || Math.abs(liveMidMove.left - (beforeMove.left + 12.5)) > 1 || Math.abs(liveMidMove.top - (beforeMove.top + 7.25)) > 1) problems.push('move draft did not follow the intermediate pointer position at Fit');
+      if (!liveEndMove || Math.abs(liveEndMove.left - (beforeMove.left + 30.5)) > 1 || Math.abs(liveEndMove.top - (beforeMove.top + 20.75)) > 1) problems.push('sequential move used a mutated draft instead of its pointer-down origin');
+      if (!afterMove || Math.abs(afterMove.left - liveEndMove.left) > 1 || Math.abs(afterMove.top - liveEndMove.top) > 1) problems.push('committed move geometry jumped from the final live draft');
+
+      doc.getElementById('zoom-full').click();
+      doc.getElementById('zoom-in').click();
+      await sleep(40);
+      rectangle = doc.querySelector('.annotation-rectangle:not(.is-draft)');
+      const handle = rectangle?.querySelector('[data-annotation-handle="bottom-right"]');
+      if (!handle) problems.push('selected rectangle has no resize handles');
+      else {
+        const handleBounds = handle.getBoundingClientRect();
+        const resizeStart = { x: handleBounds.left + 5, y: handleBounds.top + 5 };
+        const resizeMid = { x: resizeStart.x + 12.5, y: resizeStart.y + 7.25 };
+        const resizeEnd = { x: resizeStart.x + 30.5, y: resizeStart.y + 20.75 };
+        const beforeResize = rectangle.getBoundingClientRect();
+        pointer(handle, 'pointerdown', resizeStart, 33);
+        if (!overlay.hasPointerCapture(33)) problems.push('resize did not retain pointer capture on the stable overlay');
+        pointer(overlay, 'pointermove', resizeMid, 33);
+        const liveMidResize = doc.querySelector('.annotation-rectangle:not(.is-draft)')?.getBoundingClientRect();
+        pointer(overlay, 'pointermove', resizeEnd, 33);
+        const liveEndResize = doc.querySelector('.annotation-rectangle:not(.is-draft)')?.getBoundingClientRect();
+        pointer(overlay, 'pointerup', resizeEnd, 33);
+        await sleep(60);
+        const resized = doc.querySelector('.annotation-rectangle:not(.is-draft)')?.getBoundingClientRect();
+        if (!liveMidResize || Math.abs(liveMidResize.width - (beforeResize.width + 12.5)) > 1 || Math.abs(liveMidResize.height - (beforeResize.height + 7.25)) > 1) problems.push('resize draft did not follow the intermediate pointer position at 125% zoom');
+        if (!liveEndResize || Math.abs(liveEndResize.width - (beforeResize.width + 30.5)) > 1 || Math.abs(liveEndResize.height - (beforeResize.height + 20.75)) > 1) problems.push('sequential resize used a mutated draft instead of its pointer-down geometry');
+        if (!resized || Math.abs(resized.width - liveEndResize.width) > 1 || Math.abs(resized.height - liveEndResize.height) > 1) problems.push('committed resize geometry jumped from the final live draft');
+      }
+    }
+
+    // Undo/Redo applies only document snapshots; selection/zoom stay outside it.
+    doc.getElementById('btn-undo').click();
+    await sleep(40);
+    const undoneResize = doc.querySelector('.annotation-rectangle:not(.is-draft)')?.getBoundingClientRect();
+    doc.getElementById('btn-redo').click();
+    await sleep(40);
+    const redoneResize = doc.querySelector('.annotation-rectangle:not(.is-draft)')?.getBoundingClientRect();
+    if (!undoneResize || !redoneResize || redoneResize.width <= undoneResize.width || redoneResize.height <= undoneResize.height) problems.push('resize did not create exactly one undoable document edit');
+    doc.getElementById('btn-delete-annotation').click();
+    await sleep(40);
+    if (doc.querySelector('.annotation-rectangle:not(.is-draft)')) problems.push('Delete button did not remove selected rectangle');
+    doc.getElementById('btn-undo').click();
+    await sleep(40);
+    if (!doc.querySelector('.annotation-rectangle:not(.is-draft)')) problems.push('Undo did not restore deleted rectangle');
+
+    // Crop below Rectangle A: it must disappear only from the clipped view.
+    doc.getElementById('btn-crop').click();
+    const cropStage = stage.getBoundingClientRect();
+    const cropPoint = (x, y) => ({ x: cropStage.left + cropStage.width * x, y: cropStage.top + cropStage.height * y });
+    drag(overlay, cropPoint(0.1, 0.68), cropPoint(0.9, 0.94), 34);
+    doc.getElementById('btn-apply-crop').click();
+    await sleep(60);
+    if (doc.querySelector('.annotation-rectangle:not(.is-draft)')) problems.push('crop excluding Rectangle A still displayed it');
+
+    // Rectangle B is drawn inside the cropped editor. Its exported red pixels
+    // prove crop-local interaction translates to source-relative rendering.
+    doc.getElementById('btn-rectangle').click();
+    const croppedStage = stage.getBoundingClientRect();
+    const croppedPoint = (x, y) => ({ x: croppedStage.left + croppedStage.width * x, y: croppedStage.top + croppedStage.height * y });
+    drag(overlay, croppedPoint(0.2, 0.2), croppedPoint(0.7, 0.7), 35);
+    await sleep(60);
+    rectangle = doc.querySelector('.annotation-rectangle:not(.is-draft)');
+    if (rectangle) {
+      const beforeCropMove = rectangle.getBoundingClientRect();
+      const cropMoveStart = { x: beforeCropMove.left + beforeCropMove.width / 2, y: beforeCropMove.top + beforeCropMove.height / 2 };
+      const cropMoveEnd = { x: cropMoveStart.x + 18.5, y: cropMoveStart.y + 11.5 };
+      pointer(rectangle, 'pointerdown', cropMoveStart, 37);
+      pointer(overlay, 'pointermove', cropMoveEnd, 37);
+      const liveCropMove = doc.querySelector('.annotation-rectangle:not(.is-draft)')?.getBoundingClientRect();
+      pointer(overlay, 'pointerup', cropMoveEnd, 37);
+      await sleep(40);
+      rectangle = doc.querySelector('.annotation-rectangle:not(.is-draft)');
+      const committedCropMove = rectangle?.getBoundingClientRect();
+      if (!liveCropMove || Math.abs(liveCropMove.left - (beforeCropMove.left + 18.5)) > 1 || !committedCropMove || Math.abs(committedCropMove.left - liveCropMove.left) > 1) problems.push('Crop-local move did not retain stable source/display offsets');
+
+      const cropHandle = rectangle.querySelector('[data-annotation-handle="bottom-right"]');
+      if (!cropHandle) problems.push('Crop-local rectangle lost resize handles');
+      else {
+        const beforeCropResize = rectangle.getBoundingClientRect();
+        const cropHandleBounds = cropHandle.getBoundingClientRect();
+        const cropResizeStart = { x: cropHandleBounds.left + 5, y: cropHandleBounds.top + 5 };
+        const cropResizeEnd = { x: cropResizeStart.x + 16.5, y: cropResizeStart.y + 9.5 };
+        pointer(cropHandle, 'pointerdown', cropResizeStart, 38);
+        pointer(overlay, 'pointermove', cropResizeEnd, 38);
+        const liveCropResize = doc.querySelector('.annotation-rectangle:not(.is-draft)')?.getBoundingClientRect();
+        pointer(overlay, 'pointerup', cropResizeEnd, 38);
+        await sleep(40);
+        rectangle = doc.querySelector('.annotation-rectangle:not(.is-draft)');
+        const committedCropResize = rectangle?.getBoundingClientRect();
+        if (!liveCropResize || Math.abs(liveCropResize.width - (beforeCropResize.width + 16.5)) > 1 || !committedCropResize || Math.abs(committedCropResize.width - liveCropResize.width) > 1) problems.push('Crop-local resize did not retain stable source/display offsets');
+      }
+    } else problems.push('crop-local Rectangle B was not available for move/resize');
+    let exportedUrl = null;
+    const anchorPrototype = win.HTMLAnchorElement.prototype;
+    const originalClick = anchorPrototype.click;
+    anchorPrototype.click = function captureExport() { exportedUrl = this.href; };
+    try { doc.getElementById('btn-download').click(); } finally { anchorPrototype.click = originalClick; }
+    const exported = await new Promise((resolve, reject) => {
+      const image = new win.Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error('rectangle export did not decode'));
+      image.src = exportedUrl;
+    });
+    const exportCanvas = doc.createElement('canvas');
+    exportCanvas.width = exported.width;
+    exportCanvas.height = exported.height;
+    exportCanvas.getContext('2d').drawImage(exported, 0, 0);
+    const pixels = exportCanvas.getContext('2d').getImageData(0, 0, exportCanvas.width, exportCanvas.height).data;
+    let redPixels = 0;
+    let yellowPixels = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i] > 190 && pixels[i + 1] < 110 && pixels[i + 2] < 110) redPixels++;
+      if (pixels[i] > 220 && pixels[i + 1] > 150 && pixels[i + 2] < 90) yellowPixels++;
+    }
+    if (redPixels < 30) problems.push(`export lacks rectangle stroke pixels (${redPixels})`);
+    if (yellowPixels > 0) problems.push(`selection decoration leaked into export (${yellowPixels} yellow pixels)`);
+
+    doc.getElementById('btn-reset-crop').click();
+    await sleep(60);
+    if (doc.querySelectorAll('.annotation-rectangle:not(.is-draft)').length < 2) problems.push('Reset Crop did not reveal Rectangle A alongside Rectangle B');
+
+    // A later crop intersects Rectangle A. The export must clip its stroke at the
+    // crop boundary without deleting or rebasing the annotation document object.
+    doc.getElementById('btn-crop').click();
+    const partialStage = stage.getBoundingClientRect();
+    const partialPoint = (x, y) => ({ x: partialStage.left + partialStage.width * x, y: partialStage.top + partialStage.height * y });
+    drag(overlay, partialPoint(0.1, 0.3), partialPoint(0.9, 0.55), 36);
+    doc.getElementById('btn-apply-crop').click();
+    await sleep(60);
+    let partialExportUrl = null;
+    anchorPrototype.click = function capturePartialExport() { partialExportUrl = this.href; };
+    try { doc.getElementById('btn-download').click(); } finally { anchorPrototype.click = originalClick; }
+    const partialExport = await new Promise((resolve, reject) => {
+      const image = new win.Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error('partial rectangle export did not decode'));
+      image.src = partialExportUrl;
+    });
+    const partialCanvas = doc.createElement('canvas');
+    partialCanvas.width = partialExport.width;
+    partialCanvas.height = partialExport.height;
+    partialCanvas.getContext('2d').drawImage(partialExport, 0, 0);
+    const partialPixels = partialCanvas.getContext('2d').getImageData(0, 0, partialCanvas.width, partialCanvas.height).data;
+    let partialRed = 0;
+    for (let i = 0; i < partialPixels.length; i += 4) {
+      if (partialPixels[i] > 190 && partialPixels[i + 1] < 110 && partialPixels[i + 2] < 110) partialRed++;
+    }
+    if (partialRed < 20) problems.push(`partial crop did not retain the intersecting rectangle (${partialRed} red pixels)`);
+    record(name, problems.length === 0, problems.join('; '));
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}`);
+  } finally {
+    iframe?.remove();
+    if (tab) await cleanupTab(tab);
+  }
+}
+
+async function testTallRectangleEditorScroll() {
+  const name = 'preview: Rectangle creation remains source-aligned after tall-editor scrolling';
+  let tab;
+  let iframe;
+  try {
+    const captured = await captureFixture('fullpage', 'medium.html');
+    tab = captured.tab;
+    if (!captured.done.ok) {
+      record(name, false, `capture failed: ${captured.done.code}`);
+      return;
+    }
+    iframe = document.createElement('iframe');
+    iframe.src = chrome.runtime.getURL('src/preview/preview.html') + `?id=${encodeURIComponent(captured.done.captureId)}`;
+    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:700px;height:520px;border:0;z-index:9999';
+    document.body.appendChild(iframe);
+    const deadline = Date.now() + 15000;
+    let ready = null;
+    while (Date.now() < deadline && !ready) {
+      await sleep(100);
+      ready = probePreview(iframe);
+    }
+    if (ready?.state !== 'rendered') {
+      record(name, false, `preview did not render: ${ready?.text ?? 'stuck'}`);
+      return;
+    }
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+    const viewport = doc.getElementById('viewport');
+    const overlay = doc.getElementById('editor-overlay');
+    doc.getElementById('zoom-full').click();
+    await sleep(80);
+    viewport.scrollTop = 2200;
+    await sleep(80);
+    const viewportBounds = viewport.getBoundingClientRect();
+    const stageBounds = doc.getElementById('editor-stage').getBoundingClientRect();
+    const start = { x: stageBounds.left + 120, y: viewportBounds.top + 90 };
+    const end = { x: stageBounds.left + 360, y: viewportBounds.top + 210 };
+    const pointer = (target, type, point, pointerId) =>
+      target.dispatchEvent(new win.PointerEvent(type, { bubbles: true, clientX: point.x, clientY: point.y, pointerId, button: 0 }));
+    doc.getElementById('btn-rectangle').click();
+    pointer(overlay, 'pointerdown', start, 41);
+    pointer(overlay, 'pointermove', end, 41);
+    pointer(overlay, 'pointerup', end, 41);
+    await sleep(80);
+    const rectangle = doc.querySelector('.annotation-rectangle:not(.is-draft)');
+    const sourceY = Number.parseFloat(rectangle?.style.top);
+    const sourceX = Number.parseFloat(rectangle?.style.left);
+    const problems = [];
+    if (!rectangle || !(sourceY > 1800 && sourceY < 2800) || sourceX < 0 || overlay.dataset.tool !== 'select') problems.push('rectangle not created at the expected source location after scrolling');
+    if (rectangle) {
+      const beforeMove = rectangle.getBoundingClientRect();
+      const moveStart = { x: beforeMove.left + beforeMove.width / 2, y: beforeMove.top + beforeMove.height / 2 };
+      const moveEnd = { x: moveStart.x + 24.5, y: moveStart.y + 14.5 };
+      pointer(rectangle, 'pointerdown', moveStart, 42);
+      if (!overlay.hasPointerCapture(42)) problems.push('tall preview move did not retain overlay pointer capture');
+      pointer(overlay, 'pointermove', moveEnd, 42);
+      const liveMove = doc.querySelector('.annotation-rectangle:not(.is-draft)')?.getBoundingClientRect();
+      pointer(overlay, 'pointerup', moveEnd, 42);
+      await sleep(60);
+      const committedMove = doc.querySelector('.annotation-rectangle:not(.is-draft)')?.getBoundingClientRect();
+      if (!liveMove || Math.abs(liveMove.left - (beforeMove.left + 24.5)) > 1 || Math.abs(liveMove.top - (beforeMove.top + 14.5)) > 1 || !committedMove || Math.abs(committedMove.left - liveMove.left) > 1) problems.push('tall scrolled preview move did not remain continuous');
+    }
+    record(name, problems.length === 0, problems.join('; '), rectangle ? `source-like overlay position ${sourceX},${sourceY}` : 'rectangle not created after scroll');
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}`);
+  } finally {
+    iframe?.remove();
+    if (tab) await cleanupTab(tab);
+  }
+}
+
 async function testPreviewStaleId() {
   const name = 'preview: unknown capture id shows bounded error (never infinite loading)';
   try {
@@ -757,6 +1049,8 @@ async function main() {
   await testWindowResizeAborts();
   await testPreviewHandoff();
   await testCropEditor();
+  await testRectangleEditor();
+  await testTallRectangleEditorScroll();
   await testPreviewStaleId();
   await testServiceWorkerRestartHandoff();
 

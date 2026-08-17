@@ -37,12 +37,12 @@ flowchart LR
 | `src/background/capture-store.js` | service worker | Capture artifact buffer: memory Map + `chrome.storage.session` mirror (survives worker restarts), TTL/capacity bounds, release-on-preview-close (D020) |
 | `src/background/stitcher.js` | service worker | Pixel work: decode segment PNGs, derive scale, stitch on `OffscreenCanvas`, encode PNG data URL |
 | `src/content/capture-bridge.js` | content script (injected on demand) | Measure page; preserve/restore scroll state; force instant scrolling; scroll-and-settle with actual-position reporting |
-| `src/preview/preview.{html,js,css}` | extension page | Render capture; zoom/fit/100%; inert editor stage/overlay host; PNG download; clipboard copy; truncation/error notices |
+| `src/preview/preview.{html,js,css}` | extension page | Render capture; zoom/fit/100%; Crop and Rectangle interaction overlays; PNG download; clipboard copy; truncation/error notices |
 | `src/preview/editor-document.js` | extension page + Node tests | Immutable semantic document in original image pixels (`cropRect`, annotations); never owns bitmap data |
 | `src/preview/editor-history.js` | extension page + Node tests | Linear immutable snapshots of document state only; no image/view/draft data |
-| `src/preview/editor-view-state.js` | extension page + Node tests | Ephemeral fit/zoom and future tool/selection state, separate from the document |
-| `src/preview/editor-geometry.js` | extension page + Node tests | Central image-pixel ↔ viewport coordinate transforms |
-| `src/preview/editor-export.js` | extension page + Node tests | Export boundary; pristine documents return the original PNG data URL without decode/canvas work; crop delegates to a crop-sized flattening renderer |
+| `src/preview/editor-view-state.js` | extension page + Node tests | Ephemeral fit/zoom, active-tool, selection, and pointer-draft state, separate from the document |
+| `src/preview/editor-geometry.js` | extension page + Node tests | Central image-pixel ↔ viewport coordinate transforms plus normalized/clamped source-rectangle move/resize math |
+| `src/preview/editor-export.js` | extension page + Node tests | Export boundary; pristine documents return the original PNG data URL without decode/canvas work; any crop or annotation delegates to one flattened renderer |
 | `src/shared/messages.js` | all extension contexts | Message type constants |
 | `src/shared/capture-plan.js` | SW + Node tests | Pure planning math (scroll targets, canvas size, limits) |
 | `src/shared/errors.js` | all | `CaptureError` taxonomy + user-facing messages + Chrome error classifiers |
@@ -87,25 +87,30 @@ The content bridge is deliberately self-contained (content scripts injected via
    retries and a 12 s watchdog (D021) — a failed/missing claim becomes an error
    card, never an infinite "Loading…"; `JOB_DONE` is broadcast.
 
-Visible-area capture skips 3–6 and captures once.
+Visible-area capture injects the bridge only for a read-only `PC_PING`, captures
+once, and applies the same geometry-derived root-scrollbar source crop when the
+bitmap includes that gutter. It does not prepare, scroll, or alter page layout.
 
 ## Preview / export flow
 
 - Preview reads `?id=<captureId>` (or `?error=<code>`), claims the artifact,
   creates a neutral editor document, and renders it with zoom (fit/100%/±/keyboard),
-  shows dimensions, size, source, and duration. Stage 2 adds Crop mode: the overlay
-  displays the full source image while a draft is manipulated in original-image
-  pixels; Apply adds one document snapshot, Cancel adds none. Outside Crop mode a
-  committed crop is displayed through a clipped source image without rebasing its
-  stored coordinates.
+  shows dimensions, size, source, and duration. Crop drafts and Rectangle drafts
+  are manipulated in original-image pixels; Crop Apply/Reset and completed
+  Rectangle create/move/resize/delete each add one document snapshot. Selection,
+  tool choice, and drafts stay out of history. Active Rectangle move/resize drafts
+  are rendered directly against the stable overlay under pointer capture, retaining
+  fractional live coordinates through Fit/custom zoom and finalizing to integer
+  source pixels only at commit. A committed crop clips the source image and
+  annotations without rebasing either object's stored coordinates.
 - Download: `<a download>` with the data URL (no `downloads` permission, D011).
 - Copy: `navigator.clipboard.write` with a `ClipboardItem` (requires the
   `clipboardWrite` permission for reliability without focus quirks).
 - Before either export action, the editor export boundary is consulted. With a
   pristine document it returns the original data URL byte-for-byte; no second
-  full-size canvas or decoded bitmap is allocated. With a crop, it draws exactly
-  that source rectangle into a temporary crop-sized PNG canvas and releases it
-  after encoding (D024/D025).
+  full-size canvas or decoded bitmap is allocated. With a crop or annotation, it
+  draws the visible source rectangle and all clipped annotations into one temporary
+  PNG canvas, then releases it after encoding (D024/D025/D027).
 
 ## Error flow
 

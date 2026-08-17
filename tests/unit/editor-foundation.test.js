@@ -20,7 +20,7 @@ test('editor document is neutral, image-pixel based, and independent from view s
   assert.ok(Object.isFrozen(document));
   assert.ok(isDocumentPristine(document));
   assert.equal(fitView.zoomMode, ZOOM_MODE.FIT);
-  assert.equal(fitView.activeTool, null);
+  assert.equal(fitView.activeTool, 'select');
   assert.equal(fitView.selectionId, null);
   assert.equal(zoomedView.zoomMode, ZOOM_MODE.CUSTOM);
   assert.equal(zoomedView.customZoom, 1.25);

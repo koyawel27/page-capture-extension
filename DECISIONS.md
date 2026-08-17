@@ -223,3 +223,37 @@ Append-only; never edit or delete an entry (supersede with a new entry instead).
   content under platform scrollbar, DPR, and zoom variation). The clean PNG is the
   capture artifact handed to the existing preview/editor; no editor mutation or
   special export path is required.
+
+- **D027 — Stage 3 Rectangle annotations are immutable source-pixel document
+  objects with view-only interaction state.** A Rectangle has immutable identity,
+  `{x, y, width, height}` in the original screenshot coordinate domain, and a
+  fixed source-pixel stroke style. The active tool, selected object, and pointer
+  draft belong only to view state, so selecting, zooming, or cancelling a draft
+  never creates a history entry. Completing a create, move, resize, or delete
+  creates exactly one document-history snapshot. Crop never rebases, deletes, or
+  mutates annotations: the preview and export renderer clip them to the committed
+  crop rectangle. An annotation that is only partly visible through a crop remains
+  selectable but is not movable/resizable until it is fully visible, avoiding an
+  interaction whose constrained destination would silently change its hidden
+  source geometry. The common export boundary returns the original data URL for a
+  pristine document; otherwise it uses one temporary flattened canvas for both
+  Download and Copy, drawing crop then annotations. Interactive pointer movement
+  updates DOM overlay geometry only and never allocates a full-image canvas.
+  Alternative: flatten every edit into the screenshot or record pointer movement
+  in history (rejected: destructive editing, noisy undo, and unnecessary memory).
+
+- **D028 — Rectangle interaction drafts use a stable overlay reference and only
+  finalize to integer source pixels on pointer-up.** The owner found that the
+  first Stage 3 implementation visibly snapped during move/resize. Investigation
+  showed the interaction correctly kept an immutable initial rectangle and used
+  `editorOverlay` for pointer capture, but rendering continued to display the
+  committed annotation rather than `annotationInteraction.currentRect`; the
+  committed rerender on pointer-up was therefore the first visible movement. The
+  correction presents the active draft directly in the stable overlay on every
+  pointer move, while the source PNG and document/history remain untouched. Live
+  annotation coordinates retain fractions through Fit/fractional zoom; one shared
+  geometry helper rounds and validates them once before the single pointer-up
+  commit. The overlay holds pointer capture, ignores other pointer IDs, and keeps
+  receiving the gesture outside the moved handle/rectangle. Alternative: round or
+  commit every pointermove (rejected: visible snapping, noisy history, and no
+  benefit to export precision).

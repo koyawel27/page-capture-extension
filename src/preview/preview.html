@@ -22,9 +22,12 @@
       </div>
 
       <div class="toolbar-group editor-controls" aria-label="Editor controls">
+        <button id="btn-select" class="btn" title="Select and edit rectangles">Select</button>
+        <button id="btn-rectangle" class="btn" title="Draw a rectangle">Rectangle</button>
         <button id="btn-crop" class="btn">Crop</button>
         <button id="btn-undo" class="btn icon-btn" title="Undo crop (Ctrl+Z)" aria-label="Undo crop" disabled>↶</button>
         <button id="btn-redo" class="btn icon-btn" title="Redo crop (Ctrl+Shift+Z or Ctrl+Y)" aria-label="Redo crop" disabled>↷</button>
+        <button id="btn-delete-annotation" class="btn" title="Delete selected rectangle (Delete)" hidden>Delete</button>
         <button id="btn-apply-crop" class="btn btn-primary" hidden>Apply Crop</button>
         <button id="btn-cancel-crop" class="btn" hidden>Cancel</button>
         <button id="btn-reset-crop" class="btn" hidden>Reset Crop</button>
@@ -43,6 +46,7 @@
         <div id="editor-stage" class="editor-stage">
           <img id="shot" alt="Captured screenshot" hidden />
           <div id="editor-overlay" class="editor-overlay" aria-hidden="true" hidden>
+            <div id="annotation-layer" class="annotation-layer" aria-hidden="true"></div>
             <div id="crop-selection" class="crop-selection" hidden>
               <span class="crop-handle handle-top-left" data-crop-handle="top-left"></span>
               <span class="crop-handle handle-top" data-crop-handle="top"></span>

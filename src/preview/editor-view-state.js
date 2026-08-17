@@ -8,7 +8,7 @@ export function createEditorViewState() {
   return Object.freeze({
     zoomMode: ZOOM_MODE.FIT,
     customZoom: 1,
-    activeTool: null,
+    activeTool: 'select',
     selectionId: null,
   });
 }
@@ -24,4 +24,8 @@ export function withFitZoom(viewState) {
 
 export function withActiveTool(viewState, activeTool) {
   return Object.freeze({ ...viewState, activeTool });
+}
+
+export function withSelectionId(viewState, selectionId) {
+  return Object.freeze({ ...viewState, selectionId: selectionId ?? null });
 }

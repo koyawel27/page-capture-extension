@@ -29,7 +29,7 @@ PRV-P (privacy), NFR (non-functional), PER (performance), COM (compatibility).
 | CAP-016 | Browser window resize during capture aborts cleanly (WINDOW_RESIZED) instead of producing a corrupt image | implemented (e2e-verified) |
 | CAP-017 | Truncated captures are marked with a reason (segment cap vs unscrollable page) and surfaced in the preview | implemented |
 | CAP-018 | Full-page stitching excludes a captured root native-scrollbar gutter without losing CSS content or changing page layout | implemented (geometry-derived source crop; automated coverage and owner real-Chrome validation at 80%/100%/125% zoom) |
-| CAP-019 | Visible-area capture excludes a captured root native-scrollbar gutter without losing CSS content, changing layout, or changing viewport height | implemented (same geometry-derived source crop; automated coverage; real-Chrome retest pending) |
+| CAP-019 | Visible-area capture excludes a captured root native-scrollbar gutter without losing CSS content, changing layout, or changing viewport height | implemented (same geometry-derived source crop; automated coverage and owner real-Chrome validation at 80%/100%/125% zoom) |
 
 ## Functional — Preview
 
@@ -42,7 +42,7 @@ PRV-P (privacy), NFR (non-functional), PER (performance), COM (compatibility).
 | PRV-005 | Image information (dimensions, file size, source, time) | implemented |
 | PRV-006 | Truncation notice when a page exceeded the capture cap | implemented |
 
-## Functional — Editor (Stage 1–2)
+## Functional — Editor (Stage 1–3)
 
 | ID | Requirement | Status |
 |----|-------------|--------|
@@ -54,7 +54,10 @@ PRV-P (privacy), NFR (non-functional), PER (performance), COM (compatibility).
 | EDI-006 | Non-destructive crop: create, move, resize, Apply/Cancel, and reset in original screenshot pixels | implemented (automated + owner real-Chrome validation) |
 | EDI-007 | Document-only linear Undo/Redo for Apply Crop and Reset Crop; view and draft state excluded | implemented (automated + owner real-Chrome validation) |
 | EDI-008 | Cropped PNG download and clipboard copy flatten only the selected source region; pristine export remains direct | implemented (automated + owner real-Chrome validation) |
-| EDI-009 | Rectangle annotations, other annotation tools, selected-area capture, and general edited-document rendering | deferred (not part of Stage 2) |
+| EDI-009 | Create a fixed-style Rectangle annotation in original screenshot pixels; the one-shot Rectangle tool returns to Select and selects the new object | implemented (automated coverage; real-Chrome owner validation pending) |
+| EDI-010 | Select, continuously move, resize with eight handles, and delete Rectangle annotations; pointer drafts use a stable overlay/capture and selection/tool remain view state only | implemented (automated coverage at Fit/125%/Crop/tall scroll; real-Chrome owner revalidation pending) |
+| EDI-011 | Preserve annotation source geometry across Crop/Reset; clip objects in editor/export to the crop and flatten crop plus annotations through one shared renderer | implemented (automated coverage; real-Chrome owner validation pending) |
+| EDI-012 | Arrow, ellipse, text, highlighter, freehand, blur/pixelation, selected-area capture, and additional annotation tools | deferred (not part of Stage 3) |
 
 ## Functional — Export
 

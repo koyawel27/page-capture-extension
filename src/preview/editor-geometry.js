@@ -31,25 +31,38 @@ export function imageRectToViewport({ x, y, width, height }, transform) {
   return { x: origin.x, y: origin.y, width: width * transform.zoom, height: height * transform.zoom };
 }
 
-/** Source geometry policy: display points resolve once to nearest source pixels. */
-export function sourcePointFromViewport(point, transform, bounds) {
+/**
+ * Convert a display point into source coordinates. Persisted document geometry
+ * uses rounded source pixels; live interaction drafts may retain fractions.
+ */
+export function sourcePointFromViewport(point, transform, bounds, { round = true } = {}) {
   const imagePoint = viewportToImagePoint(point, transform);
-  return {
-    x: clamp(Math.round(imagePoint.x), 0, bounds.width),
-    y: clamp(Math.round(imagePoint.y), 0, bounds.height),
-  };
+  return clampSourcePoint(imagePoint, bounds, { round });
 }
 
 /** Normalize a two-point drag into a source-pixel rectangle within image bounds. */
-export function normalizeCropRect(start, end, bounds) {
-  const a = clampSourcePoint(start, bounds);
-  const b = clampSourcePoint(end, bounds);
+export function normalizeSourceRect(start, end, bounds, { round = true } = {}) {
+  const a = clampSourcePoint(start, bounds, { round });
+  const b = clampSourcePoint(end, bounds, { round });
   const x = Math.min(a.x, b.x);
   const y = Math.min(a.y, b.y);
   return { x, y, width: Math.abs(b.x - a.x), height: Math.abs(b.y - a.y) };
 }
 
-export function isCropRectValid(rect, bounds, minimumSize = 8) {
+export function normalizeCropRect(start, end, bounds) {
+  return normalizeSourceRect(start, end, bounds);
+}
+
+/** Finalize a live rectangle into the document's integer source-pixel policy. */
+export function finalizeSourceRect(rect, bounds) {
+  return normalizeSourceRect(
+    { x: rect.x, y: rect.y },
+    { x: rect.x + rect.width, y: rect.y + rect.height },
+    bounds,
+  );
+}
+
+export function isSourceRectValid(rect, bounds, minimumSize = 8) {
   return Boolean(
     rect &&
       [rect.x, rect.y, rect.width, rect.height].every(Number.isInteger) &&
@@ -62,20 +75,30 @@ export function isCropRectValid(rect, bounds, minimumSize = 8) {
   );
 }
 
-export function moveCropRect(rect, delta, bounds) {
+export function isCropRectValid(rect, bounds, minimumSize = 8) {
+  return isSourceRectValid(rect, bounds, minimumSize);
+}
+
+export function moveSourceRect(rect, delta, bounds, { round = true } = {}) {
+  const region = normalizedBounds(bounds);
   const width = rect.width;
   const height = rect.height;
   return {
-    x: clamp(Math.round(rect.x + delta.x), 0, bounds.width - width),
-    y: clamp(Math.round(rect.y + delta.y), 0, bounds.height - height),
+    x: clamp(round ? Math.round(rect.x + delta.x) : rect.x + delta.x, region.x, region.x + region.width - width),
+    y: clamp(round ? Math.round(rect.y + delta.y) : rect.y + delta.y, region.y, region.y + region.height - height),
     width,
     height,
   };
 }
 
+export function moveCropRect(rect, delta, bounds) {
+  return moveSourceRect(rect, delta, bounds);
+}
+
 /** Resize a crop from one of the eight named handles while retaining source bounds. */
-export function resizeCropRect(rect, handle, point, bounds, minimumSize = 8) {
-  const p = clampSourcePoint(point, bounds);
+export function resizeSourceRect(rect, handle, point, bounds, minimumSize = 8, { round = true } = {}) {
+  const region = normalizedBounds(bounds);
+  const p = clampSourcePoint(point, region, { round });
   const right = rect.x + rect.width;
   const bottom = rect.y + rect.height;
   let left = rect.x;
@@ -83,20 +106,31 @@ export function resizeCropRect(rect, handle, point, bounds, minimumSize = 8) {
   let nextRight = right;
   let nextBottom = bottom;
 
-  if (handle.includes('left')) left = clamp(p.x, 0, right - minimumSize);
-  if (handle.includes('right')) nextRight = clamp(p.x, rect.x + minimumSize, bounds.width);
-  if (handle.includes('top')) top = clamp(p.y, 0, bottom - minimumSize);
-  if (handle.includes('bottom')) nextBottom = clamp(p.y, rect.y + minimumSize, bounds.height);
+  if (handle.includes('left')) left = clamp(p.x, region.x, right - minimumSize);
+  if (handle.includes('right')) nextRight = clamp(p.x, rect.x + minimumSize, region.x + region.width);
+  if (handle.includes('top')) top = clamp(p.y, region.y, bottom - minimumSize);
+  if (handle.includes('bottom')) nextBottom = clamp(p.y, rect.y + minimumSize, region.y + region.height);
 
   return { x: left, y: top, width: nextRight - left, height: nextBottom - top };
 }
 
-function clampSourcePoint(point, bounds) {
-  if (!(bounds?.width > 0) || !(bounds?.height > 0)) throw new RangeError('image bounds must be positive');
+export function resizeCropRect(rect, handle, point, bounds, minimumSize = 8) {
+  return resizeSourceRect(rect, handle, point, bounds, minimumSize);
+}
+
+function clampSourcePoint(point, bounds, { round = true } = {}) {
+  const region = normalizedBounds(bounds);
+  const x = finite(point.x, 'x');
+  const y = finite(point.y, 'y');
   return {
-    x: clamp(Math.round(finite(point.x, 'x')), 0, bounds.width),
-    y: clamp(Math.round(finite(point.y, 'y')), 0, bounds.height),
+    x: clamp(round ? Math.round(x) : x, region.x, region.x + region.width),
+    y: clamp(round ? Math.round(y) : y, region.y, region.y + region.height),
   };
+}
+
+function normalizedBounds(bounds) {
+  if (!(bounds?.width > 0) || !(bounds?.height > 0)) throw new RangeError('image bounds must be positive');
+  return { x: bounds.x ?? 0, y: bounds.y ?? 0, width: bounds.width, height: bounds.height };
 }
 
 function clamp(value, min, max) {

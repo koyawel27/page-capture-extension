@@ -192,6 +192,47 @@ body {
   cursor: crosshair;
 }
 
+.editor-overlay[data-tool="select"] {
+  cursor: default;
+}
+
+.editor-overlay[data-tool="rectangle"] {
+  cursor: crosshair;
+}
+
+.annotation-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.annotation-rectangle {
+  position: absolute;
+  border: var(--annotation-stroke-width, 2px) solid #ef4444;
+  pointer-events: auto;
+}
+
+.annotation-rectangle.is-selected {
+  outline: 1px solid #fbbf24;
+  outline-offset: 3px;
+  cursor: move;
+}
+
+.annotation-rectangle.is-draft {
+  border-style: dashed;
+  opacity: 0.85;
+}
+
+.annotation-handle {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--surface);
+  border-radius: 2px;
+  background: #fbbf24;
+  pointer-events: auto;
+}
+
 #shot {
   position: absolute;
   inset: 0 auto auto 0;
@@ -207,6 +248,7 @@ body {
 
 .crop-selection {
   position: absolute;
+  z-index: 1;
   border: 2px solid var(--accent);
   box-shadow: 0 0 0 99999px rgba(0, 0, 0, 0.48);
   cursor: move;

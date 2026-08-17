@@ -41,5 +41,23 @@ function sameDocument(a, b) {
   if (!a || !b || a.imageWidth !== b.imageWidth || a.imageHeight !== b.imageHeight) return false;
   const ac = a.cropRect;
   const bc = b.cropRect;
-  return ac === bc || (ac && bc && ac.x === bc.x && ac.y === bc.y && ac.width === bc.width && ac.height === bc.height);
+  const cropsEqual = ac === bc || (ac && bc && ac.x === bc.x && ac.y === bc.y && ac.width === bc.width && ac.height === bc.height);
+  return cropsEqual && annotationsEqual(a.annotations, b.annotations);
+}
+
+function annotationsEqual(a, b) {
+  if (a === b) return true;
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+  return a.every((annotation, index) => {
+    const other = b[index];
+    return (
+      annotation.id === other.id &&
+      annotation.type === other.type &&
+      annotation.x === other.x &&
+      annotation.y === other.y &&
+      annotation.width === other.width &&
+      annotation.height === other.height &&
+      annotation.style?.strokeWidth === other.style?.strokeWidth
+    );
+  });
 }
