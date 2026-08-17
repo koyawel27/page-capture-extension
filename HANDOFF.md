@@ -1,12 +1,15 @@
 # HANDOFF
 
 Read this first. Written so a fresh engineering session (human or AI) can continue
-without any prior conversation. Last updated: 2026-08-17, end of Phase A.
+without any prior conversation. Last updated: 2026-08-17, root-scrollbar artifact hardening.
 
-**Phase A status: complete, owner-validated core, ready for Phase B.**
-All automated tests green: **38/38 unit, 18/18 end-to-end** (headless Edge 151,
-Windows 10, DPR 1). Real-Chrome owner validation has PASSED for: extension loading,
-popup rendering, visible-area capture, and preview rendering (2026-08-17).
+**Phase A status: owner-accepted for the normal capture workflow.** All automated
+tests green: **43/43 unit, 18/18 end-to-end** (headless Edge 151, Windows 10, DPR 1).
+Real-Chrome owner validation has PASSED for extension loading, popup rendering,
+the previously affected full-page capture, scrollbar removal, right-edge content,
+stitching/final content, scroll restoration, Chrome 100%/80%/125% zoom, preview
+controls, PNG download/open, clipboard copy/paste, and preview F5 refresh
+(2026-08-17). HiDPI/DPR > 1 remains unverified. No Phase B work has started.
 
 ## Current architecture (short version)
 
@@ -29,6 +32,10 @@ Key implementation assumptions (do not "simplify" these — each is load-bearing
 
 - Scale is derived from the **first segment bitmap height ÷ CSS viewport height**
   (self-corrects for zoom/fractional DPR/scrollbars; D007).
+- Full-page stitching crops only the root scrollbar gutter when the first bitmap
+  actually spans `innerWidth`; the crop maps `documentElement.clientWidth` to the
+  bitmap's real pixel width and leaves the page DOM untouched (D023). Visible-area
+  capture deliberately remains unchanged.
 - Stitching draws segments at `round(yCss × scale)` and lets the canvas clip the
   final partial segment (no final-crop math; D006).
 - Captures are paced ≥ 600 ms (Chrome's hard 2/sec `captureVisibleTab` quota; D008).
@@ -37,7 +44,7 @@ Key implementation assumptions (do not "simplify" these — each is load-bearing
 - Page state is restored **before** stitching (D017); window resize mid-capture
   aborts (D018); a mid-capture closed/navigated tab is `PAGE_UNLOADED` (D022).
 
-## Proven automatically (18 e2e + 38 unit; see TEST_MATRIX.md)
+## Proven automatically (18 e2e + 43 unit; see TEST_MATRIX.md)
 
 Visible & full-page capture incl. a pixel-verified 10,564 px acceptance page,
 exact-fit and 1 px-remainder pages, mid-capture page growth, CSS smooth-scroll
@@ -45,22 +52,27 @@ override, lazy-load triggering, sticky/fixed/horizontal partial support, scroll 
 inline-style restoration after every capture, restricted-page and concurrent-capture
 rejection, window-resize abort, **real preview page rendering + overlay dismissal**,
 bounded error card for unknown ids, and **handoff survival across a CDP-killed
-service worker** (rehydration from `chrome.storage.session`).
+service worker** (rehydration from `chrome.storage.session`), plus root-scrollbar
+source-rect geometry: normal classic gutters, zero-width/overlay behavior,
+fractional DPR/scale math, a bitmap API that already excludes the gutter, and the
+right content edge of a final partial segment.
 
 ## Manually verified in real Chrome (owner, 2026-08-17)
 
-Extension loads unpacked; popup renders; **visible-area capture → preview shows the
-screenshot** (this was the retest of the fixed "Loading capture…" defect — passed).
+Extension loads unpacked; popup renders; visible-area capture and preview render;
+the previously affected real webpage passes full-page capture with no native
+scrollbar artifact, intact right-edge content, correct stitching, restored source
+scroll position, and no missing final content. Browser zoom at 100%, 80%, and 125%
+passes. Preview Fit/100%/zoom controls, PNG download/open, clipboard copy/paste,
+and preview F5 refresh all pass. This is browser-zoom evidence only; it is not
+HiDPI/DPR > 1 evidence.
 
 ## Manually UNVERIFIED (highest-priority next tests, in order)
 
-1. **M-03: full-page capture on a real content site** (the acceptance workflow in
-   real Chrome — automation covers fixtures only, DPR 1)
-2. **M-10 / M-11: HiDPI (DPR > 1) and browser zoom 80 %/125 %** — the scale
-   derivation is designed for this but has zero DPR≠1 coverage anywhere
-3. M-04/M-05/M-06: preview controls, download filename/content, clipboard paste
-4. M-09 (file://), M-12 (SPA), M-13/M-14 (tab switch / navigation mid-capture),
-   M-15/M-16 (video, WebGL), M-17 (very tall real page), M-19 (preview F5 reload)
+1. **M-10: HiDPI/DPR > 1 display** — browser zoom is validated, but it is not
+   equivalent to physical/device-pixel-ratio validation.
+2. M-09 (file://), M-12 (SPA), M-13/M-14 (tab switch / navigation mid-capture),
+   M-15/M-16 (video, WebGL), and M-17 (very tall real page)
 
 ## Known limitations (full list: KNOWN_ISSUES.md)
 
@@ -97,7 +109,7 @@ size on claim → bounded error card, never partial output.
 ## Commands
 
 ```bash
-node --test "tests/unit/*.test.js"   # unit tests (38) — run from repo root
+node --test "tests/unit/*.test.js"   # unit tests (43) — run from repo root
 node tools/e2e/run-e2e.js            # e2e suite (18) — needs Edge or Chrome installed
 node tools/generate-icons.js         # regenerate icons/ (rarely needed)
 ```
@@ -111,6 +123,9 @@ reload (↻) icon on its card. Test artifacts live in `tests/e2e/.artifacts/`
 
 ## Recommended Phase B starting point
 
+Phase A's normal capture workflow is now owner-accepted. No Phase B work has been
+started in this task; the editor below remains the documented next direction.
+
 Editor in `src/preview/` on top of the claimed artifact: an annotation command
 list (crop, arrow, rectangle, ellipse, text, highlighter, blur/pixelation,
 numbered markers) rendered as an overlay, undo/redo via command stack, export by
@@ -121,7 +136,7 @@ engine for the editor — it is downstream of the artifact only.
 
 ## Files to read first (in order)
 
-1. `HANDOFF.md` (this file) → `PROJECT_BRIEF.md` → `DECISIONS.md` (D001–D022)
+1. `HANDOFF.md` (this file) → `PROJECT_BRIEF.md` → `DECISIONS.md` (D001–D023)
 2. `CAPTURE_ENGINE_SPEC.md` → `src/background/capture-job.js`
 3. `src/content/capture-bridge.js` → `src/background/stitcher.js`
 4. `src/background/capture-store.js` → `src/preview/preview.js`
@@ -137,6 +152,9 @@ engine for the editor — it is downstream of the artifact only.
 - `CAPTURE_MIN_INTERVAL_MS = 600` (real Chrome quota; lowering it causes
   intermittent, hard-to-debug failures)
 - Scale-from-first-segment-height and actualY-based stitching (D007/D009)
+- The geometry-derived root-scrollbar source crop (D023): never replace it with a
+  fixed pixel crop or CSS scrollbar hiding; the browser's DPR, zoom, and scrollbar
+  mode decide its size.
 - The `[hidden] { display: none !important }` resets in both stylesheets and
   explicit overlay show/hide in code (D021 — this exact bug shipped once)
 - The `PC_*` constants duplicated in `capture-bridge.js` (content scripts cannot

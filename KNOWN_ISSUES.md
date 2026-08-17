@@ -16,6 +16,16 @@ applicable.
   the artifact (fixed).** Artifacts now mirror to `chrome.storage.session`
   (memory-backed, TTL-bounded; D020), verified by an e2e test that kills the
   worker via CDP and then renders the preview from the session mirror.
+- **Repeated native vertical scrollbar in full-page output (fixed and owner-
+  validated).** On Windows classic-scrollbar pages,
+  `captureVisibleTab` included the root scrollbar in every bitmap and the stitcher
+  copied that column unchanged. Full-page stitching now derives the CSS content
+  rectangle from root viewport geometry and crops that source rect only when the
+  bitmap itself spans the wider `innerWidth` viewport. It never hides the scrollbar
+  or mutates layout; overlay/no-width and already-content-width bitmaps are left
+  unchanged. Owner validation on the exact affected webpage passed at Chrome
+  100%, 80%, and 125% zoom with intact right-edge content, correct stitching, and
+  restored scroll position. See D023 and M-20.
 
 ## Known limitations (by design for V1)
 
@@ -51,9 +61,9 @@ applicable.
 10. **No explicit cancel button** in V1. Switching tabs, resizing the window, or
     navigating away cancels with a clear error. (Intentional cancel is Phase C.)
 11. **PDF viewer pages are rejected** (content scripts cannot run there).
-12. **DPR > 1 and browser zoom** are handled via the derived scale (D007) and
-    verified only at DPR 1 in automation — manual validation on a HiDPI/zoomed
-    environment is still pending (see TEST_MATRIX.md).
+12. **HiDPI/DPR > 1 remains unverified.** Browser zoom at 80%, 100%, and 125% is
+    owner-validated, but browser zoom is not equivalent to physical/device-pixel-
+    ratio validation (see TEST_MATRIX.md M-10/M-11).
 13. **Oversized captures (> 10 MB PNG data URL) are not mirrored to session
     storage** (quota). If the service worker happens to be terminated between
     capture and preview, such a capture is lost and the preview shows a clear
@@ -67,8 +77,8 @@ applicable.
 
 ## Not-yet-tested (no automated coverage, no manual report yet)
 
-- HiDPI / DPR 1.5 / 2 / browser zoom ≠ 100 % (design handles it; unverified)
-- Real Chrome on the owner's machine (all automated runs used headless Edge)
+- HiDPI / DPR 1.5 / 2 in a real browser (the crop's fractional-scale math is
+  unit-tested; visual validation is still pending)
 - file:// pages (require the "Allow access to file URLs" setting)
 - WebGL/canvas-heavy pages, DRM video, cross-origin iframe pixels (captureVisibleTab
   captures composited output, so these *should* be fine; unverified)

@@ -161,6 +161,8 @@ async function runFullPageCapture(job) {
     const metrics = prep.metrics;
     let pageHeight = metrics.pageHeight;
     const viewportWidth = metrics.viewportWidth;
+    const contentViewportWidth = metrics.contentViewportWidth ?? viewportWidth;
+    const contentViewportLeft = metrics.contentViewportLeft ?? 0;
     let viewportHeight = metrics.viewportHeight;
     job.segmentsEstimated = estimateSegmentCount(pageHeight, viewportHeight);
 
@@ -241,6 +243,9 @@ async function runFullPageCapture(job) {
     const stitched = await stitchSegments({
       segments,
       viewportHeightCss: viewportHeight,
+      captureViewportWidthCss: viewportWidth,
+      contentViewportWidthCss: contentViewportWidth,
+      contentViewportLeftCss: contentViewportLeft,
       coveredHeightCss,
     });
 

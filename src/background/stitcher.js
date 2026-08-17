@@ -6,7 +6,7 @@
 // get wrong. Segments are ordered ascending, so intentional overlaps (the final
 // bottom segment) paint over earlier segments with the freshest pixels.
 
-import { planCanvasSize, checkCanvasSize } from '../shared/capture-plan.js';
+import { planCanvasSize, planContentBitmapRect, checkCanvasSize } from '../shared/capture-plan.js';
 import { CaptureError, ERR } from '../shared/errors.js';
 
 async function bitmapFromDataUrl(dataUrl) {
@@ -32,20 +32,36 @@ function blobToDataUrl(blob) {
 
 /**
  * @param {{dataUrl: string, yCss: number}[]} segments ascending by yCss
- * @param {{viewportHeightCss: number, coveredHeightCss: number}} page
+ * @param {{viewportHeightCss: number, captureViewportWidthCss: number,
+ *          contentViewportWidthCss: number, contentViewportLeftCss?: number,
+ *          coveredHeightCss: number}} page
  * @returns {Promise<{dataUrl: string, width: number, height: number, scale: number, bytes: number}>}
  */
-export async function stitchSegments({ segments, viewportHeightCss, coveredHeightCss }) {
+export async function stitchSegments({
+  segments,
+  viewportHeightCss,
+  captureViewportWidthCss,
+  contentViewportWidthCss,
+  contentViewportLeftCss = 0,
+  coveredHeightCss,
+}) {
   if (!Array.isArray(segments) || segments.length === 0) {
     throw new CaptureError(ERR.STITCH_FAILED, { detail: 'no segments to stitch' });
   }
 
   const first = await bitmapFromDataUrl(segments[0].dataUrl);
   const scale = first.height / viewportHeightCss;
+  const contentRect = planContentBitmapRect({
+    bitmapWidth: first.width,
+    scale,
+    captureViewportWidthCss,
+    contentViewportWidthCss,
+    contentViewportLeftCss,
+  });
   const { width, height } = planCanvasSize({
     coveredHeightCss,
     scale,
-    bitmapWidth: first.width,
+    bitmapWidth: contentRect.width,
   });
 
   const limits = checkCanvasSize({ width, height });
@@ -56,12 +72,12 @@ export async function stitchSegments({ segments, viewportHeightCss, coveredHeigh
 
   const canvas = new OffscreenCanvas(width, height);
   const ctx = canvas.getContext('2d');
-  ctx.drawImage(first, 0, Math.round(segments[0].yCss * scale));
+  drawSegment(ctx, first, contentRect, Math.round(segments[0].yCss * scale));
   first.close();
 
   for (let i = 1; i < segments.length; i++) {
     const bitmap = await bitmapFromDataUrl(segments[i].dataUrl);
-    ctx.drawImage(bitmap, 0, Math.round(segments[i].yCss * scale));
+    drawSegment(ctx, bitmap, contentRect, Math.round(segments[i].yCss * scale));
     bitmap.close(); // release decode buffers eagerly (PER-002)
   }
 
@@ -76,6 +92,13 @@ export async function stitchSegments({ segments, viewportHeightCss, coveredHeigh
 
   const dataUrl = await blobToDataUrl(blob);
   return { dataUrl, width, height, scale, bytes: blob.size };
+}
+
+function drawSegment(ctx, bitmap, contentRect, y) {
+  // Source and destination widths are identical: this is a pixel crop, never
+  // a horizontal resize. The y placement remains the existing scale-derived
+  // stitch coordinate, so the scrollbar fix cannot introduce vertical seams.
+  ctx.drawImage(bitmap, contentRect.sourceX, 0, contentRect.width, bitmap.height, 0, y, contentRect.width, bitmap.height);
 }
 
 /** Decode just enough of a PNG data URL to report its size and byte weight. */

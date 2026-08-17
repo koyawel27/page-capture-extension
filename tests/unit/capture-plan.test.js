@@ -8,6 +8,7 @@ import {
   scrollTargetsForPage,
   estimateSegmentCount,
   planCanvasSize,
+  planContentBitmapRect,
   checkCanvasSize,
   MAX_SEGMENTS,
   MAX_CANVAS_SIDE,
@@ -94,6 +95,68 @@ test('planCanvasSize maps CSS through the derived scale', () => {
     height: 1249, // 1248.75 -> 1249
   });
   assert.throws(() => planCanvasSize({ coveredHeightCss: 100, scale: 0, bitmapWidth: 10 }), RangeError);
+});
+
+test('planContentBitmapRect trims a normal right-side classic scrollbar from the actual bitmap width', () => {
+  // 17 CSS px classic gutter at a fractional effective scale. The source crop
+  // comes from the bitmap/viewport ratio, not a hard-coded device-pixel width.
+  assert.deepEqual(
+    planContentBitmapRect({
+      bitmapWidth: 1471,
+      scale: 1.25,
+      captureViewportWidthCss: 1177,
+      contentViewportWidthCss: 1160,
+    }),
+    { sourceX: 0, width: 1450, cropped: true },
+  );
+});
+
+test('planContentBitmapRect leaves a zero-width overlay scrollbar viewport untouched', () => {
+  assert.deepEqual(
+    planContentBitmapRect({
+      bitmapWidth: 1764,
+      scale: 1.5,
+      captureViewportWidthCss: 1176,
+      contentViewportWidthCss: 1176,
+    }),
+    { sourceX: 0, width: 1764, cropped: false },
+  );
+});
+
+test('planContentBitmapRect handles a left-side root scrollbar without dropping the right content edge', () => {
+  assert.deepEqual(
+    planContentBitmapRect({
+      bitmapWidth: 1280,
+      scale: 1,
+      captureViewportWidthCss: 1280,
+      contentViewportWidthCss: 1263,
+      contentViewportLeftCss: 17,
+    }),
+    { sourceX: 17, width: 1263, cropped: true },
+  );
+});
+
+test('planContentBitmapRect does not crop a bitmap API that already excludes the scrollbar gutter', () => {
+  assert.deepEqual(
+    planContentBitmapRect({
+      bitmapWidth: 1450,
+      scale: 1.25,
+      captureViewportWidthCss: 1177,
+      contentViewportWidthCss: 1160,
+    }),
+    { sourceX: 0, width: 1450, cropped: false },
+  );
+});
+
+test('planContentBitmapRect rejects invalid geometry', () => {
+  assert.throws(
+    () => planContentBitmapRect({ bitmapWidth: 100, scale: 1, captureViewportWidthCss: 0, contentViewportWidthCss: 100 }),
+    RangeError,
+  );
+  assert.throws(
+    () => planContentBitmapRect({ bitmapWidth: 100, scale: 0, captureViewportWidthCss: 100, contentViewportWidthCss: 100 }),
+    RangeError,
+  );
 });
 
 test('checkCanvasSize accepts normal sizes', () => {

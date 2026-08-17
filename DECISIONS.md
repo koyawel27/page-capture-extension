@@ -163,3 +163,22 @@ Append-only; never edit or delete an entry (supersede with a new entry instead).
   unit-tested); everything else stays `COMMS_TIMEOUT`. Accurate codes matter
   because the two user messages describe different situations and different
   user actions.
+
+- **D023 — Root-scrollbar gutter is removed as a geometry-derived source crop in
+  full-page stitching.** Owner validation showed that Windows classic scrollbar
+  pixels are part of every `captureVisibleTab` bitmap, which made each segment's
+  thumb appear in the final stitched output. The bridge records `innerWidth`, the
+  root `clientWidth`, and (where applicable) a left gutter inferred from
+  `clientLeft` less the root border. The stitcher derives scale from bitmap height
+  as before, first verifies that bitmap width maps more closely to `innerWidth`
+  than the content width, then maps the CSS content rectangle onto the actual
+  bitmap width and crops that source rect from every segment. This is not a
+  hard-coded pixel crop and does not trust DPR directly, so fractional DPR and
+  browser zoom are safe. If the bitmap already excludes the gutter, or an overlay
+  scrollbar has zero layout width (`clientWidth === innerWidth`), no crop occurs.
+  `visualViewport.width` is reported for diagnostics but is not the boundary: it
+  may differ under visual/pinch zoom, whereas root `clientWidth` defines the CSS
+  content viewport. No CSS is injected, no scrollbar is hidden, and the page never
+  reflows. Visible-area capture remains unchanged. Automated coverage includes
+  classic, overlay, fractional-scale, pre-cropped-API, left-side, and final-partial
+  geometry; a real-Chrome classic-scrollbar retest remains required.

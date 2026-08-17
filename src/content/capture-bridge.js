@@ -55,14 +55,28 @@
 
   function readMetrics() {
     const doc = document.scrollingElement || document.documentElement;
+    const root = document.documentElement;
     const body = document.body;
     const pageWidth = Math.max(doc.scrollWidth, doc.clientWidth, body ? body.scrollWidth : 0);
     const pageHeight = Math.max(doc.scrollHeight, doc.clientHeight, body ? body.scrollHeight : 0);
+    const viewportWidth = window.innerWidth;
+    const contentViewportWidth = root?.clientWidth || viewportWidth;
+    // CSSOM View includes a left-side scrollbar in clientLeft. Subtract an
+    // author-provided root border so the stitcher trims only native gutter pixels.
+    const rootBorderLeft = root ? Number.parseFloat(getComputedStyle(root).borderLeftWidth) || 0 : 0;
+    const scrollbarGutterWidth = Math.max(0, viewportWidth - contentViewportWidth);
+    const contentViewportLeft = Math.min(
+      scrollbarGutterWidth,
+      Math.max(0, (root?.clientLeft || 0) - rootBorderLeft),
+    );
     return {
       pageWidth,
       pageHeight,
-      viewportWidth: window.innerWidth,
+      viewportWidth,
       viewportHeight: window.innerHeight,
+      contentViewportWidth,
+      contentViewportLeft,
+      visualViewportWidth: window.visualViewport?.width ?? null,
       scrollX: window.scrollX,
       scrollY: window.scrollY,
     };

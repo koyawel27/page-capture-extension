@@ -99,6 +99,8 @@ async function pageInfo(tabId) {
         h: Math.max(doc.scrollHeight, doc.clientHeight, body ? body.scrollHeight : 0),
         vh: window.innerHeight,
         vw: window.innerWidth,
+        contentVw: document.documentElement.clientWidth,
+        visualVw: window.visualViewport?.width ?? null,
         dpr: window.devicePixelRatio,
         scrollY: window.scrollY,
         behavior: getComputedStyle(document.documentElement).scrollBehavior,
@@ -211,10 +213,12 @@ async function runBandTest(name, path, opts = {}) {
     } else if (Math.abs(canvas.height - expectedH) > 2) {
       problems.push(`height ${canvas.height} != expected ${expectedH} (page ${after.h} @dpr ${after.dpr})`);
     }
-    const maxW = Math.round(after.vw * after.dpr);
-    const minW = Math.round((after.vw - 40) * after.dpr);
-    if (canvas.width < minW || canvas.width > maxW) {
-      problems.push(`width ${canvas.width} outside [${minW}, ${maxW}] (viewport ${after.vw})`);
+    const captureBitmapWidth = Math.round(after.vw * after.dpr);
+    const expectedContentWidth = Math.round((after.contentVw / after.vw) * captureBitmapWidth);
+    if (Math.abs(canvas.width - expectedContentWidth) > 2) {
+      problems.push(
+        `width ${canvas.width} != content width ${expectedContentWidth} (inner ${after.vw}, client ${after.contentVw}, dpr ${after.dpr})`,
+      );
     }
     if (meta.width !== canvas.width || meta.height !== canvas.height) {
       problems.push(`meta dims ${meta.width}x${meta.height} != canvas ${canvas.width}x${canvas.height}`);
@@ -249,6 +253,22 @@ async function runBandTest(name, path, opts = {}) {
         }
         if (!isBlackish(canvas, x, sentY * after.dpr)) {
           problems.push(`band ${i}: sentinel at y=${sentY} not black (rgb(${pixel(canvas, x, sentY * after.dpr)})) — segment misalignment`);
+          break;
+        }
+      }
+    }
+
+    if (opts.rightEdgeColor) {
+      // In a classic-scrollbar browser the old stitcher left this column as a
+      // native thumb/track. Sampling both the first and final partial segment
+      // proves the content-side crop is applied to every source bitmap.
+      const edgeX = canvas.width - 2;
+      const edgeRows = [Math.round(100 * (canvas.height / after.h)), canvas.height - 2];
+      for (const edgeY of edgeRows) {
+        if (!assertColor(canvas, edgeX, edgeY, opts.rightEdgeColor, 20)) {
+          problems.push(
+            `right content edge at ${edgeX},${edgeY} is rgb(${pixel(canvas, edgeX, edgeY)}) expected ${opts.rightEdgeColor}`,
+          );
           break;
         }
       }
@@ -538,7 +558,11 @@ async function main() {
   await testVisibleCapture();
   await runBandTest('fullpage: short page (single segment)', 'short.html', { verifyBands: false, expectSegments: 1 });
   await runBandTest('fullpage: exactly one viewport tall', 'one-viewport.html', { verifyBands: false, expectSegments: 1 });
-  await runBandTest('fullpage: slightly taller than viewport', 'slightly-taller.html', { verifyBands: false, expectSegments: 2 });
+  await runBandTest('fullpage: scrollbar crop survives final partial segment', 'slightly-taller.html', {
+    verifyBands: false,
+    expectSegments: 2,
+    rightEdgeColor: '#065f46',
+  });
   await runBandTest('fullpage: medium 4000px', 'medium.html', { bandCount: 8, headerHeight: 64 });
   await runBandTest('fullpage: tall 10500px (acceptance)', 'tall-10000.html', { bandCount: 21, headerHeight: 64 });
   await runBandTest('fullpage: page grows mid-capture', 'dynamic-height.html', { bandCount: 10, headerHeight: 64 });

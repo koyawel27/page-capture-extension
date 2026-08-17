@@ -34,7 +34,14 @@ the restoration surface is auditable (DECISIONS.md D012).
 ## Measurement
 
 - `pageHeight/pageWidth = max(scrollingElement.scrollHeight/Width, clientHeight/Width, body.scrollHeight/Width)`
-- `viewport = window.innerWidth/innerHeight`
+- `capture viewport = window.innerWidth/innerHeight` (`innerWidth` includes a
+  rendered root scrollbar); `content viewport width =
+  document.documentElement.clientWidth` (excludes that rendered scrollbar)
+- `contentViewportLeft` is the left root scrollbar gutter, when present, inferred
+  from `documentElement.clientLeft` less the root's CSS left border; it is normally
+  0 on Windows LTR pages
+- `visualViewport.width` is reported for diagnostics only. It can differ from the
+  layout/content viewport during visual or pinch zoom, so it is not used to crop.
 - `scrollingElement = document.scrollingElement || document.documentElement`
 
 ## Scroll calculations
@@ -90,20 +97,31 @@ is what prevents "captured the previous position" defects.
 
 ```
 scale = firstSegmentBitmap.height / viewportCssHeight
-canvasWidth  = firstSegmentBitmap.width          (no horizontal resampling)
+bitmapCssWidth = firstSegmentBitmap.width / scale
 canvasHeight = round(coveredHeightCss × scale)
 ```
 
 Deriving the scale from the **height** ratio self-corrects for browser zoom,
 fractional DPR, and vertical-scrollbar width (a vertical scrollbar changes the
-captured *width*, not the height — DECISIONS.md D007). Zoom levels are reflected in
-`window.devicePixelRatio` and therefore in the bitmap automatically.
+captured *width*, not the height — DECISIONS.md D007). For full-page captures,
+when the bitmap's CSS-equivalent width matches `innerWidth` more closely than the
+content viewport, the stitcher maps the CSS content rectangle to that bitmap's
+pixel width and uses the resulting source width as `canvasWidth`. If the bitmap
+already maps to the content viewport, it is not cropped. Zoom levels are reflected
+in the bitmap automatically; no direct DPR or fixed-scrollbar-width calculation is
+used.
 
 ## Stitching
 
 Segments are drawn on an `OffscreenCanvas` in ascending order at
-`drawImage(bitmap, 0, round(yCss × scale))`. Consequences:
+`drawImage(bitmap, sourceX, 0, sourceWidth, bitmapHeight, 0,
+round(yCss × scale), sourceWidth, bitmapHeight)` for full-page capture. The source
+and destination widths are identical, so this is a pixel crop—not resampling.
+Visible-area capture retains its original bitmap. Consequences:
 
+- root classic-scrollbar pixels are excluded from every full-page source bitmap
+  without injecting CSS or altering the page's layout; zero-width overlay paths
+  retain their entire bitmap
 - the final partial segment is clipped by the canvas automatically — there is no
   final-crop math to get wrong
 - intentional overlaps (final segment) repaint with the freshest pixels

@@ -70,6 +70,58 @@ export function planCanvasSize({ coveredHeightCss, scale, bitmapWidth }) {
 }
 
 /**
+ * Maps the page's CSS content viewport onto the pixel width of a captured tab
+ * bitmap. `captureVisibleTab` can include a classic root-scrollbar gutter even
+ * though page content ends at documentElement.clientWidth. The bitmap's
+ * CSS-equivalent width is checked first, so an implementation that has already
+ * excluded the scrollbar is never cropped. Mapping through the actual bitmap
+ * width avoids assuming devicePixelRatio or a browser zoom factor.
+ *
+ * `contentViewportLeftCss` is normally zero. It permits the same calculation to
+ * trim a root scrollbar rendered on the left (for example an RTL/UA placement)
+ * without ever discarding the page's right edge.
+ */
+export function planContentBitmapRect({
+  bitmapWidth,
+  scale,
+  captureViewportWidthCss,
+  contentViewportWidthCss,
+  contentViewportLeftCss = 0,
+}) {
+  if (!(bitmapWidth > 0)) throw new RangeError('bitmapWidth must be > 0');
+  if (!(scale > 0)) throw new RangeError('scale must be > 0');
+  if (!(captureViewportWidthCss > 0)) throw new RangeError('captureViewportWidthCss must be > 0');
+  if (!(contentViewportWidthCss > 0)) throw new RangeError('contentViewportWidthCss must be > 0');
+  if (!(contentViewportLeftCss >= 0)) throw new RangeError('contentViewportLeftCss must be >= 0');
+
+  const viewportWidth = captureViewportWidthCss;
+  const contentLeft = clamp(contentViewportLeftCss, 0, viewportWidth);
+  const contentWidth = clamp(contentViewportWidthCss, 0, viewportWidth - contentLeft);
+  const bitmapCssWidth = bitmapWidth / scale;
+
+  // Chromium on Windows currently gives us the full innerWidth bitmap, native
+  // scrollbar included. If another platform/API output already matches the CSS
+  // content viewport, preserve it exactly rather than removing page pixels.
+  const bitmapIncludesGutter =
+    contentWidth < viewportWidth &&
+    Math.abs(bitmapCssWidth - viewportWidth) <= Math.abs(bitmapCssWidth - contentWidth);
+  if (!bitmapIncludesGutter) {
+    return { sourceX: 0, width: Math.round(bitmapWidth), cropped: false };
+  }
+
+  const sourceX = Math.round((contentLeft / viewportWidth) * bitmapWidth);
+  const width = Math.round((contentWidth / viewportWidth) * bitmapWidth);
+  const clampedX = clamp(sourceX, 0, Math.max(0, bitmapWidth - 1));
+  const clampedWidth = clamp(width, 1, bitmapWidth - clampedX);
+
+  return {
+    sourceX: clampedX,
+    width: clampedWidth,
+    cropped: clampedX !== 0 || clampedWidth !== bitmapWidth,
+  };
+}
+
+/**
  * Check a planned canvas against Chromium's canvas limits.
  * Returns { ok: true } or { ok: false, reason } with a human-readable reason.
  */

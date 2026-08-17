@@ -7,19 +7,22 @@ Verification levels used throughout (per spec §29 — never claim more than was
   driving the real extension pipeline over loopback-served fixtures
 - **Manual** — requires a human in a real browser; instructions below
 
-Last automated run (this session, final Phase A review): **38/38 UT, 18/18 E2E**
-on HeadlessEdge/Chromium 151, Windows 10, DPR 1 — **three consecutive full E2E
-runs green** after harness hardening. (Harness note: Edge's first-run
+Last automated run (this session, root-scrollbar hardening): **43/43 UT, 18/18
+E2E** on HeadlessEdge/Chromium 151, Windows 10, DPR 1. (Harness note: Edge's first-run
 sync-consent tab occasionally appeared mid-suite on fresh profiles, stealing tab
 activation — the extension correctly aborted those captures with `TAB_NOT_ACTIVE`
 / `WINDOW_RESIZED`, which is the interruption-guard design working. The harness
 now sweeps `edge://` tabs and passes `--disable-sync` to keep runs deterministic.)
 
 **Owner manual validation (real Google Chrome, 2026-08-17): PASSED** — extension
-loads unpacked (M-01), popup renders (M-02), visible-area capture works end-to-end
-including the preview rendering the screenshot (M-18, the regression retest of the
-"Loading capture…" defect). All further owner reports are treated as authoritative
-validation evidence.
+loads unpacked (M-01), popup renders (M-02), the previously affected real webpage
+now completes full-page capture without native scrollbar artifacts, preserves its
+legitimate right edge, stitches without gaps/seams/duplicated strips/missing final
+content, and restores the original source scroll position (M-03/M-20). Chrome
+100%, 80%, and 125% browser zoom all passed. Preview Fit/100%/zoom controls (M-04),
+PNG download and opening (M-05), clipboard copy and paste (M-06), and preview F5
+refresh (M-19) also passed. This validates browser zoom, not HiDPI/DPR > 1.
+All further owner reports are treated as authoritative validation evidence.
 
 > Harness gap closed: the original suite never loaded `preview.html`, which is how
 > the "Loading capture…" CSS defect shipped (it was masked — everything up to and
@@ -32,7 +35,7 @@ validation evidence.
 | Area | Covered | Result |
 |---|---|---|
 | Scroll target math | shorter/exact/slightly-taller/exact-multiple/1px-remainder/10,000 px pages; contiguity+completeness invariants; invalid inputs | pass |
-| Canvas planning | scale mapping, rounding, side/area limits | pass |
+| Canvas planning | scale mapping, rounding, side/area limits; geometry-derived root-scrollbar source rect for classic, zero-width overlay, left-side, fractional-scale, and pre-cropped bitmap paths | pass |
 | Estimation | segment estimates incl. defensive zero viewport | pass |
 | Page policy | allowed http/https/file, restricted schemes, stores, PDF, empty | pass |
 | Naming | filename format, host sanitizing | pass |
@@ -49,7 +52,7 @@ sentinel = 500 px cycle; `tests/fixtures/`).
 | 1 | Visible capture, short page | viewport-sized PNG, correct center pixel | pass |
 | 2 | Full page, shorter than viewport | 1 segment, exact height | pass |
 | 3 | Full page, exactly one viewport | 1 segment, height == innerHeight | pass |
-| 4 | Full page, viewport + 300 px | 2 segments (full step + clamped final), exact height | pass |
+| 4 | Full page, viewport + 300 px | 2 segments (full step + clamped final), content-width geometry; right content edge stays correct in the first and final partial segments | pass |
 | 5 | Medium 4,000 px, 8 bands | all band colors at exact rows, all sentinels black at ±2 px, height exact, scroll restored, inline style clean | pass |
 | 6 | **Tall 10,564 px (acceptance)** | 16 segments, pixel-verified bands/sentinels end-to-end, height exact, state restored | pass |
 | 7 | Page grows +2,000 px mid-capture | follows growth, full coverage, truncated=false | pass |
@@ -76,15 +79,15 @@ PageCapture toolbar button, choose **Capture full page**, and observe.
 |---|---|---|---|---|---|
 | M-01 | Install unpacked in Chrome | `chrome://extensions` → Developer mode → Load unpacked → this folder | extension loads, no errors | **PASS (owner, real Chrome, 2026-08-17)** | ✅ |
 | M-02 | Popup on a normal site | any https page | two enabled buttons | **PASS (owner, real Chrome, 2026-08-17)** | ✅ |
-| M-03 | Full page, real content site (news article) | e.g. a long article | complete PNG, no seams, preview opens, page restored | _pending_ | |
-| M-04 | Preview controls | after any capture | zoom in/out/fit/100 %, keyboard Ctrl +/-, 0, 1 | _pending_ | |
-| M-05 | Download PNG | preview → Download | file saved as `PageCapture-…_<host>.png`, opens correctly | _pending_ | |
-| M-06 | Copy to clipboard | preview → Copy → paste into an editor | PNG pastes | _pending_ | |
+| M-03 | Full page, exact affected real webpage | the webpage that previously showed the artifact | complete PNG, no seams or repeated root scrollbar, right-edge content intact, preview opens, page restored | **PASS (owner, real Chrome, 2026-08-17)** | ✅ |
+| M-04 | Preview controls | after any capture | zoom in/out/fit/100 %, keyboard Ctrl +/-, 0, 1 | **PASS (owner, real Chrome, 2026-08-17)** | ✅ |
+| M-05 | Download PNG | preview → Download | file saved as `PageCapture-…_<host>.png`, opens correctly | **PASS (owner, real Chrome, 2026-08-17)** | ✅ |
+| M-06 | Copy to clipboard | preview → Copy → paste into an editor | PNG pastes | **PASS (owner, real Chrome, 2026-08-17)** | ✅ |
 | M-07 | chrome:// page | `chrome://settings` | popup shows "cannot be captured" inline | _pending_ | |
 | M-08 | Chrome Web Store page | any store listing | blocked as restricted | _pending_ | |
 | M-09 | Local HTML file | `file://` to a fixture (enable "Allow access to file URLs") | capture works; without the setting a clear error appears | _pending_ | |
-| M-10 | DPR > 1 display (laptop HiDPI, or zoom 125/150 %) | any long page | sharp 2× (or zoom-scaled) output, no seams | _pending_ | |
-| M-11 | Zoomed browser (Ctrl+wheel) at 80 %/125 % | long page | correct output dimensions, no scaling artifacts | _pending_ | |
+| M-10 | DPR > 1 display (laptop HiDPI) | any long page | sharp native-resolution output, no seams | _pending_ | |
+| M-11 | Zoomed browser (Ctrl+wheel) at 80 %/100 %/125 % | long page | correct output dimensions, no scaling artifacts | **PASS (owner, real Chrome, 2026-08-17)** | ✅ |
 | M-12 | SPA (React/Vue app) | any SPA route | captures current view; scroll restored | _pending_ | |
 | M-13 | Switch tab mid-capture | start capture, click another tab quickly | error surfaced, page state restored on return | _pending_ | |
 | M-14 | Navigate mid-capture | start capture, press a link mid-scroll | clean error, no stuck state | _pending_ | |
@@ -92,7 +95,8 @@ PageCapture toolbar button, choose **Capture full page**, and observe.
 | M-16 | WebGL/canvas page (e.g. three.js demo) | any WebGL demo | content appears in output | _pending_ | |
 | M-17 | Very tall page (e.g. 50,000 px generator or long feed) | long real page | capture completes or truncation notice shown | _pending_ | |
 | M-18 | **Regression retest of the reported defect**: visible-area capture on a normal page | any page | preview shows the screenshot within a couple of seconds (NOT stuck on "Loading capture…"); SW console shows `[PageCapture:handoff] stored/claimed` lines | **PASS (owner, real Chrome, 2026-08-17)** | ✅ |
-| M-19 | Reload preview while its tab is still open | after a capture, press F5 in the preview tab | screenshot renders again (artifact still within TTL) | _pending_ | |
+| M-19 | Reload preview while its tab is still open | after a capture, press F5 in the preview tab | screenshot renders again (artifact still within TTL) | **PASS (owner, real Chrome, 2026-08-17)** | ✅ |
+| M-20 | **Classic root-scrollbar regression** | exact long page that showed the defect, Windows Chrome with a visible classic vertical scrollbar | no repeated thumb/track on the final image's right edge; rightmost page content remains; original scroll restored | **PASS (owner, real Chrome, 2026-08-17)** | ✅ |
 
 ### What to send back after manual testing
 
