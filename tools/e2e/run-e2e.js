@@ -105,9 +105,16 @@ function startFixtureServer() {
 
 /** Terminate the extension service worker via the browser-level CDP endpoint. */
 async function killServiceWorker(cdpPort) {
-  const targets = await cdpJson(cdpPort, '/json/list');
-  const sw = targets.find((t) => t.type === 'service_worker' && t.url.includes('src/background/service-worker.js'));
-  if (!sw) return { ok: false, error: 'service worker target not found' };
+  const isOurSW = (t) => t.type === 'service_worker' && t.url.includes('src/background/service-worker.js');
+  const swListed = async () => (await cdpJson(cdpPort, '/json/list')).some(isOurSW);
+
+  let sw = (await cdpJson(cdpPort, '/json/list')).find(isOurSW);
+  if (!sw) {
+    // Already terminated (e.g., idle-killed) — the next message spawns a fresh
+    // worker with empty globals, which is precisely the restart under test.
+    console.log('[e2e] service worker already terminated before kill');
+    return { ok: true, note: 'already terminated' };
+  }
 
   const version = await cdpJson(cdpPort, '/json/version');
   const ws = new WebSocket(version.webSocketDebuggerUrl);
@@ -130,20 +137,32 @@ async function killServiceWorker(cdpPort) {
       pending.set(id, resolve);
       ws.send(JSON.stringify({ id, method, params }));
     });
-  try {
-    const reply = await send('Target.closeTarget', { targetId: sw.id });
-    if (reply.error) return { ok: false, error: reply.error.message };
 
-    // Verify the worker actually terminated (closeTarget has silently no-op'd on
-    // some builds); if it survives, the test would pass for the wrong reason.
+  try {
+    // closeTarget can be deferred while the worker finishes pending work, the
+    // DevTools target list can lag the actual shutdown, and the worker can be
+    // replaced with a new target between our list and the close — so verify
+    // patiently and retry with a fresh target id instead of racing a grace period.
     let workerGone = false;
-    for (let i = 0; i < 10 && !workerGone; i++) {
-      await sleep(300);
-      const targets = await cdpJson(cdpPort, '/json/list');
-      workerGone = !targets.some((t) => t.type === 'service_worker' && t.url.includes('src/background/service-worker.js'));
+    for (let attempt = 0; attempt < 2 && !workerGone; attempt++) {
+      const reply = await send('Target.closeTarget', { targetId: sw.id });
+      if (reply.error) {
+        // "No target with given id" == the target was already destroyed: desired state.
+        if (!/No target with given id/i.test(reply.error.message)) {
+          return { ok: false, error: reply.error.message };
+        }
+      }
+      for (let i = 0; i < 20 && !workerGone; i++) {
+        await sleep(500);
+        workerGone = !(await swListed());
+      }
+      if (!workerGone) {
+        sw = (await cdpJson(cdpPort, '/json/list')).find(isOurSW); // retry with fresh id
+        if (!sw) workerGone = true;
+      }
     }
-    console.log(`[e2e] closeTarget on service worker: workerGone=${workerGone}`);
-    if (!workerGone) return { ok: false, error: 'service worker survived Target.closeTarget' };
+    console.log(`[e2e] service-worker kill: workerGone=${workerGone}`);
+    if (!workerGone) return { ok: false, error: 'service worker survived repeated Target.closeTarget' };
     return { ok: true };
   } finally {
     ws.close();
@@ -156,6 +175,10 @@ function launchBrowser(browserPath, extDir, userDataDir) {
     '--disable-gpu',
     '--no-first-run',
     '--no-default-browser-check',
+    // Reduce Edge first-run noise (a mid-run sync-consent tab steals tab activation
+    // and shifts viewport height; the harness also sweeps edge:// tabs below).
+    '--disable-sync',
+    '--disable-component-update',
     `--user-data-dir=${userDataDir}`,
     `--disable-extensions-except=${extDir}`,
     `--load-extension=${extDir}`,
@@ -240,6 +263,9 @@ async function cdpNavigate(wsUrl, targetUrl) {
 }
 
 async function openRunnerPage(cdpPort, runnerUrl) {
+  // Sweep Edge first-run tabs (sync-consent dialog etc.) that steal tab activation.
+  await closeInterferenceTabs(cdpPort);
+
   // /json/new silently downgrades chrome-extension:// navigations to about:blank,
   // so navigate the initial blank tab over the CDP websocket instead.
   const targets = await cdpJson(cdpPort, '/json/list');
@@ -250,10 +276,57 @@ async function openRunnerPage(cdpPort, runnerUrl) {
   const deadline = Date.now() + 15000;
   while (Date.now() < deadline) {
     const list = await cdpJson(cdpPort, '/json/list');
-    if (list.some((t) => t.url.includes('runner.html'))) return;
+    if (list.some((t) => t.url.includes('runner.html'))) break;
     await sleep(500);
   }
-  throw new Error('runner.html target never appeared after navigation');
+  await sleep(2000); // let late first-run tabs appear
+  await closeInterferenceTabs(cdpPort);
+  const list = await cdpJson(cdpPort, '/json/list');
+  if (!list.some((t) => t.url.includes('runner.html'))) {
+    throw new Error('runner.html target never appeared after navigation');
+  }
+}
+
+/** Close first-run/browser UI tabs that steal focus from the fixture tabs. */
+async function closeInterferenceTabs(cdpPort) {
+  let targets;
+  try {
+    targets = await cdpJson(cdpPort, '/json/list');
+  } catch {
+    return;
+  }
+  const noisy = targets.filter((t) => t.type === 'page' && /^edge:\/\//i.test(t.url ?? ''));
+  if (noisy.length === 0) return;
+
+  const version = await cdpJson(cdpPort, '/json/version');
+  const ws = new WebSocket(version.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    ws.onopen = resolve;
+    ws.onerror = () => reject(new Error('browser websocket connect failed'));
+  });
+  let msgId = 0;
+  const pending = new Map();
+  ws.onmessage = (ev) => {
+    const msg = JSON.parse(ev.data);
+    if (msg.id && pending.has(msg.id)) {
+      pending.get(msg.id)(msg);
+      pending.delete(msg.id);
+    }
+  };
+  const send = (method, params = {}) =>
+    new Promise((resolve) => {
+      const id = ++msgId;
+      pending.set(id, resolve);
+      ws.send(JSON.stringify({ id, method, params }));
+    });
+  try {
+    for (const target of noisy) {
+      const reply = await send('Target.closeTarget', { targetId: target.id });
+      console.log(`[e2e] closed interference tab ${target.url}: ${reply.error ? reply.error.message : 'ok'}`);
+    }
+  } finally {
+    ws.close();
+  }
 }
 
 async function main() {

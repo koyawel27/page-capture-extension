@@ -9,7 +9,7 @@
 // the foreground tab, then calls captureVisibleTab (paced to Chrome's quota).
 
 import { MSG, MODE } from '../shared/messages.js';
-import { CaptureError, ERR, isCaptureQuotaError, isCaptureAccessError, isCapturePermissionError } from '../shared/errors.js';
+import { CaptureError, ERR, isCaptureQuotaError, isCaptureAccessError, isCapturePermissionError, classifyCommsFailure } from '../shared/errors.js';
 import { analyzePageUrl } from '../shared/pages.js';
 import { hostFromUrl } from '../shared/naming.js';
 import { MAX_SEGMENTS, estimateSegmentCount } from '../shared/capture-plan.js';
@@ -183,7 +183,10 @@ async function runFullPageCapture(job) {
       const requestY = lastActualY === null ? 0 : Math.min(lastActualY + viewportHeight, maxScroll);
 
       const scrolled = await sendToTab(job.tabId, { type: MSG.PC_SCROLL_TO, y: requestY });
-      if (!scrolled?.ok) throw new CaptureError(ERR.COMMS_TIMEOUT, { detail: scrolled?.error });
+      if (!scrolled?.ok) {
+        // A closed or navigated-away tab reads differently from a slow page.
+        throw new CaptureError(classifyCommsFailure(scrolled?.error), { detail: scrolled?.error });
+      }
 
       // Segment sizes must stay consistent; a window resize mid-capture would
       // produce mismatched bitmaps that cannot be stitched correctly.

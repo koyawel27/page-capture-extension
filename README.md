@@ -57,7 +57,7 @@ restart until the preview claims it. See PRIVACY_SECURITY.md.
 No build step, no dependencies, no bundler — the repo loads as-is.
 
 ```bash
-# unit tests (37)
+# unit tests (38)
 node --test "tests/unit/*.test.js"
 
 # end-to-end suite (launches headless Edge/Chromium; 18 tests)

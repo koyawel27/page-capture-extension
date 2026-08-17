@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 
 import { buildPngFilename, sanitizeHost, hostFromUrl } from '../../src/shared/naming.js';
 import { analyzePageUrl } from '../../src/shared/pages.js';
-import { CaptureError, ERR, USER_MESSAGES, isCaptureQuotaError, isCaptureAccessError, isCapturePermissionError } from '../../src/shared/errors.js';
+import { CaptureError, ERR, USER_MESSAGES, isCaptureQuotaError, isCaptureAccessError, isCapturePermissionError, classifyCommsFailure } from '../../src/shared/errors.js';
 
 // ---------------------------------------------------------------- naming
 
@@ -108,4 +108,11 @@ test('quota/access/permission classifiers match Chrome error strings', () => {
   );
   assert.equal(isCapturePermissionError(new Error('boom')), false);
   assert.equal(isCaptureAccessError(new Error('The maximum number of captureVisibleTab calls has been reached.')), false);
+});
+
+test('comms failures classify closed/navigated tabs as PAGE_UNLOADED', () => {
+  assert.equal(classifyCommsFailure('Receiving end does not exist.'), ERR.PAGE_UNLOADED);
+  assert.equal(classifyCommsFailure('no response (page navigated or bridge missing)'), ERR.PAGE_UNLOADED);
+  assert.equal(classifyCommsFailure('timeout after 10000ms'), ERR.COMMS_TIMEOUT);
+  assert.equal(classifyCommsFailure(undefined), ERR.COMMS_TIMEOUT);
 });

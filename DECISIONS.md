@@ -153,4 +153,13 @@ Append-only; never edit or delete an entry (supersede with a new entry instead).
   preview can never display "Loading capture…" indefinitely; (4) handoff steps log
   with a `[PageCapture:handoff]` prefix (store/claim/release, memory vs session
   source, quota skips) so future lifecycle failures are diagnosable from the
-  service-worker console.
+  service-worker console. The e2e harness's CDP navigation and SW-kill mechanisms
+  are documented in D013 and the harness source.
+
+- **D022 — A closed or navigated-away tab mid-capture reports `PAGE_UNLOADED`,
+  not `COMMS_TIMEOUT`.** `tabs.sendMessage` failures whose text indicates the
+  receiving context is gone ("Receiving end does not exist", "no response (page
+  navigated…") are classified by `classifyCommsFailure` (`src/shared/errors.js`,
+  unit-tested); everything else stays `COMMS_TIMEOUT`. Accurate codes matter
+  because the two user messages describe different situations and different
+  user actions.

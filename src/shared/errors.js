@@ -80,6 +80,17 @@ export function isCapturePermissionError(error) {
   return /'<all_urls>'|activeTab.*permission|permission.*activeTab/i.test(text);
 }
 
+/**
+ * Classify a failed content-bridge message: a closed/navigated tab is
+ * PAGE_UNLOADED (accurate user message), anything else is COMMS_TIMEOUT.
+ */
+export function classifyCommsFailure(detail) {
+  const text = String(detail ?? '');
+  return /receiving end does not exist|no response \(page navigated/i.test(text)
+    ? ERR.PAGE_UNLOADED
+    : ERR.COMMS_TIMEOUT;
+}
+
 /** True when captureVisibleTab failed because the tab/window is not accessible. */
 export function isCaptureAccessError(error) {
   const text = String(error?.message ?? error ?? '');

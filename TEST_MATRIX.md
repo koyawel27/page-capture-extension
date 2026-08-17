@@ -7,8 +7,19 @@ Verification levels used throughout (per spec §29 — never claim more than was
   driving the real extension pipeline over loopback-served fixtures
 - **Manual** — requires a human in a real browser; instructions below
 
-Last automated run (this session): **37/37 UT, 18/18 E2E** on
-HeadlessEdge/Chromium 151, Windows 10, DPR 1.
+Last automated run (this session, final Phase A review): **38/38 UT, 18/18 E2E**
+on HeadlessEdge/Chromium 151, Windows 10, DPR 1 — **three consecutive full E2E
+runs green** after harness hardening. (Harness note: Edge's first-run
+sync-consent tab occasionally appeared mid-suite on fresh profiles, stealing tab
+activation — the extension correctly aborted those captures with `TAB_NOT_ACTIVE`
+/ `WINDOW_RESIZED`, which is the interruption-guard design working. The harness
+now sweeps `edge://` tabs and passes `--disable-sync` to keep runs deterministic.)
+
+**Owner manual validation (real Google Chrome, 2026-08-17): PASSED** — extension
+loads unpacked (M-01), popup renders (M-02), visible-area capture works end-to-end
+including the preview rendering the screenshot (M-18, the regression retest of the
+"Loading capture…" defect). All further owner reports are treated as authoritative
+validation evidence.
 
 > Harness gap closed: the original suite never loaded `preview.html`, which is how
 > the "Loading capture…" CSS defect shipped (it was masked — everything up to and
@@ -25,7 +36,7 @@ HeadlessEdge/Chromium 151, Windows 10, DPR 1.
 | Estimation | segment estimates incl. defensive zero viewport | pass |
 | Page policy | allowed http/https/file, restricted schemes, stores, PDF, empty | pass |
 | Naming | filename format, host sanitizing | pass |
-| Errors | every code has a user message; classification (instance, cross-realm, quota/access/permission strings) | pass |
+| Errors | every code has a user message; classification (instance, cross-realm, quota/access/permission strings, comms-failure → PAGE_UNLOADED vs COMMS_TIMEOUT) | pass |
 | Capture store | store/peek; worker-restart rehydration from session mirror (fresh module instance); unknown ids; release cleanup; TTL expiry; capacity eviction (≤3); oversized-payload quota skip; storage-less degradation | pass |
 
 ## Automated end-to-end (E2E)
@@ -63,8 +74,8 @@ PageCapture toolbar button, choose **Capture full page**, and observe.
 
 | ID | Scenario | Where | Expected | Observed | Pass? |
 |---|---|---|---|---|---|
-| M-01 | Install unpacked in Chrome | `chrome://extensions` → Developer mode → Load unpacked → this folder | extension loads, no errors | _pending_ | |
-| M-02 | Popup on a normal site | any https page | two enabled buttons | _pending_ | |
+| M-01 | Install unpacked in Chrome | `chrome://extensions` → Developer mode → Load unpacked → this folder | extension loads, no errors | **PASS (owner, real Chrome, 2026-08-17)** | ✅ |
+| M-02 | Popup on a normal site | any https page | two enabled buttons | **PASS (owner, real Chrome, 2026-08-17)** | ✅ |
 | M-03 | Full page, real content site (news article) | e.g. a long article | complete PNG, no seams, preview opens, page restored | _pending_ | |
 | M-04 | Preview controls | after any capture | zoom in/out/fit/100 %, keyboard Ctrl +/-, 0, 1 | _pending_ | |
 | M-05 | Download PNG | preview → Download | file saved as `PageCapture-…_<host>.png`, opens correctly | _pending_ | |
@@ -80,7 +91,7 @@ PageCapture toolbar button, choose **Capture full page**, and observe.
 | M-15 | Video page (YouTube etc.) | video playing | frame or black area where video is (documented limitation) | _pending_ | |
 | M-16 | WebGL/canvas page (e.g. three.js demo) | any WebGL demo | content appears in output | _pending_ | |
 | M-17 | Very tall page (e.g. 50,000 px generator or long feed) | long real page | capture completes or truncation notice shown | _pending_ | |
-| M-18 | **Regression retest of the reported defect**: visible-area capture on a normal page | any page | preview shows the screenshot within a couple of seconds (NOT stuck on "Loading capture…"); SW console shows `[PageCapture:handoff] stored/claimed` lines | _pending_ | |
+| M-18 | **Regression retest of the reported defect**: visible-area capture on a normal page | any page | preview shows the screenshot within a couple of seconds (NOT stuck on "Loading capture…"); SW console shows `[PageCapture:handoff] stored/claimed` lines | **PASS (owner, real Chrome, 2026-08-17)** | ✅ |
 | M-19 | Reload preview while its tab is still open | after a capture, press F5 in the preview tab | screenshot renders again (artifact still within TTL) | _pending_ | |
 
 ### What to send back after manual testing
