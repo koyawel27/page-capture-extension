@@ -21,6 +21,15 @@
         <button id="zoom-full" class="btn" title="Actual size (1)">100%</button>
       </div>
 
+      <div class="toolbar-group editor-controls" aria-label="Editor controls">
+        <button id="btn-crop" class="btn">Crop</button>
+        <button id="btn-undo" class="btn icon-btn" title="Undo crop (Ctrl+Z)" aria-label="Undo crop" disabled>↶</button>
+        <button id="btn-redo" class="btn icon-btn" title="Redo crop (Ctrl+Shift+Z or Ctrl+Y)" aria-label="Redo crop" disabled>↷</button>
+        <button id="btn-apply-crop" class="btn btn-primary" hidden>Apply Crop</button>
+        <button id="btn-cancel-crop" class="btn" hidden>Cancel</button>
+        <button id="btn-reset-crop" class="btn" hidden>Reset Crop</button>
+      </div>
+
       <div class="toolbar-group export">
         <button id="btn-copy" class="btn">Copy</button>
         <button id="btn-download" class="btn btn-primary">Download PNG</button>
@@ -33,7 +42,18 @@
       <div id="canvas-wrap" class="canvas-wrap">
         <div id="editor-stage" class="editor-stage">
           <img id="shot" alt="Captured screenshot" hidden />
-          <div id="editor-overlay" class="editor-overlay" aria-hidden="true"></div>
+          <div id="editor-overlay" class="editor-overlay" aria-hidden="true" hidden>
+            <div id="crop-selection" class="crop-selection" hidden>
+              <span class="crop-handle handle-top-left" data-crop-handle="top-left"></span>
+              <span class="crop-handle handle-top" data-crop-handle="top"></span>
+              <span class="crop-handle handle-top-right" data-crop-handle="top-right"></span>
+              <span class="crop-handle handle-right" data-crop-handle="right"></span>
+              <span class="crop-handle handle-bottom-right" data-crop-handle="bottom-right"></span>
+              <span class="crop-handle handle-bottom" data-crop-handle="bottom"></span>
+              <span class="crop-handle handle-bottom-left" data-crop-handle="bottom-left"></span>
+              <span class="crop-handle handle-left" data-crop-handle="left"></span>
+            </div>
+          </div>
         </div>
       </div>
     </main>

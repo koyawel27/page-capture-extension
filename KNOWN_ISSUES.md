@@ -74,6 +74,14 @@ applicable.
 15. **Very large PNGs over extension messaging**: claims near the message-size
     ceiling could fail; the preview shows the bounded error card instead of a
     partial image.
+16. **Visible-area captures may still include a native root scrollbar gutter.**
+    The geometry-derived gutter crop currently applies only to full-page stitching.
+    Extending that philosophy to visible-area capture is accepted capture-polish
+    follow-up work, deliberately not part of Crop + History Stage 2.
+17. **Crop edits and Undo/Redo are preview-tab ephemeral.** Reloading the preview
+    can reclaim the original capture artifact while its handoff TTL remains valid,
+    but it intentionally starts a fresh editor document with no crop/history. This
+    avoids turning the temporary screenshot handoff into an editor-history store.
 
 ## Not-yet-tested (no automated coverage, no manual report yet)
 

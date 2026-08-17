@@ -1,17 +1,23 @@
 # HANDOFF
 
 Read this first. Written so a fresh engineering session (human or AI) can continue
-without any prior conversation. Last updated: 2026-08-17, Editor Stage 1 foundation.
+without any prior conversation. Last updated: 2026-08-17, Editor Stage 2 Crop + history.
 
 **Phase A status: owner-accepted for the normal capture workflow.** All automated
-tests green: **47/47 unit, 18/18 end-to-end** (headless Edge 151, Windows 10, DPR 1).
+tests green: **55/55 unit, 19/19 end-to-end** (headless Edge 151, Windows 10, DPR 1).
 Real-Chrome owner validation has PASSED for extension loading, popup rendering,
 the previously affected full-page capture, scrollbar removal, right-edge content,
 stitching/final content, scroll restoration, Chrome 100%/80%/125% zoom, preview
 controls, PNG download/open, clipboard copy/paste, and preview F5 refresh
-(2026-08-17). HiDPI/DPR > 1 remains unverified. **Phase B Editor Stage 1 is
-implemented and automation-verified; it has not received separate owner manual
-validation.** No editor tool is implemented.
+(2026-08-17). HiDPI/DPR > 1 remains unverified. **Phase B Editor Stage 1 and
+Stage 2 Crop + document history have received owner manual validation in real
+Google Chrome.** Crop validation covers creation in both directions, moving,
+representative handle resizing, bounds, Cancel/Escape, Apply, editing an existing
+crop, Reset/Remove, all supported Undo/Redo shortcuts and buttons, divergent-redo
+invalidation, zoom independence, tall scrolled screenshots, exact cropped Download
+and Copy, export UI exclusion, pristine export, and the Phase A capture regressions.
+F5 intentionally restores the source capture while resetting crop/history. This is
+not HiDPI/DPR > 1 evidence.
 
 ## Current architecture (short version)
 
@@ -25,10 +31,10 @@ Manifest V3, no build step, no dependencies, loads as-is. Four contexts:
   measures, preserves/restores scroll state, forces instant scrolling, reports the
   ACTUAL settled scroll position per segment.
 - **Preview page** (`src/preview/`) — claims the artifact, zoom/fit/100 %, and
-  hosts the non-destructive Stage 1 editor foundation: semantic document, separate
-  view state, centralized image-pixel geometry, and an inert overlay host. The
-  original PNG remains immutable; PNG download (anchor) and clipboard copy retain
-  the pristine image exactly.
+  hosts the non-destructive editor: source-pixel crop document, separate view state,
+  centralized image-pixel geometry, an interactive crop overlay, and document-only
+  history. The original PNG remains immutable; pristine PNG download/copy remains
+  direct, while a crop flattens only its selected source region.
 
 Full detail: ARCHITECTURE.md (flows, diagram) and CAPTURE_ENGINE_SPEC.md (the
 capture math: scroll targets, settle handshake, scale derivation, stitch + clip).
@@ -49,7 +55,7 @@ Key implementation assumptions (do not "simplify" these — each is load-bearing
 - Page state is restored **before** stitching (D017); window resize mid-capture
   aborts (D018); a mid-capture closed/navigated tab is `PAGE_UNLOADED` (D022).
 
-## Proven automatically (18 e2e + 47 unit; see TEST_MATRIX.md)
+## Proven automatically (19 e2e + 55 unit; see TEST_MATRIX.md)
 
 Visible & full-page capture incl. a pixel-verified 10,564 px acceptance page,
 exact-fit and 1 px-remainder pages, mid-capture page growth, CSS smooth-scroll
@@ -62,10 +68,13 @@ source-rect geometry: normal classic gutters, zero-width/overlay behavior,
 fractional DPR/scale math, a bitmap API that already excludes the gutter, and the
 right content edge of a final partial segment.
 
-Editor Stage 1 is unit-verified for neutral document state, separate fit/custom
-view state, actual-size identity and fractional-zoom coordinate transforms on a
-tall image, and byte-for-byte pristine export. The real-preview e2e additionally
-asserts that the inert editor host matches the rendered image bounds.
+The editor is unit-verified for neutral document state, separate fit/custom view
+state, actual-size identity and fractional-zoom transforms on tall images, crop
+normalization/clamping/move/resize, document-only history, reset/redo invalidation,
+and pristine/cropped export boundaries. The real-preview e2e additionally exercises
+Crop → Apply → export pixel/dimension check → 100% zoom → Undo → Redo. Owner manual
+validation now confirms the broader Crop interaction and Phase A regression matrix;
+the owner reports the UX feels natural.
 
 ## Manually verified in real Chrome (owner, 2026-08-17)
 
@@ -131,26 +140,27 @@ After ANY change to `manifest.json` or files under `src/`, press the extension's
 reload (↻) icon on its card. Test artifacts live in `tests/e2e/.artifacts/`
 (generated, gitignored) — the shipping build is the repo root itself.
 
-## Phase B — Editor Stage 1 (current state)
+## Phase B — Editor Stage 2 (current state)
 
-Phase A's normal capture workflow is owner-accepted. Stage 1 is intentionally a
-small downstream addition in `src/preview/`: `editor-document.js` contains only
-original-image-pixel semantics (`cropRect: null`, empty annotations),
-`editor-view-state.js` holds fit/custom zoom plus future tool/selection state,
-`editor-geometry.js` centralizes coordinate conversion, and `editor-export.js`
-returns the exact original data URL while the document is pristine. `preview.html`
-contains an empty pointer-transparent overlay host aligned to the image.
+Phase A's normal capture workflow is owner-accepted; Stage 1 and Stage 2 were
+owner-validated in real Chrome. Stage 2 adds only Crop + document Undo/Redo
+downstream of the claimed artifact. `editor-document.js` stores an immutable
+source-pixel `cropRect`;
+`editor-history.js` stores tiny document snapshots only; `editor-view-state.js`
+keeps zoom/tool state out of history; `editor-geometry.js` rounds/clamps pointer
+coordinates centrally; and `editor-export.js` keeps pristine exports direct while
+the preview creates a temporary crop-sized canvas for cropped download/copy.
 
-Do not turn this into a canvas editor casually: it has no Crop, Rectangle,
-annotation, selection interaction, undo/redo history, Capture Area, JPEG/PDF,
-or edited-document renderer yet. The current export boundary deliberately avoids a
-second bitmap decode/canvas allocation until an actual editing command exists.
-Keep the capture engine and capture-to-preview handoff unchanged; future editor
-tools remain downstream of the claimed artifact.
+Crop drafts are not document edits. Apply Crop and Reset Crop are the only Stage 2
+history entries; Cancel discards the draft. Existing crops can be moved/resized in
+Crop mode. No Rectangle, annotation, Capture Area, JPEG/PDF, layers, history UI,
+or general renderer is implemented. Keep the capture engine and capture-to-preview
+handoff unchanged. Visible-area scrollbar cleanup remains a separate future
+capture-polish task.
 
 ## Files to read first (in order)
 
-1. `HANDOFF.md` (this file) → `PROJECT_BRIEF.md` → `DECISIONS.md` (D001–D024)
+1. `HANDOFF.md` (this file) → `PROJECT_BRIEF.md` → `DECISIONS.md` (D001–D025)
 2. `CAPTURE_ENGINE_SPEC.md` → `src/background/capture-job.js`
 3. `src/content/capture-bridge.js` → `src/background/stitcher.js`
 4. `src/background/capture-store.js` → `src/preview/preview.js`

@@ -18,9 +18,9 @@ No deadlines are assigned; phases are ordered by dependency and risk.
 Only after Phase A is validated in real Chrome.
 
 - [x] Stage 1 foundation: non-destructive document/view state split, image-pixel geometry, inert overlay host, and pristine PNG export boundary
-- Crop, arrow, rectangle, ellipse, text, highlighter, freehand, blur/pixelation,
+- [x] Stage 2: non-destructive Crop with Apply/Cancel/Reset and document-only Undo/Redo (owner-validated in real Chrome; HiDPI remains separate)
+- Arrow, rectangle, ellipse, text, highlighter, freehand, blur/pixelation,
   numbered markers
-- Undo/redo
 - JPEG export (quality setting), PNG export, PDF export
 - Architecture note: overlay-based command list rendered onto an export canvas; the
   editor must not mutate the original capture bitmap
@@ -36,6 +36,7 @@ Only after Phase A is validated in real Chrome.
 - Pause CSS animations/transitions where safe
 - Very-long-page strategies (downscale or tiled output instead of hard failure)
 - Clean capture mode bundling the above
+- Visible-area root-scrollbar gutter removal using geometry-derived capture cropping (accepted capture-polish follow-up; not part of editor Stage 2)
 
 ## Future — Advanced productivity/documentation (possible, not committed)
 

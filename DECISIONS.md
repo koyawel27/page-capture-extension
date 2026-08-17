@@ -194,3 +194,17 @@ Append-only; never edit or delete an entry (supersede with a new entry instead).
   before the interaction model is proven). The Stage 1 overlay host is inert and
   pointer-transparent; Crop, Rectangle, annotations, selected-area capture, and
   rendering edited documents remain later explicitly scoped work.
+
+- **D025 — Crop is a source-pixel document edit with linear document-only
+  history.** A crop is stored as an immutable `{x, y, width, height}` rectangle
+  in the original screenshot coordinate domain; the source PNG, decoded image,
+  canvases, zoom, selection, and pointer draft are excluded from history. Pointer
+  positions are converted once through the editor geometry boundary and rounded to
+  nearest source pixels before clamping; display coordinates may remain fractional.
+  Apply Crop and Reset Crop each create one snapshot, while drag/move/resize drafts
+  create none; Cancel restores the prior committed document. A pristine document
+  still exports its original data URL exactly. A cropped document creates only a
+  crop-sized flattening canvas for download/copy, then releases it. Alternative:
+  history on every pointer move or bitmap snapshots (rejected: noisy undo and
+  unnecessary large-image memory). Crop is the sole Stage 2 tool; annotations and
+  Capture Area remain out of scope.

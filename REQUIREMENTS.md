@@ -41,7 +41,7 @@ PRV-P (privacy), NFR (non-functional), PER (performance), COM (compatibility).
 | PRV-005 | Image information (dimensions, file size, source, time) | implemented |
 | PRV-006 | Truncation notice when a page exceeded the capture cap | implemented |
 
-## Functional — Editor foundation (Stage 1)
+## Functional — Editor (Stage 1–2)
 
 | ID | Requirement | Status |
 |----|-------------|--------|
@@ -50,7 +50,10 @@ PRV-P (privacy), NFR (non-functional), PER (performance), COM (compatibility).
 | EDI-003 | Centralize image-pixel ↔ preview-viewport coordinate transforms, including fractional zoom | implemented (unit-tested) |
 | EDI-004 | Provide an inert overlay host that does not change screenshot layout or intercept input | implemented (real-preview e2e-checked) |
 | EDI-005 | An unchanged editor document exports the exact original PNG without decode, resampling, or canvas allocation | implemented (unit-tested) |
-| EDI-006 | Crop, Rectangle, annotations, selected-area capture, and edited-document rendering | deferred (not part of Stage 1) |
+| EDI-006 | Non-destructive crop: create, move, resize, Apply/Cancel, and reset in original screenshot pixels | implemented (automated + owner real-Chrome validation) |
+| EDI-007 | Document-only linear Undo/Redo for Apply Crop and Reset Crop; view and draft state excluded | implemented (automated + owner real-Chrome validation) |
+| EDI-008 | Cropped PNG download and clipboard copy flatten only the selected source region; pristine export remains direct | implemented (automated + owner real-Chrome validation) |
+| EDI-009 | Rectangle annotations, other annotation tools, selected-area capture, and general edited-document rendering | deferred (not part of Stage 2) |
 
 ## Functional — Export
 

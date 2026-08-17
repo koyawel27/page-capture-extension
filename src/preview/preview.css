@@ -181,15 +181,20 @@ body {
   position: relative;
   display: inline-block;
   line-height: 0;
+  overflow: hidden;
 }
 
 .editor-overlay {
   position: absolute;
   inset: 0;
-  pointer-events: none;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: crosshair;
 }
 
 #shot {
+  position: absolute;
+  inset: 0 auto auto 0;
   display: block;
   image-rendering: auto;
   box-shadow: 0 2px 14px rgba(0, 0, 0, 0.18);
@@ -199,6 +204,31 @@ body {
   background-size: 24px 24px;
   background-position: 0 0, 12px 12px;
 }
+
+.crop-selection {
+  position: absolute;
+  border: 2px solid var(--accent);
+  box-shadow: 0 0 0 99999px rgba(0, 0, 0, 0.48);
+  cursor: move;
+}
+
+.crop-handle {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--surface);
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.handle-top-left { top: -7px; left: -7px; cursor: nwse-resize; }
+.handle-top { top: -7px; left: calc(50% - 6px); cursor: ns-resize; }
+.handle-top-right { top: -7px; right: -7px; cursor: nesw-resize; }
+.handle-right { top: calc(50% - 6px); right: -7px; cursor: ew-resize; }
+.handle-bottom-right { right: -7px; bottom: -7px; cursor: nwse-resize; }
+.handle-bottom { bottom: -7px; left: calc(50% - 6px); cursor: ns-resize; }
+.handle-bottom-left { bottom: -7px; left: -7px; cursor: nesw-resize; }
+.handle-left { top: calc(50% - 6px); left: -7px; cursor: ew-resize; }
 
 /* ---- message / error view ---- */
 

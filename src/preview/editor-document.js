@@ -24,7 +24,28 @@ export function createEditorDocument({ imageWidth, imageHeight }) {
   });
 }
 
-/** Stage 1 has no editing tools, so this also defines the export fast path. */
+/** Return a new document snapshot with a source-pixel crop, or no crop when null. */
+export function withCropRect(document, cropRect) {
+  if (!document) throw new TypeError('document is required');
+  const nextCrop = cropRect === null ? null : freezeCropRect(cropRect, document);
+  return Object.freeze({
+    ...document,
+    cropRect: nextCrop,
+  });
+}
+
+function freezeCropRect(cropRect, document) {
+  const { x, y, width, height } = cropRect ?? {};
+  if (![x, y, width, height].every(Number.isInteger) || x < 0 || y < 0 || width <= 0 || height <= 0) {
+    throw new RangeError('cropRect must contain non-negative integer origin and positive integer size');
+  }
+  if (x + width > document.imageWidth || y + height > document.imageHeight) {
+    throw new RangeError('cropRect must stay within the source image bounds');
+  }
+  return Object.freeze({ x, y, width, height });
+}
+
+/** A crop is the first document edit; null remains the pristine export fast path. */
 export function isDocumentPristine(document) {
   return Boolean(document) && document.cropRect === null && document.annotations.length === 0;
 }

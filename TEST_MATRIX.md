@@ -7,7 +7,7 @@ Verification levels used throughout (per spec §29 — never claim more than was
   driving the real extension pipeline over loopback-served fixtures
 - **Manual** — requires a human in a real browser; instructions below
 
-Last automated run (this session, Editor Stage 1 foundation): **47/47 UT, 18/18
+Last automated run (this session, Editor Stage 2 Crop + history): **55/55 UT, 19/19
 E2E** on HeadlessEdge/Chromium 151, Windows 10, DPR 1. (Harness note: Edge's first-run
 sync-consent tab occasionally appeared mid-suite on fresh profiles, stealing tab
 activation — the extension correctly aborted those captures with `TAB_NOT_ACTIVE`
@@ -22,6 +22,20 @@ content, and restores the original source scroll position (M-03/M-20). Chrome
 100%, 80%, and 125% browser zoom all passed. Preview Fit/100%/zoom controls (M-04),
 PNG download and opening (M-05), clipboard copy and paste (M-06), and preview F5
 refresh (M-19) also passed. This validates browser zoom, not HiDPI/DPR > 1.
+Stage 1 editor-foundation regression validation was also owner-completed in real
+Chrome before Stage 2 began. **Stage 2 Crop + document history owner validation
+(real Google Chrome, latest owner report): PASSED.** Crop creation works in both
+drag directions; moving and representative corner/horizontal-edge/vertical-edge
+resizing work; bounds remain clamped; Cancel and Escape preserve the committed
+document; Apply commits; existing crops can be edited; Reset/Remove works; Undo,
+Redo, Ctrl+Z, Ctrl+Y, and Ctrl+Shift+Z work; divergent edits invalidate the old
+redo path; Fit/100%/other zoom preserves crop geometry; Undo/Redo after zoom restores
+the same source region; tall full-page crops work while the editor is scrolled;
+cropped Download and Copy contain the same exact region; dimming, handles, and
+controls are absent from exports; pristine export still works; visible/full-page
+capture, native-scrollbar cleanup, scroll restoration, and preview handoff remain
+working; F5 restores the source capture and intentionally resets crop/history; and
+the owner reports the Crop UX feels natural. This does not validate HiDPI/DPR > 1.
 All further owner reports are treated as authoritative validation evidence.
 
 > Harness gap closed: the original suite never loaded `preview.html`, which is how
@@ -42,6 +56,7 @@ All further owner reports are treated as authoritative validation evidence.
 | Errors | every code has a user message; classification (instance, cross-realm, quota/access/permission strings, comms-failure → PAGE_UNLOADED vs COMMS_TIMEOUT) | pass |
 | Capture store | store/peek; worker-restart rehydration from session mirror (fresh module instance); unknown ids; release cleanup; TTL expiry; capacity eviction (≤3); oversized-payload quota skip; storage-less degradation | pass |
 | Editor Stage 1 | neutral document and independent view state; fractional-zoom coordinate round-trip on a tall image; pristine export preserves the exact original data URL without invoking an edited renderer | pass |
+| Editor Stage 2 | reverse-drag normalization, bounds/minimum-size clamping, source-coordinate stability at fit/100%/fractional zoom, move/resize bounds, document-only undo/redo and reset, divergent-redo invalidation, and cropped-export boundary | pass |
 
 ## Automated end-to-end (E2E)
 
@@ -68,6 +83,7 @@ sentinel = 500 px cycle; `tests/fixtures/`).
 | 16 | **Real preview page handoff** (regression for the "Loading capture…" defect and Stage 1 shell): loads the actual `preview.html` after a capture, asserts the screenshot renders with pixels, the loading overlay's computed `display` is `none`, and the inert editor host matches the image bounds | renders, overlay dismissed, host aligned | pass |
 | 17 | Preview with unknown capture id | bounded error card ("no longer available"), never infinite loading | pass |
 | 18 | **Service worker killed after capture** (CDP `Target.closeTarget`, verified gone) | claim rehydrates from `chrome.storage.session` (`source=session`); real preview page still renders | pass |
+| 19 | **Real preview Crop + history**: visible capture → Crop drag → Apply → PNG export | crop preview/export dimensions agree; exported center pixel matches source region; Undo restores full image without changing 100% zoom; Redo restores crop | pass |
 
 Report artifact: `tests/e2e/.artifacts/e2e-report.json` (written by each run).
 
@@ -98,6 +114,12 @@ PageCapture toolbar button, choose **Capture full page**, and observe.
 | M-18 | **Regression retest of the reported defect**: visible-area capture on a normal page | any page | preview shows the screenshot within a couple of seconds (NOT stuck on "Loading capture…"); SW console shows `[PageCapture:handoff] stored/claimed` lines | **PASS (owner, real Chrome, 2026-08-17)** | ✅ |
 | M-19 | Reload preview while its tab is still open | after a capture, press F5 in the preview tab | screenshot renders again (artifact still within TTL) | **PASS (owner, real Chrome, 2026-08-17)** | ✅ |
 | M-20 | **Classic root-scrollbar regression** | exact long page that showed the defect, Windows Chrome with a visible classic vertical scrollbar | no repeated thumb/track on the final image's right edge; rightmost page content remains; original scroll restored | **PASS (owner, real Chrome, 2026-08-17)** | ✅ |
+| M-21 | Stage 2 Crop creation and adjustment | preview Crop mode; normal and reverse drags; move; representative corner, horizontal-edge, and vertical-edge handles; tall scrolled screenshot | selection stays within source bounds and remains natural across the supported zoom levels | **PASS (owner, real Chrome, latest report)** | ✅ |
+| M-22 | Stage 2 Crop commit/cancel/reset | existing crop and new crop | Apply commits; Cancel/Escape restore the prior committed document; editing an existing crop and Reset/Remove work | **PASS (owner, real Chrome, latest report)** | ✅ |
+| M-23 | Stage 2 Undo/Redo | buttons, Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z; divergent edit | document edits undo/redo; divergent edit clears the old redo path; zoom is not undone | **PASS (owner, real Chrome, latest report)** | ✅ |
+| M-24 | Stage 2 cropped export | Download and Copy after Apply | exact cropped region is produced; dimming, handles, and controls are excluded | **PASS (owner, real Chrome, latest report)** | ✅ |
+| M-25 | Stage 2 pristine and capture regressions | uncropped export plus visible/full-page capture | pristine export, visible capture, full-page capture, scrollbar cleanup, and scroll restoration remain correct | **PASS (owner, real Chrome, latest report)** | ✅ |
+| M-26 | Stage 2 preview reload behavior | F5 after a crop | source capture returns; crop/history reset remains intentional | **PASS (owner, real Chrome, latest report)** | ✅ |
 
 ### What to send back after manual testing
 

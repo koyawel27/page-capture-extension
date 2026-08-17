@@ -39,9 +39,10 @@ flowchart LR
 | `src/content/capture-bridge.js` | content script (injected on demand) | Measure page; preserve/restore scroll state; force instant scrolling; scroll-and-settle with actual-position reporting |
 | `src/preview/preview.{html,js,css}` | extension page | Render capture; zoom/fit/100%; inert editor stage/overlay host; PNG download; clipboard copy; truncation/error notices |
 | `src/preview/editor-document.js` | extension page + Node tests | Immutable semantic document in original image pixels (`cropRect`, annotations); never owns bitmap data |
+| `src/preview/editor-history.js` | extension page + Node tests | Linear immutable snapshots of document state only; no image/view/draft data |
 | `src/preview/editor-view-state.js` | extension page + Node tests | Ephemeral fit/zoom and future tool/selection state, separate from the document |
 | `src/preview/editor-geometry.js` | extension page + Node tests | Central image-pixel ↔ viewport coordinate transforms |
-| `src/preview/editor-export.js` | extension page + Node tests | Export boundary; pristine documents return the original PNG data URL without decode/canvas work |
+| `src/preview/editor-export.js` | extension page + Node tests | Export boundary; pristine documents return the original PNG data URL without decode/canvas work; crop delegates to a crop-sized flattening renderer |
 | `src/shared/messages.js` | all extension contexts | Message type constants |
 | `src/shared/capture-plan.js` | SW + Node tests | Pure planning math (scroll targets, canvas size, limits) |
 | `src/shared/errors.js` | all | `CaptureError` taxonomy + user-facing messages + Chrome error classifiers |
@@ -92,14 +93,19 @@ Visible-area capture skips 3–6 and captures once.
 
 - Preview reads `?id=<captureId>` (or `?error=<code>`), claims the artifact,
   creates a neutral editor document, and renders it with zoom (fit/100%/±/keyboard),
-  shows dimensions, size, source, and duration. The editor overlay host is present
-  but inert in Stage 1; it has no capture-side effects.
+  shows dimensions, size, source, and duration. Stage 2 adds Crop mode: the overlay
+  displays the full source image while a draft is manipulated in original-image
+  pixels; Apply adds one document snapshot, Cancel adds none. Outside Crop mode a
+  committed crop is displayed through a clipped source image without rebasing its
+  stored coordinates.
 - Download: `<a download>` with the data URL (no `downloads` permission, D011).
 - Copy: `navigator.clipboard.write` with a `ClipboardItem` (requires the
   `clipboardWrite` permission for reliability without focus quirks).
-- Before either export action, the editor export boundary is consulted. With the
-  Stage 1 pristine document it returns the original data URL byte-for-byte; no
-  second full-size canvas or decoded bitmap is allocated (D024).
+- Before either export action, the editor export boundary is consulted. With a
+  pristine document it returns the original data URL byte-for-byte; no second
+  full-size canvas or decoded bitmap is allocated. With a crop, it draws exactly
+  that source rectangle into a temporary crop-sized PNG canvas and releases it
+  after encoding (D024/D025).
 
 ## Error flow
 

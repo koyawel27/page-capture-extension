@@ -507,6 +507,131 @@ async function testPreviewHandoff() {
   }
 }
 
+async function testCropEditor() {
+  const name = 'preview: crop apply, export, undo, redo, and zoom independence';
+  let tab;
+  let iframe;
+  try {
+    const captured = await captureFixture('visible', 'short.html');
+    tab = captured.tab;
+    if (!captured.done.ok) {
+      record(name, false, `capture failed: ${captured.done.code}`);
+      return;
+    }
+    const source = await claim(captured.done.captureId);
+    const sourceCanvas = await toCanvas(source.dataUrl);
+    iframe = document.createElement('iframe');
+    iframe.src = chrome.runtime.getURL('src/preview/preview.html') + `?id=${encodeURIComponent(captured.done.captureId)}`;
+    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:640px;height:420px;border:0;z-index:9999';
+    document.body.appendChild(iframe);
+
+    const deadline = Date.now() + 15000;
+    let ready = null;
+    while (Date.now() < deadline && !ready) {
+      await sleep(150);
+      ready = probePreview(iframe);
+    }
+    if (ready?.state !== 'rendered') {
+      record(name, false, `preview did not render: ${ready?.text ?? 'stuck'}`);
+      return;
+    }
+
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+    const cropButton = doc.getElementById('btn-crop');
+    cropButton.click();
+    const overlay = doc.getElementById('editor-overlay');
+    const stage = doc.getElementById('editor-stage');
+    const selection = doc.getElementById('crop-selection');
+    const fullStage = stage.getBoundingClientRect();
+    const start = { x: fullStage.left + fullStage.width * 0.1, y: fullStage.top + fullStage.height * 0.15 };
+    const end = { x: fullStage.left + fullStage.width * 0.65, y: fullStage.top + fullStage.height * 0.7 };
+    const dispatchPointer = (type, point) =>
+      overlay.dispatchEvent(new win.PointerEvent(type, { bubbles: true, clientX: point.x, clientY: point.y, pointerId: 17, button: 0 }));
+    dispatchPointer('pointerdown', start);
+    dispatchPointer('pointermove', end);
+    dispatchPointer('pointerup', end);
+    await sleep(100);
+
+    const selectionLeft = Number.parseFloat(selection.style.left);
+    const selectionTop = Number.parseFloat(selection.style.top);
+    const selectionWidth = Number.parseFloat(selection.style.width);
+    const selectionHeight = Number.parseFloat(selection.style.height);
+    const zoom = fullStage.width / ready.width;
+    const expected = {
+      x: Math.round(selectionLeft / zoom),
+      y: Math.round(selectionTop / zoom),
+      width: Math.round(selectionWidth / zoom),
+      height: Math.round(selectionHeight / zoom),
+    };
+    const problems = [];
+    if (!(expected.width >= 8 && expected.height >= 8)) problems.push(`invalid draft ${JSON.stringify(expected)}`);
+
+    doc.getElementById('btn-apply-crop').click();
+    await sleep(100);
+    const infoAfterApply = doc.getElementById('info-dims').textContent;
+    const appliedMatch = infoAfterApply.match(/^(\d+) × (\d+) px/);
+    if (!appliedMatch) {
+      problems.push(`preview dimensions after apply were unreadable: "${infoAfterApply}"`);
+    } else {
+      // The selection's CSS dimensions can be fractional at Fit. The preview's
+      // source-pixel document dimensions are authoritative after Apply.
+      expected.width = Number(appliedMatch[1]);
+      expected.height = Number(appliedMatch[2]);
+    }
+
+    let exportedUrl = null;
+    const anchorPrototype = win.HTMLAnchorElement.prototype;
+    const originalAnchorClick = anchorPrototype.click;
+    anchorPrototype.click = function captureExport() {
+      exportedUrl = this.href;
+    };
+    try {
+      doc.getElementById('btn-download').click();
+    } finally {
+      anchorPrototype.click = originalAnchorClick;
+    }
+    const exported = await new Promise((resolve, reject) => {
+      const image = new win.Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error('cropped export did not decode'));
+      image.src = exportedUrl;
+    });
+    if (exported.width !== expected.width || exported.height !== expected.height) {
+      problems.push(`export size ${exported.width}x${exported.height} != ${expected.width}x${expected.height}`);
+    } else {
+      const exportedCanvas = doc.createElement('canvas');
+      exportedCanvas.width = exported.width;
+      exportedCanvas.height = exported.height;
+      exportedCanvas.getContext('2d').drawImage(exported, 0, 0);
+      const sourcePixel = pixel(sourceCanvas, expected.x + Math.floor(expected.width / 2), expected.y + Math.floor(expected.height / 2));
+      const exportPixel = pixel(exportedCanvas, Math.floor(expected.width / 2), Math.floor(expected.height / 2));
+      if (!sourcePixel.every((channel, index) => Math.abs(channel - exportPixel[index]) <= COLOR_TOL)) {
+        problems.push(`export center ${exportPixel} does not match source region ${sourcePixel}`);
+      }
+    }
+
+    doc.getElementById('zoom-full').click();
+    doc.getElementById('btn-undo').click();
+    await sleep(50);
+    if (doc.getElementById('zoom-level').textContent !== '100%') problems.push('undo changed zoom state');
+    if (!doc.getElementById('info-dims').textContent.startsWith(`${ready.width} × ${ready.height} px`)) {
+      problems.push('undo did not restore the full image preview');
+    }
+    doc.getElementById('btn-redo').click();
+    await sleep(50);
+    if (!doc.getElementById('info-dims').textContent.startsWith(`${expected.width} × ${expected.height} px`)) {
+      problems.push('redo did not restore the committed crop');
+    }
+    record(name, problems.length === 0, problems.join('; '), `${expected.width}x${expected.height}`);
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}`);
+  } finally {
+    iframe?.remove();
+    if (tab) await cleanupTab(tab);
+  }
+}
+
 async function testPreviewStaleId() {
   const name = 'preview: unknown capture id shows bounded error (never infinite loading)';
   try {
@@ -591,6 +716,7 @@ async function main() {
   await testConcurrentRejected();
   await testWindowResizeAborts();
   await testPreviewHandoff();
+  await testCropEditor();
   await testPreviewStaleId();
   await testServiceWorkerRestartHandoff();
 

@@ -21,3 +21,7 @@ export function withCustomZoom(viewState, zoom) {
 export function withFitZoom(viewState) {
   return Object.freeze({ ...viewState, zoomMode: ZOOM_MODE.FIT });
 }
+
+export function withActiveTool(viewState, activeTool) {
+  return Object.freeze({ ...viewState, activeTool });
+}
