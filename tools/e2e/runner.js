@@ -507,12 +507,51 @@ async function testPreviewHandoff() {
   }
 }
 
+async function testVisibleScrollbarCleanup() {
+  const name = 'visible: root-scrollbar gutter is excluded without losing the right content edge';
+  let tab;
+  try {
+    tab = await openFixture('slightly-taller.html');
+    const info = await pageInfo(tab.id);
+    const done = await requestCapture('visible', tab.id);
+    if (!done.ok) {
+      record(name, false, `capture failed: ${done.code}`);
+      return;
+    }
+    const cap = await claim(done.captureId);
+    const canvas = await toCanvas(cap.dataUrl);
+    const problems = [];
+    const scale = canvas.height / info.vh;
+    const expectedWidth = Math.round(info.contentVw * scale);
+    const expectedHeight = Math.round(info.vh * info.dpr);
+    if (Math.abs(canvas.width - expectedWidth) > 2) {
+      problems.push(`width ${canvas.width} != content width ${expectedWidth} (inner ${info.vw}, client ${info.contentVw}, scale ${scale})`);
+    }
+    if (Math.abs(canvas.height - expectedHeight) > 2) problems.push(`height ${canvas.height} != viewport ${expectedHeight}`);
+    if (cap.meta.width !== canvas.width || cap.meta.height !== canvas.height) {
+      problems.push(`meta dims ${cap.meta.width}x${cap.meta.height} != canvas ${canvas.width}x${canvas.height}`);
+    }
+    if (!assertColor(canvas, canvas.width - 2, Math.floor(canvas.height / 2), '#065f46', 20)) {
+      problems.push(`right content edge is rgb(${pixel(canvas, canvas.width - 2, Math.floor(canvas.height / 2))}), expected #065f46`);
+    }
+    const after = await pageInfo(tab.id);
+    if (Math.abs(after.scrollY - info.scrollY) > 1) problems.push(`scrollY changed: ${info.scrollY} -> ${after.scrollY}`);
+    record(name, problems.length === 0, problems.join('; '), { size: `${canvas.width}x${canvas.height}` });
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}`);
+  } finally {
+    if (tab) await cleanupTab(tab);
+  }
+}
+
 async function testCropEditor() {
   const name = 'preview: crop apply, export, undo, redo, and zoom independence';
   let tab;
   let iframe;
   try {
-    const captured = await captureFixture('visible', 'short.html');
+    // This scrollable fixture verifies that cleaned visible-area pixels hand off
+    // to the existing editor/export flow as their natural source image.
+    const captured = await captureFixture('visible', 'slightly-taller.html');
     tab = captured.tab;
     if (!captured.done.ok) {
       record(name, false, `capture failed: ${captured.done.code}`);
@@ -690,6 +729,7 @@ async function testServiceWorkerRestartHandoff() {
 async function main() {
   log('runner starting; base =', BASE);
   await testVisibleCapture();
+  await testVisibleScrollbarCleanup();
   await runBandTest('fullpage: short page (single segment)', 'short.html', { verifyBands: false, expectSegments: 1 });
   await runBandTest('fullpage: exactly one viewport tall', 'one-viewport.html', { verifyBands: false, expectSegments: 1 });
   await runBandTest('fullpage: scrollbar crop survives final partial segment', 'slightly-taller.html', {

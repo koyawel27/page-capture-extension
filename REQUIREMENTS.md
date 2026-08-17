@@ -29,6 +29,7 @@ PRV-P (privacy), NFR (non-functional), PER (performance), COM (compatibility).
 | CAP-016 | Browser window resize during capture aborts cleanly (WINDOW_RESIZED) instead of producing a corrupt image | implemented (e2e-verified) |
 | CAP-017 | Truncated captures are marked with a reason (segment cap vs unscrollable page) and surfaced in the preview | implemented |
 | CAP-018 | Full-page stitching excludes a captured root native-scrollbar gutter without losing CSS content or changing page layout | implemented (geometry-derived source crop; automated coverage and owner real-Chrome validation at 80%/100%/125% zoom) |
+| CAP-019 | Visible-area capture excludes a captured root native-scrollbar gutter without losing CSS content, changing layout, or changing viewport height | implemented (same geometry-derived source crop; automated coverage; real-Chrome retest pending) |
 
 ## Functional — Preview
 

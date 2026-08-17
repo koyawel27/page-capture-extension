@@ -13,7 +13,7 @@ import { CaptureError, ERR, isCaptureQuotaError, isCaptureAccessError, isCapture
 import { analyzePageUrl } from '../shared/pages.js';
 import { hostFromUrl } from '../shared/naming.js';
 import { MAX_SEGMENTS, estimateSegmentCount } from '../shared/capture-plan.js';
-import { stitchSegments, decodeImageInfo } from './stitcher.js';
+import { stitchSegments, cropVisibleCaptureToContent } from './stitcher.js';
 import { storeCapture, releaseCapture } from './capture-store.js';
 
 // Chrome enforces MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND = 2 (D008).
@@ -135,12 +135,32 @@ async function runJob(job) {
 async function runVisibleCapture(job) {
   const startedAt = Date.now();
   await assertTabForeground(job); // tab must be the active one we were invoked on
+  // The bridge's ping is a read-only geometry measurement. Unlike PC_PREPARE,
+  // it does not save state, force scroll behavior, or scroll the page.
+  const metrics = await injectBridge(job.tabId);
+  if (!(metrics?.viewportHeight > 0 && metrics?.viewportWidth > 0)) {
+    throw new CaptureError(ERR.COMMS_TIMEOUT, { detail: 'bridge returned invalid visible-capture geometry' });
+  }
+  await assertTabForeground(job);
   const dataUrl = await capturePaced(job);
-  const { width, height } = await decodeImageInfo(dataUrl);
-  const bytes = Math.round((dataUrl.length - 'data:image/png;base64,'.length) * 0.75);
+  const cleaned = await cropVisibleCaptureToContent({
+    dataUrl,
+    viewportHeightCss: metrics.viewportHeight,
+    captureViewportWidthCss: metrics.viewportWidth,
+    contentViewportWidthCss: metrics.contentViewportWidth ?? metrics.viewportWidth,
+    contentViewportLeftCss: metrics.contentViewportLeft ?? 0,
+  });
 
-  const meta = buildMeta(job, { width, height, bytes, scale: null, segments: 1, truncated: false, startedAt });
-  storeCapture(job.captureId, dataUrl, meta);
+  const meta = buildMeta(job, {
+    width: cleaned.width,
+    height: cleaned.height,
+    bytes: cleaned.bytes,
+    scale: null,
+    segments: 1,
+    truncated: false,
+    startedAt,
+  });
+  storeCapture(job.captureId, cleaned.dataUrl, meta);
   openPreview(job.captureId);
   broadcast({ type: MSG.JOB_DONE, jobId: job.id, ok: true, captureId: job.captureId });
 }
@@ -288,6 +308,7 @@ async function injectBridge(tabId) {
   if (!pong?.ok) {
     throw new CaptureError(ERR.INJECTION_FAILED, { detail: `bridge not responding: ${pong?.error}` });
   }
+  return pong.metrics;
 }
 
 function sendToTab(tabId, message) {

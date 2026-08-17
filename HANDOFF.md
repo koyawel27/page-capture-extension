@@ -1,15 +1,20 @@
 # HANDOFF
 
 Read this first. Written so a fresh engineering session (human or AI) can continue
-without any prior conversation. Last updated: 2026-08-17, Editor Stage 2 Crop + history.
+without any prior conversation. Last updated: 2026-08-17, visible-capture scrollbar cleanup.
 
 **Phase A status: owner-accepted for the normal capture workflow.** All automated
-tests green: **55/55 unit, 19/19 end-to-end** (headless Edge 151, Windows 10, DPR 1).
+tests green: **55/55 unit, 20/20 end-to-end** (headless Edge 151, Windows 10, DPR 1).
 Real-Chrome owner validation has PASSED for extension loading, popup rendering,
 the previously affected full-page capture, scrollbar removal, right-edge content,
 stitching/final content, scroll restoration, Chrome 100%/80%/125% zoom, preview
 controls, PNG download/open, clipboard copy/paste, and preview F5 refresh
-(2026-08-17). HiDPI/DPR > 1 remains unverified. **Phase B Editor Stage 1 and
+(2026-08-17). The visible-area scrollbar cleanup is also owner-validated on a
+real vertically scrollable Windows classic-scrollbar page at Chrome 100%, 80%,
+and 125%: the native track/thumb is absent, right-edge content remains intact,
+height/layout/scroll position are preserved, and the cleaned capture works through
+preview zoom, Crop, Undo/Redo, Download, and Copy. HiDPI/DPR > 1 remains
+unverified. **Phase B Editor Stage 1 and
 Stage 2 Crop + document history have received owner manual validation in real
 Google Chrome.** Crop validation covers creation in both directions, moving,
 representative handle resizing, bounds, Cancel/Escape, Apply, editing an existing
@@ -43,10 +48,10 @@ Key implementation assumptions (do not "simplify" these — each is load-bearing
 
 - Scale is derived from the **first segment bitmap height ÷ CSS viewport height**
   (self-corrects for zoom/fractional DPR/scrollbars; D007).
-- Full-page stitching crops only the root scrollbar gutter when the first bitmap
-  actually spans `innerWidth`; the crop maps `documentElement.clientWidth` to the
-  bitmap's real pixel width and leaves the page DOM untouched (D023). Visible-area
-  capture deliberately remains unchanged.
+- Full-page and visible-area capture crop only a root scrollbar gutter when the
+  bitmap actually spans `innerWidth`; the crop maps `documentElement.clientWidth`
+  to the bitmap's real pixel width and leaves the page DOM untouched (D023/D026).
+  Overlay/no-width and already-content-width bitmaps retain their original pixels.
 - Stitching draws segments at `round(yCss × scale)` and lets the canvas clip the
   final partial segment (no final-crop math; D006).
 - Captures are paced ≥ 600 ms (Chrome's hard 2/sec `captureVisibleTab` quota; D008).
@@ -55,7 +60,7 @@ Key implementation assumptions (do not "simplify" these — each is load-bearing
 - Page state is restored **before** stitching (D017); window resize mid-capture
   aborts (D018); a mid-capture closed/navigated tab is `PAGE_UNLOADED` (D022).
 
-## Proven automatically (19 e2e + 55 unit; see TEST_MATRIX.md)
+## Proven automatically (20 e2e + 55 unit; see TEST_MATRIX.md)
 
 Visible & full-page capture incl. a pixel-verified 10,564 px acceptance page,
 exact-fit and 1 px-remainder pages, mid-capture page growth, CSS smooth-scroll
@@ -66,7 +71,9 @@ bounded error card for unknown ids, and **handoff survival across a CDP-killed
 service worker** (rehydration from `chrome.storage.session`), plus root-scrollbar
 source-rect geometry: normal classic gutters, zero-width/overlay behavior,
 fractional DPR/scale math, a bitmap API that already excludes the gutter, and the
-right content edge of a final partial segment.
+right content edge of a final partial segment. A visible scrollable fixture also
+proves output-content width, native right-edge exclusion, preserved visible height
+and scroll position, and editor Crop/export handoff.
 
 The editor is unit-verified for neutral document state, separate fit/custom view
 state, actual-size identity and fractional-zoom transforms on tall images, crop
@@ -81,10 +88,13 @@ the owner reports the UX feels natural.
 Extension loads unpacked; popup renders; visible-area capture and preview render;
 the previously affected real webpage passes full-page capture with no native
 scrollbar artifact, intact right-edge content, correct stitching, restored source
-scroll position, and no missing final content. Browser zoom at 100%, 80%, and 125%
-passes. Preview Fit/100%/zoom controls, PNG download/open, clipboard copy/paste,
-and preview F5 refresh all pass. This is browser-zoom evidence only; it is not
-HiDPI/DPR > 1 evidence.
+scroll position, and no missing final content. Visible-area capture on a real
+scrollable page with a Windows classic root scrollbar also passes at Chrome 100%,
+80%, and 125%: no native track/thumb appears, the far-right page content remains,
+the viewport height/layout/scroll position remain correct, and Fit, 100%, Crop,
+Undo/Redo, PNG download, and clipboard Copy remain correct. Preview Fit/100%/zoom
+controls, PNG download/open, clipboard copy/paste, and preview F5 refresh all pass.
+This is browser-zoom evidence only; it is not HiDPI/DPR > 1 evidence.
 
 ## Manually UNVERIFIED (highest-priority next tests, in order)
 
@@ -128,8 +138,8 @@ size on claim → bounded error card, never partial output.
 ## Commands
 
 ```bash
-node --test "tests/unit/*.test.js"   # unit tests (47) — run from repo root
-node tools/e2e/run-e2e.js            # e2e suite (18) — needs Edge or Chrome installed
+node --test "tests/unit/*.test.js"   # unit tests (55) — run from repo root
+node tools/e2e/run-e2e.js            # e2e suite (20) — needs Edge or Chrome installed
 node tools/generate-icons.js         # regenerate icons/ (rarely needed)
 ```
 
@@ -154,9 +164,9 @@ the preview creates a temporary crop-sized canvas for cropped download/copy.
 Crop drafts are not document edits. Apply Crop and Reset Crop are the only Stage 2
 history entries; Cancel discards the draft. Existing crops can be moved/resized in
 Crop mode. No Rectangle, annotation, Capture Area, JPEG/PDF, layers, history UI,
-or general renderer is implemented. Keep the capture engine and capture-to-preview
-handoff unchanged. Visible-area scrollbar cleanup remains a separate future
-capture-polish task.
+or general renderer is implemented. The capture-to-preview/editor contract remains
+unchanged: visible-area root-gutter cleanup occurs upstream as a natural source PNG,
+so a pristine editor export remains direct and Crop coordinates use the cleaned image.
 
 ## Files to read first (in order)
 

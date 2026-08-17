@@ -26,6 +26,16 @@ applicable.
   unchanged. Owner validation on the exact affected webpage passed at Chrome
   100%, 80%, and 125% zoom with intact right-edge content, correct stitching, and
   restored scroll position. See D023 and M-20.
+- **Native vertical scrollbar gutter in visible-area output (fixed and owner-
+  validated).** Visible captures now use the same geometry-derived source crop
+  as full-page stitching after a read-only bridge measurement. The crop runs only
+  when the bitmap itself spans `innerWidth`; it retains overlay/no-width and
+  already-content-width bitmaps exactly, does not hide a scrollbar, and never
+  changes the page layout. Headless E2E verifies content-width output, intact right
+  edge, unchanged viewport height/scroll position, and preview Crop/export handoff.
+  Owner validation on a real Windows classic-scrollbar page passed at Chrome 100%,
+  80%, and 125%, including Fit/100%, Crop, Undo/Redo, Download, and Copy. Physical
+  HiDPI/DPR > 1 remains unverified. See D026 and M-27.
 
 ## Known limitations (by design for V1)
 
@@ -74,11 +84,7 @@ applicable.
 15. **Very large PNGs over extension messaging**: claims near the message-size
     ceiling could fail; the preview shows the bounded error card instead of a
     partial image.
-16. **Visible-area captures may still include a native root scrollbar gutter.**
-    The geometry-derived gutter crop currently applies only to full-page stitching.
-    Extending that philosophy to visible-area capture is accepted capture-polish
-    follow-up work, deliberately not part of Crop + History Stage 2.
-17. **Crop edits and Undo/Redo are preview-tab ephemeral.** Reloading the preview
+16. **Crop edits and Undo/Redo are preview-tab ephemeral.** Reloading the preview
     can reclaim the original capture artifact while its handoff TTL remains valid,
     but it intentionally starts a fresh editor document with no crop/history. This
     avoids turning the temporary screenshot handoff into an editor-history store.

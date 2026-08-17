@@ -7,7 +7,7 @@ Verification levels used throughout (per spec §29 — never claim more than was
   driving the real extension pipeline over loopback-served fixtures
 - **Manual** — requires a human in a real browser; instructions below
 
-Last automated run (this session, Editor Stage 2 Crop + history): **55/55 UT, 19/19
+Last automated run (this session, visible-capture scrollbar cleanup): **55/55 UT, 20/20
 E2E** on HeadlessEdge/Chromium 151, Windows 10, DPR 1. (Harness note: Edge's first-run
 sync-consent tab occasionally appeared mid-suite on fresh profiles, stealing tab
 activation — the extension correctly aborted those captures with `TAB_NOT_ACTIVE`
@@ -21,7 +21,13 @@ legitimate right edge, stitches without gaps/seams/duplicated strips/missing fin
 content, and restores the original source scroll position (M-03/M-20). Chrome
 100%, 80%, and 125% browser zoom all passed. Preview Fit/100%/zoom controls (M-04),
 PNG download and opening (M-05), clipboard copy and paste (M-06), and preview F5
-refresh (M-19) also passed. This validates browser zoom, not HiDPI/DPR > 1.
+refresh (M-19) also passed. **Visible-area native scrollbar cleanup owner
+validation (M-27, latest report): PASSED.** On a real vertically scrollable page
+with a Windows classic root scrollbar, Chrome 100%, 80%, and 125% produced a
+cleaned visible capture with no native track/thumb, intact far-right content,
+correct viewport height, and unchanged page layout/scroll position. Fit and 100%,
+Crop creation/move/resize/Apply, Undo/Redo, cropped PNG download, and clipboard
+Copy all remained correct. This validates browser zoom, not HiDPI/DPR > 1.
 Stage 1 editor-foundation regression validation was also owner-completed in real
 Chrome before Stage 2 began. **Stage 2 Crop + document history owner validation
 (real Google Chrome, latest owner report): PASSED.** Crop creation works in both
@@ -33,7 +39,7 @@ redo path; Fit/100%/other zoom preserves crop geometry; Undo/Redo after zoom res
 the same source region; tall full-page crops work while the editor is scrolled;
 cropped Download and Copy contain the same exact region; dimming, handles, and
 controls are absent from exports; pristine export still works; visible/full-page
-capture, native-scrollbar cleanup, scroll restoration, and preview handoff remain
+capture, the existing full-page native-scrollbar cleanup, scroll restoration, and preview handoff remain
 working; F5 restores the source capture and intentionally resets crop/history; and
 the owner reports the Crop UX feels natural. This does not validate HiDPI/DPR > 1.
 All further owner reports are treated as authoritative validation evidence.
@@ -49,7 +55,7 @@ All further owner reports are treated as authoritative validation evidence.
 | Area | Covered | Result |
 |---|---|---|
 | Scroll target math | shorter/exact/slightly-taller/exact-multiple/1px-remainder/10,000 px pages; contiguity+completeness invariants; invalid inputs | pass |
-| Canvas planning | scale mapping, rounding, side/area limits; geometry-derived root-scrollbar source rect for classic, zero-width overlay, left-side, fractional-scale, and pre-cropped bitmap paths | pass |
+| Canvas planning | scale mapping, rounding, side/area limits; shared geometry-derived root-scrollbar source rect for classic, zero-width overlay, left-side, fractional-scale, and pre-cropped bitmap paths | pass |
 | Estimation | segment estimates incl. defensive zero viewport | pass |
 | Page policy | allowed http/https/file, restricted schemes, stores, PDF, empty | pass |
 | Naming | filename format, host sanitizing | pass |
@@ -66,24 +72,25 @@ sentinel = 500 px cycle; `tests/fixtures/`).
 | # | Scenario | Expected | Result |
 |---|---|---|---|
 | 1 | Visible capture, short page | viewport-sized PNG, correct center pixel | pass |
-| 2 | Full page, shorter than viewport | 1 segment, exact height | pass |
-| 3 | Full page, exactly one viewport | 1 segment, height == innerHeight | pass |
-| 4 | Full page, viewport + 300 px | 2 segments (full step + clamped final), content-width geometry; right content edge stays correct in the first and final partial segments | pass |
-| 5 | Medium 4,000 px, 8 bands | all band colors at exact rows, all sentinels black at ±2 px, height exact, scroll restored, inline style clean | pass |
-| 6 | **Tall 10,564 px (acceptance)** | 16 segments, pixel-verified bands/sentinels end-to-end, height exact, state restored | pass |
-| 7 | Page grows +2,000 px mid-capture | follows growth, full coverage, truncated=false | pass |
-| 8 | CSS `scroll-behavior: smooth` | overridden during capture, restored after | pass |
-| 9 | Sticky header | succeeds; repetition tolerated (limitation #1) | pass |
-| 10 | Fixed footer + floating button | succeeds; repetition tolerated | pass |
-| 11 | Horizontal overflow | succeeds; decodable; height within tolerance; no corruption | pass |
-| 12 | Lazy-loaded slots | slots turn green as the capture scrolls; last slot verified green | pass |
-| 13 | Restricted page (about:blank) | rejected `UNSUPPORTED_PAGE` | pass |
-| 14 | Concurrent capture | second request rejected `CAPTURE_IN_PROGRESS` | pass |
-| 15 | Window resized mid-capture | aborts `WINDOW_RESIZED`, state restored | pass |
-| 16 | **Real preview page handoff** (regression for the "Loading capture…" defect and Stage 1 shell): loads the actual `preview.html` after a capture, asserts the screenshot renders with pixels, the loading overlay's computed `display` is `none`, and the inert editor host matches the image bounds | renders, overlay dismissed, host aligned | pass |
-| 17 | Preview with unknown capture id | bounded error card ("no longer available"), never infinite loading | pass |
-| 18 | **Service worker killed after capture** (CDP `Target.closeTarget`, verified gone) | claim rehydrates from `chrome.storage.session` (`source=session`); real preview page still renders | pass |
-| 19 | **Real preview Crop + history**: visible capture → Crop drag → Apply → PNG export | crop preview/export dimensions agree; exported center pixel matches source region; Undo restores full image without changing 100% zoom; Redo restores crop | pass |
+| 2 | Visible capture, scrollable classic-root-gutter fixture | content-width PNG with unchanged viewport height and scroll position; right content edge remains intact | pass |
+| 3 | Full page, shorter than viewport | 1 segment, exact height | pass |
+| 4 | Full page, exactly one viewport | 1 segment, height == innerHeight | pass |
+| 5 | Full page, viewport + 300 px | 2 segments (full step + clamped final), content-width geometry; right content edge stays correct in the first and final partial segments | pass |
+| 6 | Medium 4,000 px, 8 bands | all band colors at exact rows, all sentinels black at ±2 px, height exact, scroll restored, inline style clean | pass |
+| 7 | **Tall 10,564 px (acceptance)** | 16 segments, pixel-verified bands/sentinels end-to-end, height exact, state restored | pass |
+| 8 | Page grows +2,000 px mid-capture | follows growth, full coverage, truncated=false | pass |
+| 9 | CSS `scroll-behavior: smooth` | overridden during capture, restored after | pass |
+| 10 | Sticky header | succeeds; repetition tolerated (limitation #1) | pass |
+| 11 | Fixed footer + floating button | succeeds; repetition tolerated | pass |
+| 12 | Horizontal overflow | succeeds; decodable; height within tolerance; no corruption | pass |
+| 13 | Lazy-loaded slots | slots turn green as the capture scrolls; last slot verified green | pass |
+| 14 | Restricted page (about:blank) | rejected `UNSUPPORTED_PAGE` | pass |
+| 15 | Concurrent capture | second request rejected `CAPTURE_IN_PROGRESS` | pass |
+| 16 | Window resized mid-capture | aborts `WINDOW_RESIZED`, state restored | pass |
+| 17 | **Real preview page handoff** (regression for the "Loading capture…" defect and Stage 1 shell): loads the actual `preview.html` after a capture, asserts the screenshot renders with pixels, the loading overlay's computed `display` is `none`, and the inert editor host matches the image bounds | renders, overlay dismissed, host aligned | pass |
+| 18 | Preview with unknown capture id | bounded error card ("no longer available"), never infinite loading | pass |
+| 19 | **Service worker killed after capture** (CDP `Target.closeTarget`, verified gone) | claim rehydrates from `chrome.storage.session` (`source=session`); real preview page still renders | pass |
+| 20 | **Real preview Crop + history**: cleaned visible capture → Crop drag → Apply → PNG export | crop preview/export dimensions agree; exported center pixel matches source region; Undo restores full image without changing 100% zoom; Redo restores crop | pass |
 
 Report artifact: `tests/e2e/.artifacts/e2e-report.json` (written by each run).
 
@@ -118,8 +125,9 @@ PageCapture toolbar button, choose **Capture full page**, and observe.
 | M-22 | Stage 2 Crop commit/cancel/reset | existing crop and new crop | Apply commits; Cancel/Escape restore the prior committed document; editing an existing crop and Reset/Remove work | **PASS (owner, real Chrome, latest report)** | ✅ |
 | M-23 | Stage 2 Undo/Redo | buttons, Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z; divergent edit | document edits undo/redo; divergent edit clears the old redo path; zoom is not undone | **PASS (owner, real Chrome, latest report)** | ✅ |
 | M-24 | Stage 2 cropped export | Download and Copy after Apply | exact cropped region is produced; dimming, handles, and controls are excluded | **PASS (owner, real Chrome, latest report)** | ✅ |
-| M-25 | Stage 2 pristine and capture regressions | uncropped export plus visible/full-page capture | pristine export, visible capture, full-page capture, scrollbar cleanup, and scroll restoration remain correct | **PASS (owner, real Chrome, latest report)** | ✅ |
+| M-25 | Stage 2 pristine and capture regressions | uncropped export plus visible/full-page capture | pristine export, visible capture, full-page capture, full-page scrollbar cleanup, and scroll restoration remain correct | **PASS (owner, real Chrome, latest report)** | ✅ |
 | M-26 | Stage 2 preview reload behavior | F5 after a crop | source capture returns; crop/history reset remains intentional | **PASS (owner, real Chrome, latest report)** | ✅ |
+| M-27 | Visible-area classic root-scrollbar regression | exact affected page or any scrollable Windows Chrome page with a visible classic root scrollbar; choose **Visible area** | no native track/thumb at the right edge; legitimate right-edge content remains; screenshot height remains viewport height; source layout/scroll position are unchanged; preview Fit/100%, Crop, Undo/Redo, Download, and Copy use that cleaned source | **PASS (owner, real Chrome, 2026-08-17)** | ✅ |
 
 ### What to send back after manual testing
 

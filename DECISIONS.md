@@ -208,3 +208,18 @@ Append-only; never edit or delete an entry (supersede with a new entry instead).
   history on every pointer move or bitmap snapshots (rejected: noisy undo and
   unnecessary large-image memory). Crop is the sole Stage 2 tool; annotations and
   Capture Area remain out of scope.
+
+- **D026 — Visible-area root-scrollbar cleanup reuses the full-page
+  geometry-derived output crop.** A visible capture first injects the existing
+  bridge and obtains its read-only `PC_PING` metrics; it does not call
+  `PC_PREPARE`, alter scroll behavior, or scroll/reflow the page. The service worker
+  derives scale from the captured bitmap height, calls the same
+  `planContentBitmapRect` used for full-page stitching, and allocates a temporary
+  same-height canvas only if that bitmap maps to `innerWidth` rather than the root
+  content viewport. Source and destination dimensions are identical, so this is a
+  pixel crop that preserves the legitimate right content edge. Overlay/no-width and
+  already-content-width bitmaps return their original PNG byte-for-byte. Alternative:
+  hide scrollbars or crop a fixed width (rejected: both can change layout or discard
+  content under platform scrollbar, DPR, and zoom variation). The clean PNG is the
+  capture artifact handed to the existing preview/editor; no editor mutation or
+  special export path is required.

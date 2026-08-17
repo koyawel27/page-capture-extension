@@ -8,9 +8,13 @@ review it. Code: `src/background/capture-job.js` (orchestration),
 ## Lifecycle
 
 ```
-validate → inject bridge → PC_PREPARE (save state, metrics)
+full page: validate → inject bridge → PC_PREPARE (save state, metrics)
         → [ scroll → settle → guard-checks → captureVisibleTab ] × N
         → PC_RESTORE → stitch → cache → open preview → JOB_DONE
+
+visible area: validate → inject bridge → PC_PING (read-only metrics)
+        → captureVisibleTab → optional geometry-derived output crop
+        → cache → open preview → JOB_DONE
 ```
 
 Any failure at any step jumps to: broadcast JOB_DONE (ok:false) + open preview
@@ -103,13 +107,13 @@ canvasHeight = round(coveredHeightCss × scale)
 
 Deriving the scale from the **height** ratio self-corrects for browser zoom,
 fractional DPR, and vertical-scrollbar width (a vertical scrollbar changes the
-captured *width*, not the height — DECISIONS.md D007). For full-page captures,
-when the bitmap's CSS-equivalent width matches `innerWidth` more closely than the
-content viewport, the stitcher maps the CSS content rectangle to that bitmap's
-pixel width and uses the resulting source width as `canvasWidth`. If the bitmap
-already maps to the content viewport, it is not cropped. Zoom levels are reflected
-in the bitmap automatically; no direct DPR or fixed-scrollbar-width calculation is
-used.
+captured *width*, not the height — DECISIONS.md D007). For full-page and visible-
+area captures, when the bitmap's CSS-equivalent width matches `innerWidth` more
+closely than the content viewport, the service worker maps the CSS content rectangle
+to that bitmap's pixel width and uses the resulting source width as the output width.
+If the bitmap already maps to the content viewport, it is not cropped. Zoom levels
+are reflected in the bitmap automatically; no direct DPR or fixed-scrollbar-width
+calculation is used.
 
 ## Stitching
 
@@ -117,11 +121,15 @@ Segments are drawn on an `OffscreenCanvas` in ascending order at
 `drawImage(bitmap, sourceX, 0, sourceWidth, bitmapHeight, 0,
 round(yCss × scale), sourceWidth, bitmapHeight)` for full-page capture. The source
 and destination widths are identical, so this is a pixel crop—not resampling.
-Visible-area capture retains its original bitmap. Consequences:
+For visible-area capture, the same source rect is applied once to an otherwise
+viewport-height output bitmap only when the geometry proves that a root gutter is
+present. It first obtains `PC_PING` metrics, which are read-only: it never calls
+`PC_PREPARE`, changes scroll behavior, scrolls, hides a scrollbar, or changes layout.
+Consequences:
 
-- root classic-scrollbar pixels are excluded from every full-page source bitmap
-  without injecting CSS or altering the page's layout; zero-width overlay paths
-  retain their entire bitmap
+- root classic-scrollbar pixels are excluded from every full-page source bitmap and
+  from a visible bitmap when present, without injecting CSS or altering page layout;
+  zero-width overlay and already-content-width paths retain their entire original PNG
 - the final partial segment is clipped by the canvas automatically — there is no
   final-crop math to get wrong
 - intentional overlaps (final segment) repaint with the freshest pixels
