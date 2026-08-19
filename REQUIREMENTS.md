@@ -42,7 +42,7 @@ PRV-P (privacy), NFR (non-functional), PER (performance), COM (compatibility).
 | PRV-005 | Image information (dimensions, file size, source, time) | implemented |
 | PRV-006 | Truncation notice when a page exceeded the capture cap | implemented |
 
-## Functional — Editor (Stage 1–4)
+## Functional — Editor (Stage 1–5)
 
 | ID | Requirement | Status |
 |----|-------------|--------|
@@ -57,10 +57,14 @@ PRV-P (privacy), NFR (non-functional), PER (performance), COM (compatibility).
 | EDI-009 | Create a fixed-style Rectangle annotation in original screenshot pixels; the one-shot Rectangle tool returns to Select and selects the new object | implemented (automated + owner real-Chrome validation) |
 | EDI-010 | Select, continuously move, resize with eight handles, and delete Rectangle annotations; pointer drafts use a stable overlay/capture and selection/tool remain view state only | implemented (automated + owner real-Chrome validation) |
 | EDI-011 | Preserve annotation source geometry across Crop/Reset; clip objects in editor/export to the crop and flatten crop plus annotations through one shared renderer | implemented (automated + owner real-Chrome validation) |
-| EDI-012 | Create fixed-style Arrow annotations with immutable source-pixel endpoints; select, move, endpoint-resize, crop-clip, and export them through the shared document/history path | implemented (automated coverage; real-Chrome owner validation pending) |
-| EDI-013 | Create fixed-style translucent rectangular Highlight annotations; select, move, eight-handle resize, crop-clip, and export them through the shared document/history path | implemented (automated coverage; real-Chrome owner validation pending) |
-| EDI-014 | Create fixed-style Numbered Marker annotations at source-pixel centers; preserve labels across edits, assign `max(existing)+1`, crop-clip, and export through the shared document/history path | implemented (automated coverage; real-Chrome owner validation pending) |
-| EDI-015 | Ellipse, text, freehand, blur/pixelation, selected-area capture, and additional annotation tools | deferred (not part of Stage 4) |
+| EDI-012 | Create fixed-style Arrow annotations with immutable source-pixel endpoints; select, move, endpoint-resize, crop-clip, and export them through the shared document/history path | implemented (automated + owner real-Chrome validation) |
+| EDI-013 | Create fixed-style translucent rectangular Highlight annotations; select, move, eight-handle resize, crop-clip, and export them through the shared document/history path | implemented (automated + owner real-Chrome validation) |
+| EDI-014 | Create fixed-style Numbered Marker annotations at source-pixel centers; preserve labels across edits, assign `max(existing)+1`, crop-clip, and export through the shared document/history path | implemented (automated + owner real-Chrome validation) |
+| EDI-015 | Create Text annotations with a top-left source-pixel anchor, explicit newlines, native inline editing, one committed history action, Crop clipping, and shared flattened export | implemented (automated coverage); real-Chrome owner reports existing-Text double-click editing is unresolved, so not owner-accepted |
+| EDI-016 | Group existing Rectangle and Arrow tools in an accessible Shapes menu and provide a fixed contextual properties bar | implemented (automated coverage; owner review pending) |
+| EDI-017 | Store canonical annotation styles in document state; retain independent session-only next-object defaults; support discrete Stage 6 Rectangle, Arrow, Highlight, Marker, and Text styling with shared preview/export semantics | implemented (91 UT, 26 E2E; owner review pending) |
+| EDI-018 | Ellipse, freehand, blur/pixelation, selected-area capture, and additional annotation tools | deferred (not part of Stage 6) |
+| EDI-019 | Compact contextual Options popover and source-pixel width-bounded, auto-height Text boxes with shared wrapping/export semantics | implemented (93 UT; owner review pending) |
 
 ## Functional — Export
 

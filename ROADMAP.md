@@ -20,8 +20,10 @@ Only after Phase A is validated in real Chrome.
 - [x] Stage 1 foundation: non-destructive document/view state split, image-pixel geometry, inert overlay host, and pristine PNG export boundary
 - [x] Stage 2: non-destructive Crop with Apply/Cancel/Reset and document-only Undo/Redo (owner-validated in real Chrome; HiDPI remains separate)
 - [x] Stage 3: Rectangle annotation with selection, move/resize/delete, Crop clipping, document-only history, and shared flattened export (owner-validated in real Chrome; HiDPI remains separate)
-- [x] Stage 4: Arrow, rectangular translucent Highlight, and Numbered Marker annotations through the shared source-pixel document, Crop, history, and export paths (automated coverage; owner real-Chrome validation pending)
-- Ellipse, text, freehand, blur/pixelation, and additional annotation tools
+- [x] Stage 4: Arrow, rectangular translucent Highlight, and Numbered Marker annotations through the shared source-pixel document, Crop, history, and export paths (owner-validated in real Chrome; HiDPI remains separate)
+- [x] Stage 5: Text annotations with source anchors, native inline editing, document-only history, Crop clipping, and shared flattened export (automated coverage; real-Chrome existing-Text double-click issue remains unresolved and is not owner-accepted)
+- [x] Stage 6: Shapes menu plus fixed contextual style properties; canonical document styles, session-only per-tool defaults, style Undo/Redo, and shared preview/export rendering (automated coverage; owner review pending)
+- Ellipse, freehand, blur/pixelation, and additional annotation tools
 - JPEG export (quality setting), PNG export, PDF export
 - Architecture note: overlay-based command list rendered onto an export canvas; the
   editor must not mutate the original capture bitmap

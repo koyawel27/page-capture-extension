@@ -7,12 +7,12 @@ Verification levels used throughout (per spec §29 — never claim more than was
   driving the real extension pipeline over loopback-served fixtures
 - **Manual** — requires a human in a real browser; instructions below
 
-Last automated run (this session, Stage 4 annotations): **74/74 UT, 23/23
-E2E** on HeadlessEdge/Chromium 151, Windows 10, DPR 1. (Harness note: Edge's first-run
-sync-consent tab occasionally appeared mid-suite on fresh profiles, stealing tab
-activation — the extension correctly aborted those captures with `TAB_NOT_ACTIVE`
-/ `WINDOW_RESIZED`, which is the interruption-guard design working. The harness
-now sweeps `edge://` tabs and passes `--disable-sync` to keep runs deterministic.)
+Current focused run: **97/97 UT** and **27/27 E2E** on headless Edge/Chromium 151,
+Windows, DPR 1. The E2E harness uses `--headless=new --disable-gpu --no-sandbox`
+in this managed Windows runtime so Edge reaches DevTools/CDP reliably; this remains
+automated evidence. Owner real-Chrome validation now also passes Stage 5 Text Box
+and the refined Stage 6 Editor UI + Style Foundation. Physical HiDPI/DPR > 1 remains
+explicitly unverified.
 
 **Owner manual validation (real Google Chrome, 2026-08-17): PASSED** — extension
 loads unpacked (M-01), popup renders (M-02), the previously affected real webpage
@@ -72,6 +72,18 @@ all passed. Existing Rectangle smooth interaction and visible/full-page capture 
 scrollbar cleanup remained working. This is browser-zoom evidence only; it does not
 validate physical HiDPI/DPR > 1.
 
+**Stage 5 Text Box and refined Stage 6 Editor UI + Style Foundation owner validation
+(real Google Chrome, latest owner report): PASSED.** Existing Text physical
+double-click enters inline editing; Text creation, editing, outside-click commit,
+Escape cancel, movement, full 2D bounding box, all eight resize handles,
+width-driven wrapping without font-size scaling, manual extra Text-box height,
+minimum content height, and Text style controls passed. Tool-owned compact popovers,
+Shapes/Highlight/Marker/Text menus, viewport containment, accessible color swatches,
+and clear active/current-tool state passed. Rectangle, Arrow, Highlight, Marker,
+Crop, Undo/Redo, Copy, Download, and mixed styled-annotation export remained
+functional. This is browser-zoom evidence only; physical HiDPI/DPR > 1 remains
+unverified. No Stage 7 work has begun.
+
 > Harness gap closed: the original suite never loaded `preview.html`, which is how
 > the "Loading capture…" CSS defect shipped (it was masked — everything up to and
 > including `GET_CAPTURE` was tested, the preview UI itself was not). The suite now
@@ -93,6 +105,8 @@ validate physical HiDPI/DPR > 1.
 | Editor Stage 2 | reverse-drag normalization, bounds/minimum-size clamping, source-coordinate stability at fit/100%/fractional zoom, move/resize bounds, document-only undo/redo and reset, divergent-redo invalidation, and cropped-export boundary | pass |
 | Editor Stage 3 | Rectangle model validation, reverse creation, source bounds/minimum size, immutable-origin live move/resize, fractional Fit/zoom coordinate math, final integer-source canonicalization, crop-preserving geometry, document-only create/move/resize/delete history, redo invalidation, selection/tool view-state isolation, and pristine/annotated export boundary | pass |
 | Editor Stage 4 | Arrow endpoint/minimum-length validation, immutable-origin move and endpoint resize, translucent rectangular Highlight geometry, Numbered Marker center/radius/`max(existing)+1` numbering, mixed-document history and divergent redo, Crop clipping, Fit/fractional scale mapping, tall-image geometry, and shared edited-export boundary | pass |
+| Editor Stage 5 | Text semantic validation and fixed typography, explicit multiline geometry, Fit/fractional-zoom and Crop source mapping, clamped movement, create/edit/move/delete history, divergent redo, draft cancellation, mixed annotations, and pristine/edited export boundary | pass |
+| Editor Stage 6 | Canonical shared palette and invalid fallback; Rectangle fill/stroke, Arrow, Highlight, Marker contrast, Text family/size/color; per-tool isolated defaults; immutable style copies; style Undo/Redo and divergent history | pass |
 
 ## Automated end-to-end (E2E)
 
@@ -123,7 +137,11 @@ sentinel = 500 px cycle; `tests/fixtures/`).
 | 20 | **Real preview Crop + history**: cleaned visible capture → Crop drag → Apply → PNG export | crop preview/export dimensions agree; exported center pixel matches source region; Undo restores full image without changing 100% zoom; Redo restores crop | pass |
 | 21 | **Real preview Rectangle + history + crop/export**: create/select/move/resize/delete → Undo/Redo → crop that hides/intersects annotations → export | at Fit and 125%, active move/resize drafts follow intermediate and final pointer positions without cumulative delta; stable-overlay pointer capture survives leaving the object; one history entry per completed edit; Crop preserves source geometry/clips editor-export output; no overlay controls export | pass |
 | 22 | **Tall full-page Rectangle while preview is scrolled**: full-page capture → 100% → scroll editor → create then move Rectangle | creation and continuous move stay aligned to the original-image source location and Rectangle returns to Select | pass |
-| 23 | **Stage 4 mixed annotations**: create/move/resize Arrow and Highlight; create/delete/recreate/move Numbered Markers; Crop → Reset; Undo/Redo; export | source-pixel object geometry stays stable at Fit/zoom and tall scrolling; Arrow/Highlight/Marker remain clipped non-destructively by Crop; marker labels do not renumber after deletion; flattened PNG contains annotations but never editor UI | pass |
+| 23 | **Stage 4/6 mixed annotations**: Shapes → Rectangle/Arrow, contextual Arrow color/thickness change + Undo/Redo; create/move/resize Highlight and Marker; Crop → Reset; export | Shapes menu is operable; selected Arrow reflects property changes; source-pixel geometry remains stable; styles and annotations clip non-destructively; flattened PNG has no editor UI | pass |
+| 24 | **Stage 6 compact tool popovers**: Shapes chooser, Rectangle/Arrow controls, Highlight/Marker/Text palettes, viewport-edge placement, Escape, active-tool/history state | tool-owned popovers remain compact, contained, correctly anchored/flipped, style controls retain the shared eight-color/four-column contract, and opening/closing is history-free | pass |
+| 25 | **Stage 5 Text core**: create → outside-click commit → move → delegated double-click from unselected Text → edit → Ctrl+Enter → Undo/Redo → export | double-click immediately focuses the native editor without a duplicate history entry; Text follows the stable source-pixel draft path and exports without editor UI | pass |
+| 26 | **Stage 5 Text keyboard and Crop**: multiline entry, textarea shortcut isolation, Escape, empty-existing delete/Undo, Crop → Reset | explicit newlines persist; text-editor keystrokes do not run document commands; Crop hides without mutating Text and Reset restores it | pass |
+| 27 | **Stage 5 tall Text**: full-page capture → scroll preview → create/move/edit multiline Text → zoom → export | source anchors remain aligned through scroll/zoom; movement is continuous and the export path remains shared | pass |
 
 Report artifact: `tests/e2e/.artifacts/e2e-report.json` (written by each run).
 
@@ -163,6 +181,8 @@ PageCapture toolbar button, choose **Capture full page**, and observe.
 | M-27 | Visible-area classic root-scrollbar regression | exact affected page or any scrollable Windows Chrome page with a visible classic root scrollbar; choose **Visible area** | no native track/thumb at the right edge; legitimate right-edge content remains; screenshot height remains viewport height; source layout/scroll position are unchanged; preview Fit/100%, Crop, Undo/Redo, Download, and Copy use that cleaned source | **PASS (owner, real Chrome, 2026-08-17)** | ✅ |
 | M-28 | Stage 3 Rectangle interaction and export | use a normal and a tall full-page screenshot; draw top-left→bottom-right and reverse; select/move and resize representative corner, horizontal-edge, and vertical-edge handles while crossing outside the object; Delete/Escape; Undo/Redo + divergent edit; Crop then Reset; Download/Copy at Fit/100%/zoom | Rectangle follows the pointer continuously without jumps/snaps; Rectangle remains source-aligned and clamped; one-shot tool returns Select; Crop clips without destroying it and Reset reveals it; exports contain only the selected source/crop plus annotation (never editor UI) | **PASS (owner, real Chrome, latest report)** | ✅ |
 | M-29 | Stage 4 Arrow, Highlight, and Numbered Marker | use a normal and tall full-page screenshot; create/select/move/resize Arrow and Highlight at Fit/100%/125%; edit both Arrow endpoints; create/delete/recreate/move markers; Crop then Reset; mixed selection/delete and Undo/Redo; Download/Copy | all objects remain source-aligned and smooth; arrowheads remain correct; marker labels remain stable (`1,3,4`) and restore through history; Crop is non-destructive with documented partial clipping; tall/scrolled and Fit/100%/125% geometry stays correct; exports contain the flattened annotations but never editor UI | **PASS (owner, real Chrome, latest report)** | ✅ |
+| M-30 | Stage 5 Text Box existing-object editing | use normal and tall full-page screenshots: create, type multiline text, outside-click/Ctrl+Enter commit, Escape cancel; single-click select then double-click both selected and unselected Text; Enter edit shortcut; move; empty existing deletion; Undo/Redo; Crop/Reset; Fit/100%/125%; Download/Copy | new Text focuses immediately; ordinary outside-click commits; double-click focuses preloaded native editing without duplicate history; Ctrl+Enter remains optional; exports flatten Text but never editor UI | **PASS (owner, real Chrome, latest owner report)** | ✅ |
+| M-31 | Refined Stage 6 Editor UI + Style Foundation | normal and tall screenshots: keyboard/open Shapes → Rectangle/Arrow; selected-object and no-selection property modes; each style control; per-tool remembered defaults; style Undo/Redo; mixed Crop/Reset; Download/Copy | no overlap/clip at narrow width; selected styles update only that object, defaults affect only new matching objects; preview/export match; direct pristine export remains after defaults-only changes | **PASS (owner, real Chrome, latest owner report)** | ✅ |
 
 ### What to send back after manual testing
 

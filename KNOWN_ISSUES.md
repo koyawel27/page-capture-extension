@@ -49,6 +49,18 @@ applicable.
   screenshots; no pointer-up snap remained. Physical HiDPI/DPR > 1 is separate and
   remains unverified.
 
+- **Stage 5 Text Box and refined Stage 6 Editor UI + Style Foundation owner
+  validation (now accepted).** Real Chrome owner validation confirmed the
+  delegated two-click pointer candidate's physical double-click editing of
+  existing Text, plus Text creation/editing, outside-click commit, Escape cancel,
+  movement, full 2D bounding-box interaction, all eight resize handles,
+  width-driven wrapping without font-size scaling, manual extra height, minimum
+  content height, Text style controls, compact tool-owned popovers,
+  Shapes/Highlight/Marker/Text menu behavior, viewport containment, accessible
+  swatches, active-tool clarity, and continued Rectangle/Arrow/Highlight/Marker/
+  Crop/Undo/Redo/Copy/Download/mixed styled export. Physical HiDPI/DPR > 1
+  remains unverified. No Stage 7 work has begun.
+
 ## Known limitations (by design for V1)
 
 1. **Sticky headers / fixed footers / floating buttons repeat in every segment.**
@@ -102,8 +114,8 @@ applicable.
     crop, annotation, or history. This avoids turning the temporary screenshot
     handoff into an editor-history store.
 17. **An annotation partly hidden by a committed crop is selectable but not
-    movable/resizable until fully visible.** This intentional Stage 3/4 policy
-    applies to Rectangle, Arrow, Highlight, and Numbered Marker; it preserves the
+    movable/resizable or text-editable until fully visible.** This intentional Stage
+    3–6 policy applies to Rectangle, Arrow, Highlight, Numbered Marker, and Text; it preserves the
     object's unmodified source-pixel geometry rather than applying an ambiguous
     cropped-local constraint. Reset or expand the crop to edit it.
 

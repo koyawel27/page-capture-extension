@@ -51,15 +51,72 @@ function waitForJobDone(jobId, timeoutMs = 180000) {
   });
 }
 
+// CAPTURE_START acknowledges before the asynchronous job runs. Arm the
+// listener first so a very fast visible capture cannot broadcast JOB_DONE in
+// the gap between the acknowledgement and waitForJobDone().
+function armJobDoneWaiter(timeoutMs = 180000) {
+  let expectedJobId = null;
+  let buffered = [];
+  let settled = false;
+  let resolveResult;
+  const promise = new Promise((resolve) => { resolveResult = resolve; });
+  const timer = setTimeout(() => finish({ timeout: true }), timeoutMs);
+  function cleanup() {
+    clearTimeout(timer);
+    chrome.runtime.onMessage.removeListener(listener);
+  }
+  function finish(result) {
+    if (settled) return;
+    settled = true;
+    cleanup();
+    resolveResult(result);
+  }
+  function listener(msg) {
+    if (msg?.type !== 'JOB_DONE') return;
+    if (!expectedJobId) buffered.push(msg);
+    else if (msg.jobId === expectedJobId) finish(msg);
+  }
+  chrome.runtime.onMessage.addListener(listener);
+  return {
+    promise,
+    setJobId(jobId) {
+      expectedJobId = jobId;
+      const match = buffered.find((msg) => msg.jobId === jobId);
+      buffered = [];
+      if (match) finish(match);
+    },
+    cancel() { finish({ timeout: true }); },
+  };
+}
+
 async function requestCapture(mode, tabId) {
+  // Headless Edge can report a newly created tab as active before the
+  // background worker observes that focus transition. Re-assert focus at the
+  // capture boundary so TAB_NOT_ACTIVE is not a startup race.
+  // A previous capture's asynchronously opened preview tab can also arrive
+  // after cleanup and steal focus; close those late test tabs before starting.
+  await closeExtensionTabs();
+  const activeDeadline = Date.now() + 2000;
+  while (Date.now() < activeDeadline) {
+    const activeTabs = await chrome.tabs.query({ active: true });
+    if (activeTabs.some((tab) => tab.id === tabId)) break;
+    try { await chrome.tabs.update(tabId, { active: true }); } catch { /* tab may have closed */ }
+    await sleep(50);
+  }
+  const waiter = armJobDoneWaiter();
   let ack;
   try {
     ack = await chrome.runtime.sendMessage({ type: 'CAPTURE_START', mode, tabId });
   } catch (err) {
+    waiter.cancel();
     return { ok: false, code: 'SEND_FAILED', message: String(err?.message ?? err) };
   }
-  if (!ack?.ok) return { ok: false, code: ack?.code, message: ack?.message };
-  const done = await waitForJobDone(ack.jobId);
+  if (!ack?.ok) {
+    waiter.cancel();
+    return { ok: false, code: ack?.code, message: ack?.message };
+  }
+  waiter.setJobId(ack.jobId);
+  const done = await waiter.promise;
   if (done.timeout) return { ok: false, code: 'JOB_TIMEOUT', message: 'JOB_DONE never arrived' };
   return done;
 }
@@ -172,11 +229,12 @@ function columnRle(canvas, x, maxRuns = 40) {
 async function closeExtensionTabs() {
   const tabs = await chrome.tabs.query({});
   const mine = chrome.runtime.id;
-  await Promise.all(
-    tabs
-      .filter((t) => t.url?.startsWith('chrome-extension://' + mine + '/') && !t.url.includes('runner.html'))
-      .map((t) => chrome.tabs.remove(t.id).catch(() => {})),
-  );
+  const removals = tabs
+    .filter((t) => t.url?.startsWith('chrome-extension://' + mine + '/') && !t.url.includes('runner.html'))
+    .map((t) => chrome.tabs.remove(t.id).catch(() => {}));
+  // A late preview tab can be closing while the next capture is preparing;
+  // cleanup must not turn that benign race into an unbounded runner hang.
+  await Promise.race([Promise.all(removals), sleep(1000)]);
 }
 
 async function cleanupTab(tab) {
@@ -477,6 +535,17 @@ async function captureFixture(mode, path) {
   const tab = await openFixture(path);
   const done = await requestCapture(mode, tab.id);
   return { tab, done };
+}
+
+async function waitForSessionMirror(captureId, timeoutMs = 5000) {
+  const key = `pending:${captureId}`;
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const bag = await chrome.storage.session.get(key);
+    if (bag?.[key]?.dataUrl) return true;
+    await sleep(50);
+  }
+  return false;
 }
 
 async function testPreviewHandoff() {
@@ -1012,13 +1081,45 @@ async function testStage4MixedAnnotations() {
     const problems = [];
 
     let point = points();
+    doc.getElementById('btn-shapes').click();
+    if (doc.getElementById('shapes-menu').hidden) problems.push('Shapes menu did not open from its primary toolbar control');
     doc.getElementById('btn-rectangle').click();
     drag(overlay, point(0.08, 0.08), point(0.22, 0.22), 51);
+    doc.getElementById('btn-shapes').click();
+    if (doc.getElementById('shapes-menu').hidden) problems.push('Shapes menu did not reopen for Arrow');
     doc.getElementById('btn-arrow').click();
     drag(overlay, point(0.30, 0.20), point(0.64, 0.34), 52);
     await sleep(50);
     let arrow = doc.querySelector('.annotation-arrow:not(.is-draft)');
     if (!arrow || overlay.dataset.tool !== 'select') problems.push('Arrow did not create/select and return to Select');
+    doc.getElementById('btn-shapes').click();
+    doc.getElementById('btn-arrow').click();
+    await sleep(30);
+    const popover = doc.getElementById('options-popover');
+    if (popover.hidden || !/Arrow selected/.test(doc.getElementById('options-context').textContent)) problems.push('selected Arrow did not expose its tool-anchored options popover');
+    const blueArrow = [...doc.querySelectorAll('.color-swatch')].find((button) => button.getAttribute('aria-label') === 'Arrow color: Blue');
+    blueArrow?.click();
+    await sleep(20);
+    const thickness = doc.querySelector('select[aria-label="Thickness"]');
+    if (!blueArrow || !thickness) problems.push('Arrow contextual color/thickness controls were not accessible');
+    else {
+      thickness.value = '6';
+      thickness.dispatchEvent(new win.Event('change', { bubbles: true }));
+      await sleep(20);
+      arrow = doc.querySelector('.annotation-arrow:not(.is-draft)');
+      const line = arrow?.querySelector('line:not([stroke="transparent"])');
+      if (!line || line.getAttribute('stroke') !== '#2563eb' || line.getAttribute('stroke-width') !== '6') problems.push('Arrow property changes did not update the live overlay');
+      doc.getElementById('btn-undo').click();
+      doc.getElementById('btn-undo').click();
+      doc.getElementById('btn-redo').click();
+      doc.getElementById('btn-redo').click();
+      await sleep(20);
+    }
+    // Opening the Arrow-owned style popover selects the Arrow tool; return to
+    // Select before exercising movement and endpoint editing on that object.
+    doc.getElementById('btn-select').click();
+    await sleep(20);
+    arrow = doc.querySelector('.annotation-arrow:not(.is-draft)');
     if (arrow) {
       const beforeMove = arrow.getBoundingClientRect();
       const start = { x: beforeMove.left + beforeMove.width / 2, y: beforeMove.top + beforeMove.height / 2 };
@@ -1153,6 +1254,358 @@ async function testStage4MixedAnnotations() {
   }
 }
 
+async function testStage6ToolPopovers() {
+  const name = 'preview: compact tool popovers stay anchored, contained, and history-free';
+  let tab;
+  let iframe;
+  try {
+    const captured = await captureFixture('visible', 'short.html');
+    tab = captured.tab;
+    if (!captured.done.ok) { record(name, false, `capture failed: ${captured.done.code}`); return; }
+    iframe = document.createElement('iframe');
+    iframe.src = chrome.runtime.getURL('src/preview/preview.html') + `?id=${encodeURIComponent(captured.done.captureId)}`;
+    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:420px;height:360px;border:0;z-index:9999';
+    document.body.appendChild(iframe);
+    const deadline = Date.now() + 15000;
+    let ready = null;
+    while (Date.now() < deadline && !ready) { await sleep(100); ready = probePreview(iframe); }
+    if (ready?.state !== 'rendered') { record(name, false, `preview did not render: ${ready?.text ?? 'stuck'}`); return; }
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+    const popover = doc.getElementById('options-popover');
+    const problems = [];
+    const waitForLayout = () => sleep(30);
+    const waitForPlacement = async (expected) => {
+      const deadline = Date.now() + 1000;
+      while (Date.now() < deadline && popover.dataset.placement !== expected) await sleep(20);
+      return popover.dataset.placement === expected;
+    };
+    const assertContained = (label) => {
+      const rect = popover.getBoundingClientRect();
+      if (rect.left < 7 || rect.top < 7 || rect.right > win.innerWidth - 7 || rect.bottom > win.innerHeight - 7) problems.push(`${label} popover escaped the preview viewport (${rect.left},${rect.top},${rect.right},${rect.bottom})`);
+    };
+    const assertPalette = (label) => {
+      const swatches = [...popover.querySelectorAll('.color-swatch')];
+      if (swatches.length !== 8 || !swatches.some((button) => /White$/.test(button.getAttribute('aria-label') ?? ''))) problems.push(`${label} palette did not retain all eight accessible colors including White`);
+      const columns = win.getComputedStyle(popover.querySelector('.color-swatches')).gridTemplateColumns.trim().split(/\s+/);
+      if (columns.length !== 4) problems.push(`${label} palette did not render as a compact four-column grid`);
+    };
+
+    if (doc.getElementById('btn-options')) problems.push('generic Options trigger is still present');
+    if (!doc.getElementById('btn-undo').disabled) problems.push('new popover test did not begin with a pristine history');
+
+    doc.getElementById('btn-shapes').click();
+    if (doc.getElementById('shapes-menu').hidden) problems.push('Shapes did not open its own chooser');
+    doc.getElementById('btn-rectangle').click();
+    await waitForLayout();
+    if (popover.hidden || !popover.querySelector('select[aria-label="Fill"]')) problems.push('Rectangle did not open compact shape/style controls');
+    assertPalette('Rectangle');
+    assertContained('Rectangle');
+
+    for (const [id, expected] of [['btn-highlight', 'Highlight color'], ['btn-marker', 'Marker color'], ['btn-text', 'Text color']]) {
+      doc.getElementById(id).click();
+      await waitForLayout();
+      if (popover.hidden || !popover.querySelector(`[aria-label="${expected}: White"]`)) problems.push(`${id} did not open its own color popover`);
+      assertPalette(id);
+      assertContained(id);
+    }
+    if (!popover.querySelector('select[aria-label="Font"]') || !popover.querySelector('select[aria-label="Font size"]')) problems.push('Text popover did not include Font, Font size, and Text color');
+
+    const textButton = doc.getElementById('btn-text');
+    const originalStyle = textButton.getAttribute('style');
+    textButton.style.cssText = `position:fixed;right:8px;top:${win.innerHeight - 36}px`;
+    textButton.click();
+    await waitForPlacement('above');
+    assertContained('right/bottom Text');
+    if (popover.dataset.placement !== 'above') problems.push(`bottom-edge Text trigger did not flip the popover above (placement=${popover.dataset.placement || 'unset'})`);
+    if (originalStyle === null) textButton.removeAttribute('style'); else textButton.setAttribute('style', originalStyle);
+
+    doc.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }));
+    await waitForLayout();
+    if (!popover.hidden) problems.push('Escape did not close the current tool popover');
+    if (!textButton.classList.contains('is-active-tool') || textButton.getAttribute('aria-pressed') !== 'true') problems.push('closing the Text popover cleared its active-tool state');
+    if (!doc.getElementById('btn-undo').disabled) problems.push('opening or closing tool popovers created document history');
+    record(name, problems.length === 0, problems.join('; '));
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}`);
+  } finally {
+    iframe?.remove();
+    if (tab) await cleanupTab(tab);
+  }
+}
+
+async function testTextEditorCoreWorkflow() {
+  const name = 'preview: Text create, click-outside/keyboard commit, edit, move, history, and export';
+  let tab;
+  let iframe;
+  try {
+    const captured = await captureFixture('visible', 'short.html');
+    tab = captured.tab;
+    if (!captured.done.ok) { record(name, false, `capture failed: ${captured.done.code}`); return; }
+    iframe = document.createElement('iframe');
+    iframe.src = chrome.runtime.getURL('src/preview/preview.html') + `?id=${encodeURIComponent(captured.done.captureId)}`;
+    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:700px;height:520px;border:0;z-index:9999';
+    document.body.appendChild(iframe);
+    const deadline = Date.now() + 15000;
+    let ready = null;
+    while (Date.now() < deadline && !ready) { await sleep(100); ready = probePreview(iframe); }
+    if (ready?.state !== 'rendered') { record(name, false, `preview did not render: ${ready?.text ?? 'stuck'}`); return; }
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+    const overlay = doc.getElementById('editor-overlay');
+    const pointer = (target, type, point, pointerId, options = {}) => target.dispatchEvent(new win.PointerEvent(type, { bubbles: true, cancelable: true, clientX: point.x, clientY: point.y, pointerId, button: 0, ...options }));
+    const key = (target, value, options = {}) => target.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: value, ...options }));
+    const renderedText = (node) => (node?.textContent ?? '').replace(/\s*\n\s*/g, ' ').trim();
+    const point = (x, y) => {
+      const stage = doc.getElementById('editor-stage').getBoundingClientRect();
+      return { x: stage.left + stage.width * x, y: stage.top + stage.height * y };
+    };
+    const problems = [];
+
+    doc.getElementById('btn-text').click();
+    pointer(overlay, 'pointerdown', point(0.18, 0.18), 71);
+    pointer(overlay, 'pointerup', point(0.18, 0.18), 71);
+    await sleep(30);
+    let editor = doc.getElementById('text-editor');
+    if (editor.hidden) problems.push('Text tool did not open the inline editor');
+    editor.value = 'Check this section';
+    editor.dispatchEvent(new win.Event('input', { bubbles: true }));
+    // Click outside is the natural create commit path.
+    pointer(overlay, 'pointerdown', point(0.80, 0.80), 72);
+    await sleep(50);
+    let text = doc.querySelector('.annotation-text');
+    if (!text || text.textContent !== 'Check this section' || overlay.dataset.tool !== 'select') problems.push('click-outside did not commit/select Text and return to Select');
+
+    if (text) {
+      const beforeMove = text.getBoundingClientRect();
+      const start = { x: beforeMove.left + beforeMove.width / 2, y: beforeMove.top + beforeMove.height / 2 };
+      const mid = { x: start.x + 11.5, y: start.y + 7.5 };
+      const end = { x: start.x + 28.5, y: start.y + 17.5 };
+      pointer(text, 'pointerdown', start, 73);
+      pointer(overlay, 'pointermove', mid, 73);
+      const liveMid = doc.querySelector('.annotation-text')?.getBoundingClientRect();
+      pointer(overlay, 'pointermove', end, 73);
+      const liveEnd = doc.querySelector('.annotation-text')?.getBoundingClientRect();
+      pointer(overlay, 'pointerup', end, 73);
+      await sleep(40);
+      const committed = doc.querySelector('.annotation-text')?.getBoundingClientRect();
+      if (!liveMid || Math.abs(liveMid.left - (beforeMove.left + 11.5)) > 1 || !liveEnd || Math.abs(liveEnd.left - (beforeMove.left + 28.5)) > 1 || !committed || Math.abs(committed.left - liveEnd.left) > 1) problems.push('Text move did not use the continuous immutable-origin draft path');
+      // The delegated overlay double-click route must work from an unselected
+      // Text and focus the native inline editor immediately.
+      pointer(overlay, 'pointerdown', point(0.85, 0.85), 74);
+      pointer(overlay, 'pointerup', point(0.85, 0.85), 74);
+      await sleep(20);
+      text = doc.querySelector('.annotation-text');
+      const editPoint = { x: text.getBoundingClientRect().left + text.getBoundingClientRect().width / 2, y: text.getBoundingClientRect().top + text.getBoundingClientRect().height / 2 };
+      text.dispatchEvent(new win.MouseEvent('dblclick', { bubbles: true, cancelable: true, clientX: editPoint.x, clientY: editPoint.y }));
+      await sleep(30);
+      editor = doc.getElementById('text-editor');
+      if (editor.hidden || doc.activeElement !== editor || editor.value !== 'Check this section') problems.push('double-click on an unselected Text did not focus the existing inline editor');
+      editor.value = 'Check this section carefully';
+      editor.dispatchEvent(new win.Event('input', { bubbles: true }));
+      key(editor, 'Enter', { ctrlKey: true });
+      await sleep(40);
+      text = doc.querySelector('.annotation-text');
+      if (!text || renderedText(text) !== 'Check this section carefully') problems.push('Ctrl+Enter did not commit the edited Text');
+      key(doc, 'z', { ctrlKey: true });
+      await sleep(30);
+      if (renderedText(doc.querySelector('.annotation-text')) !== 'Check this section') problems.push('document Undo did not restore the prior committed Text');
+      key(doc, 'y', { ctrlKey: true });
+      await sleep(30);
+      if (renderedText(doc.querySelector('.annotation-text')) !== 'Check this section carefully') problems.push('document Redo did not restore the edited Text');
+    }
+
+    let exportedUrl = null;
+    const anchorPrototype = win.HTMLAnchorElement.prototype;
+    const originalClick = anchorPrototype.click;
+    anchorPrototype.click = function captureExport() { exportedUrl = this.href; };
+    try { doc.getElementById('btn-download').click(); } finally { anchorPrototype.click = originalClick; }
+    let exported = null;
+    if (exportedUrl) {
+      exported = await new Promise((resolve, reject) => {
+        const image = new win.Image();
+        image.onload = () => resolve(image);
+        image.onerror = () => reject(new Error('Text export did not decode'));
+        image.src = exportedUrl;
+      });
+    }
+    if (!exported || exported.width !== doc.getElementById('shot').naturalWidth || exported.height !== doc.getElementById('shot').naturalHeight || !doc.getElementById('text-editor').hidden) problems.push('Text export did not flatten the edited document without inline-editor UI');
+    record(name, problems.length === 0, problems.join('; '));
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}`);
+  } finally {
+    iframe?.remove();
+    if (tab) await cleanupTab(tab);
+  }
+}
+
+async function testTextEditorKeyboardAndCrop() {
+  const name = 'preview: Text multiline keyboard isolation, empty behavior, and Crop';
+  let tab;
+  let iframe;
+  try {
+    const captured = await captureFixture('visible', 'short.html');
+    tab = captured.tab;
+    if (!captured.done.ok) { record(name, false, `capture failed: ${captured.done.code}`); return; }
+    iframe = document.createElement('iframe');
+    iframe.src = chrome.runtime.getURL('src/preview/preview.html') + `?id=${encodeURIComponent(captured.done.captureId)}`;
+    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:700px;height:520px;border:0;z-index:9999';
+    document.body.appendChild(iframe);
+    const deadline = Date.now() + 15000;
+    let ready = null;
+    while (Date.now() < deadline && !ready) { await sleep(100); ready = probePreview(iframe); }
+    if (ready?.state !== 'rendered') { record(name, false, `preview did not render: ${ready?.text ?? 'stuck'}`); return; }
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+    const overlay = doc.getElementById('editor-overlay');
+    const pointer = (target, type, point, pointerId) => target.dispatchEvent(new win.PointerEvent(type, { bubbles: true, cancelable: true, clientX: point.x, clientY: point.y, pointerId, button: 0 }));
+    const key = (target, value, options = {}) => target.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: value, ...options }));
+    const drag = (start, end, pointerId) => { pointer(overlay, 'pointerdown', start, pointerId); pointer(overlay, 'pointermove', end, pointerId); pointer(overlay, 'pointerup', end, pointerId); };
+    const point = (x, y) => {
+      const stage = doc.getElementById('editor-stage').getBoundingClientRect();
+      return { x: stage.left + stage.width * x, y: stage.top + stage.height * y };
+    };
+    const problems = [];
+
+    doc.getElementById('btn-text').click();
+    pointer(overlay, 'pointerdown', point(0.22, 0.22), 81);
+    pointer(overlay, 'pointerup', point(0.22, 0.22), 81);
+    let editor = doc.getElementById('text-editor');
+    const enterAccepted = key(editor, 'Enter');
+    if (!enterAccepted) problems.push('plain Enter was prevented instead of remaining available for a newline');
+    editor.value = 'Line one\nLine two';
+    editor.dispatchEvent(new win.Event('input', { bubbles: true }));
+    key(editor, 'Enter', { ctrlKey: true });
+    await sleep(40);
+    let text = doc.querySelector('.annotation-text');
+    if (!text || text.textContent !== 'Line one\nLine two') problems.push('multiline Text did not persist exact explicit newlines');
+
+    // While focused in the textarea, editor shortcuts must not mutate the document.
+    text.dispatchEvent(new win.MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+    await sleep(20);
+    editor = doc.getElementById('text-editor');
+    const beforeCount = doc.querySelectorAll('.annotation-text').length;
+    key(editor, 'Delete');
+    key(editor, 'Backspace');
+    key(editor, 'z', { ctrlKey: true });
+    if (doc.querySelectorAll('.annotation-text').length !== beforeCount || editor.hidden) problems.push('textarea keyboard ownership leaked Delete/Backspace/Ctrl+Z into document actions');
+    key(editor, 'Escape');
+    await sleep(30);
+    if (doc.querySelector('.annotation-text')?.textContent !== 'Line one\nLine two') problems.push('Escape did not restore the prior committed Text content');
+
+    // Existing empty Text commits as one deletion; normal editor Undo restores it.
+    text = doc.querySelector('.annotation-text');
+    text.dispatchEvent(new win.MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+    await sleep(20);
+    editor = doc.getElementById('text-editor');
+    editor.value = '  \n ';
+    editor.dispatchEvent(new win.Event('input', { bubbles: true }));
+    key(editor, 'Enter', { ctrlKey: true });
+    await sleep(30);
+    if (doc.querySelector('.annotation-text')) problems.push('empty existing Text commit did not delete the annotation');
+    key(doc, 'z', { ctrlKey: true });
+    await sleep(30);
+    if (doc.querySelector('.annotation-text')?.textContent !== 'Line one\nLine two') problems.push('Undo did not restore Text deleted by an empty commit');
+
+    // Crop excludes Text without mutating its source geometry; Reset reveals it.
+    doc.getElementById('btn-crop').click();
+    drag(point(0.55, 0.55), point(0.95, 0.95), 82);
+    doc.getElementById('btn-apply-crop').click();
+    await sleep(40);
+    if (doc.querySelector('.annotation-text')) problems.push('Crop excluding Text still displayed it');
+    doc.getElementById('btn-reset-crop').click();
+    await sleep(40);
+    if (doc.querySelectorAll('.annotation-text').length !== 1) problems.push('Reset Crop did not restore the source Text excluded by Crop');
+    record(name, problems.length === 0, problems.join('; '));
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}`);
+  } finally {
+    iframe?.remove();
+    if (tab) await cleanupTab(tab);
+  }
+}
+
+async function testTallTextEditorScroll() {
+  const name = 'preview: Text remains source-aligned through tall-editor scrolling, zoom, edit, and export';
+  let tab;
+  let iframe;
+  try {
+    const captured = await captureFixture('fullpage', 'medium.html');
+    tab = captured.tab;
+    if (!captured.done.ok) { record(name, false, `capture failed: ${captured.done.code}`); return; }
+    iframe = document.createElement('iframe');
+    iframe.src = chrome.runtime.getURL('src/preview/preview.html') + `?id=${encodeURIComponent(captured.done.captureId)}`;
+    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:700px;height:520px;border:0;z-index:9999';
+    document.body.appendChild(iframe);
+    const deadline = Date.now() + 15000;
+    let ready = null;
+    while (Date.now() < deadline && !ready) { await sleep(100); ready = probePreview(iframe); }
+    if (ready?.state !== 'rendered') { record(name, false, `preview did not render: ${ready?.text ?? 'stuck'}`); return; }
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+    const viewport = doc.getElementById('viewport');
+    const overlay = doc.getElementById('editor-overlay');
+    const pointer = (target, type, point, pointerId) => target.dispatchEvent(new win.PointerEvent(type, { bubbles: true, cancelable: true, clientX: point.x, clientY: point.y, pointerId, button: 0 }));
+    const key = (target, value, options = {}) => target.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: value, ...options }));
+    const problems = [];
+    doc.getElementById('zoom-full').click();
+    await sleep(50);
+    viewport.scrollTop = 2200;
+    await sleep(50);
+    const stage = doc.getElementById('editor-stage').getBoundingClientRect();
+    const viewportBounds = viewport.getBoundingClientRect();
+    const placement = { x: stage.left + 160, y: viewportBounds.top + 120 };
+    doc.getElementById('btn-text').click();
+    pointer(overlay, 'pointerdown', placement, 91);
+    pointer(overlay, 'pointerup', placement, 91);
+    let editor = doc.getElementById('text-editor');
+    editor.value = 'Lower section';
+    editor.dispatchEvent(new win.Event('input', { bubbles: true }));
+    key(editor, 'Enter', { ctrlKey: true });
+    await sleep(40);
+    let text = doc.querySelector('.annotation-text');
+    const sourceLikeTop = Number.parseFloat(text?.style.top);
+    if (!text || !(sourceLikeTop > 1800) || overlay.dataset.tool !== 'select') problems.push('Text did not retain source alignment after tall-editor scrolling');
+    if (text) {
+      const before = text.getBoundingClientRect();
+      const start = { x: before.left + before.width / 2, y: before.top + before.height / 2 };
+      const end = { x: start.x + 26.5, y: start.y + 13.5 };
+      pointer(text, 'pointerdown', start, 92);
+      pointer(overlay, 'pointermove', end, 92);
+      const live = doc.querySelector('.annotation-text')?.getBoundingClientRect();
+      pointer(overlay, 'pointerup', end, 92);
+      await sleep(30);
+      const committed = doc.querySelector('.annotation-text')?.getBoundingClientRect();
+      if (!live || Math.abs(live.left - (before.left + 26.5)) > 1 || !committed || Math.abs(committed.left - live.left) > 1) problems.push('tall Text move did not remain continuous');
+      text = doc.querySelector('.annotation-text');
+      text.dispatchEvent(new win.MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+      await sleep(20);
+      editor = doc.getElementById('text-editor');
+      editor.value = 'Lower\nsection';
+      editor.dispatchEvent(new win.Event('input', { bubbles: true }));
+      key(editor, 'Enter', { ctrlKey: true });
+      await sleep(30);
+      if (doc.querySelector('.annotation-text')?.textContent !== 'Lower\nsection') problems.push('tall Text edit did not preserve multiline content');
+    }
+    doc.getElementById('zoom-in').click();
+    doc.getElementById('zoom-in').click();
+    await sleep(30);
+    if (!doc.querySelector('.annotation-text')) problems.push('Text disappeared after zoom changes on a tall preview');
+    let exportedUrl = null;
+    const anchorPrototype = win.HTMLAnchorElement.prototype;
+    const originalClick = anchorPrototype.click;
+    anchorPrototype.click = function captureExport() { exportedUrl = this.href; };
+    try { doc.getElementById('btn-download').click(); } finally { anchorPrototype.click = originalClick; }
+    if (!exportedUrl) problems.push('tall Text export did not use the shared document renderer');
+    record(name, problems.length === 0, problems.join('; '));
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}`);
+  } finally {
+    iframe?.remove();
+    if (tab) await cleanupTab(tab);
+  }
+}
+
 async function testPreviewStaleId() {
   const name = 'preview: unknown capture id shows bounded error (never infinite loading)';
   try {
@@ -1175,6 +1628,10 @@ async function testServiceWorkerRestartHandoff() {
       return;
     }
     const captureId = done.captureId;
+    if (!(await waitForSessionMirror(captureId))) {
+      record(name, false, 'session mirror was not observable before worker termination');
+      return;
+    }
 
     // Ask the harness (over loopback HTTP) to kill the extension service worker
     // via CDP, then verify the artifact is still claimable and renderable.
@@ -1242,6 +1699,10 @@ async function main() {
   await testRectangleEditor();
   await testTallRectangleEditorScroll();
   await testStage4MixedAnnotations();
+  await testStage6ToolPopovers();
+  await testTextEditorCoreWorkflow();
+  await testTextEditorKeyboardAndCrop();
+  await testTallTextEditorScroll();
   await testPreviewStaleId();
   await testServiceWorkerRestartHandoff();
 

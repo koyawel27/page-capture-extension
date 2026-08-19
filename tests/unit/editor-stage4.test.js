@@ -39,7 +39,7 @@ test('Arrow validates endpoints and minimum length in source pixels', () => {
   assert.throws(() => createArrowAnnotation({ id: 'a', x1: 20, y1: 20, x2: 24, y2: 24 }, document), RangeError);
   assert.throws(() => createArrowAnnotation({ id: 'a', x1: -1, y1: 20, x2: 200, y2: 300 }, document), RangeError);
   const arrow = createArrowAnnotation({ id: 'a', x1: 1400, y1: 28000, x2: 200, y2: 700 }, document);
-  assert.deepEqual(arrow, { id: 'a', type: 'arrow', x1: 1400, y1: 28000, x2: 200, y2: 700, style: { strokeWidth: 4 } });
+  assert.deepEqual(arrow, { id: 'a', type: 'arrow', x1: 1400, y1: 28000, x2: 200, y2: 700, style: { color: '#ef4444', strokeWidth: 4 } });
   assert.equal(Object.isFrozen(arrow), true);
 });
 

@@ -4,25 +4,27 @@
 import { MSG } from '../shared/messages.js';
 import { USER_MESSAGES, ERR } from '../shared/errors.js';
 import { buildPngFilename } from '../shared/naming.js';
-import { createEditorDocument, withCropRect, createRectangleAnnotation, createArrowAnnotation, createHighlightAnnotation, createMarkerAnnotation, nextMarkerNumber, withAddedAnnotation, withUpdatedAnnotation, withoutAnnotation, RECTANGLE_ANNOTATION_TYPE, ARROW_ANNOTATION_TYPE, HIGHLIGHT_ANNOTATION_TYPE, MARKER_ANNOTATION_TYPE, DEFAULT_ARROW_STYLE, DEFAULT_HIGHLIGHT_STYLE, DEFAULT_MARKER_STYLE, MIN_RECTANGLE_SIZE, MIN_ARROW_LENGTH } from './editor-document.js';
+import { createEditorDocument, withCropRect, createRectangleAnnotation, createArrowAnnotation, createHighlightAnnotation, createMarkerAnnotation, createTextAnnotation, nextMarkerNumber, withAddedAnnotation, withUpdatedAnnotation, withoutAnnotation, RECTANGLE_ANNOTATION_TYPE, ARROW_ANNOTATION_TYPE, HIGHLIGHT_ANNOTATION_TYPE, MARKER_ANNOTATION_TYPE, TEXT_ANNOTATION_TYPE, DEFAULT_TEXT_STYLE, ANNOTATION_COLORS, STROKE_WIDTHS, RECTANGLE_FILL_MODES, TEXT_FONT_FAMILIES, TEXT_FONT_SIZES, MIN_RECTANGLE_SIZE, MIN_ARROW_LENGTH } from './editor-document.js';
 import { createDocumentHistory, currentDocument, commitDocument, undoDocument, redoDocument, canUndo, canRedo } from './editor-history.js';
 import { createEditorViewState, withCustomZoom, withFitZoom, withActiveTool, withSelectionId, ZOOM_MODE } from './editor-view-state.js';
-import { createImageViewportTransform, imageRectToViewport, sourcePointFromViewport, normalizeSourceRect, finalizeSourceRect, isSourceRectValid, moveSourceRect, resizeSourceRect, moveArrow, moveArrowEndpoint, finalizeArrow, isArrowValid, clampMarkerCenter, moveMarker, annotationBounds, sourceRectsIntersect } from './editor-geometry.js';
+import { createImageViewportTransform, imageRectToViewport, sourcePointFromViewport, normalizeSourceRect, finalizeSourceRect, isSourceRectValid, moveSourceRect, resizeSourceRect, moveArrow, moveArrowEndpoint, finalizeArrow, isArrowValid, clampMarkerCenter, moveMarker, clampTextAnchor, moveText, resizeTextBox, finalizeTextBox, textBlockSize, annotationBounds, sourceRectsIntersect } from './editor-geometry.js';
 import { renderEditorExport } from './editor-export.js';
+import { createToolDefaults, toolDefaultFor, withToolDefault } from './editor-tool-defaults.js';
+import { DEFAULT_TEXT_BOX_WIDTH, DEFAULT_TEXT_BOX_HEIGHT, MIN_TEXT_BOX_WIDTH, textBoxLayout } from './editor-text-layout.js';
+import { placeToolPopover } from './editor-popover-position.js';
 
-const TOOL = Object.freeze({ SELECT: 'select', RECTANGLE: 'rectangle', ARROW: 'arrow', HIGHLIGHT: 'highlight', MARKER: 'marker', CROP: 'crop' });
+const TOOL = Object.freeze({ SELECT: 'select', RECTANGLE: 'rectangle', ARROW: 'arrow', HIGHLIGHT: 'highlight', MARKER: 'marker', TEXT: 'text', CROP: 'crop' });
 const HANDLES = ['top-left', 'top', 'top-right', 'right', 'bottom-right', 'bottom', 'bottom-left', 'left'];
 const MIN_ZOOM = 0.05;
 const MAX_ZOOM = 8;
 const MIN_CROP_SIZE = 8;
-const RECTANGLE_STROKE = '#ef4444';
-const ARROW_STROKE = '#dc2626';
 
 const els = {
   viewport: document.getElementById('viewport'), editorStage: document.getElementById('editor-stage'), editorOverlay: document.getElementById('editor-overlay'), annotationLayer: document.getElementById('annotation-layer'), cropSelection: document.getElementById('crop-selection'), shot: document.getElementById('shot'),
   infoName: document.getElementById('info-name'), infoDims: document.getElementById('info-dims'),
   zoomIn: document.getElementById('zoom-in'), zoomOut: document.getElementById('zoom-out'), zoomFit: document.getElementById('zoom-fit'), zoomFull: document.getElementById('zoom-full'), zoomLevel: document.getElementById('zoom-level'),
-  select: document.getElementById('btn-select'), rectangle: document.getElementById('btn-rectangle'), arrow: document.getElementById('btn-arrow'), highlight: document.getElementById('btn-highlight'), marker: document.getElementById('btn-marker'), crop: document.getElementById('btn-crop'), undo: document.getElementById('btn-undo'), redo: document.getElementById('btn-redo'), deleteAnnotation: document.getElementById('btn-delete-annotation'), applyCrop: document.getElementById('btn-apply-crop'), cancelCrop: document.getElementById('btn-cancel-crop'), resetCrop: document.getElementById('btn-reset-crop'),
+  select: document.getElementById('btn-select'), shapes: document.getElementById('btn-shapes'), shapesMenu: document.getElementById('shapes-menu'), rectangle: document.getElementById('btn-rectangle'), arrow: document.getElementById('btn-arrow'), highlight: document.getElementById('btn-highlight'), marker: document.getElementById('btn-marker'), text: document.getElementById('btn-text'), crop: document.getElementById('btn-crop'), undo: document.getElementById('btn-undo'), redo: document.getElementById('btn-redo'), deleteAnnotation: document.getElementById('btn-delete-annotation'), applyCrop: document.getElementById('btn-apply-crop'), cancelCrop: document.getElementById('btn-cancel-crop'), resetCrop: document.getElementById('btn-reset-crop'), textEditor: document.getElementById('text-editor'),
+  optionsPopover: document.getElementById('options-popover'), optionsContext: document.getElementById('options-context'), propertyControls: document.getElementById('property-controls'),
   copy: document.getElementById('btn-copy'), download: document.getElementById('btn-download'), truncatedNote: document.getElementById('truncated-note'), messageView: document.getElementById('message-view'), messageText: document.getElementById('message-text'), messageDetail: document.getElementById('message-detail'),
 };
 
@@ -36,7 +38,13 @@ let cropDraft = null;
 let cropInteraction = null;
 let annotationDraft = null;
 let annotationInteraction = null;
+let textEdit = null;
 let annotationSequence = 0;
+let toolDefaults = createToolDefaults();
+let shapesMenuOpen = false;
+let optionsPopoverOpen = false;
+let popoverTool = null;
+let pendingTextPointer = null;
 
 function showMessage(text, { detail = '' } = {}) {
   els.messageView.hidden = false;
@@ -71,6 +79,17 @@ function rectangleModeActive() { return editorViewState.activeTool === TOOL.RECT
 function arrowModeActive() { return editorViewState.activeTool === TOOL.ARROW; }
 function highlightModeActive() { return editorViewState.activeTool === TOOL.HIGHLIGHT; }
 function markerModeActive() { return editorViewState.activeTool === TOOL.MARKER; }
+function textModeActive() { return editorViewState.activeTool === TOOL.TEXT; }
+function textEditingActive() { return Boolean(textEdit); }
+
+// Synthetic pointer events used by the extension-page harness do not have an
+// active native pointer, so Chromium can reject setPointerCapture with
+// NotFoundError. Real pointer streams still capture normally; the narrow
+// guard keeps the interaction draft path running when capture is unavailable.
+function captureEditorPointer(pointerId) {
+  try { els.editorOverlay.setPointerCapture(pointerId); }
+  catch (error) { if (error?.name !== 'NotFoundError') throw error; }
+}
 
 function visibleSourceRect() {
   if (cropModeActive()) return fullSourceRect();
@@ -126,14 +145,18 @@ function reconcileSelection() {
 }
 
 function setActiveTool(tool) {
+  if (textEdit) commitTextEdit();
   cropInteraction = null;
   annotationInteraction = null;
   annotationDraft = null;
+  if (tool !== TOOL.SELECT && tool !== TOOL.CROP && toolDefaultFor(toolDefaults, tool) && selectedAnnotation()?.type !== tool) setSelection(null);
+  setShapesMenuOpen(false);
   editorViewState = withActiveTool(editorViewState, tool);
   updateEditorUi();
 }
 
 function setCropMode(enabled) {
+  if (textEdit) commitTextEdit();
   cropInteraction = null;
   annotationInteraction = null;
   annotationDraft = null;
@@ -149,14 +172,18 @@ function wireZoomControls() {
   els.zoomFit.addEventListener('click', () => { editorViewState = withFitZoom(editorViewState); applyZoom(); });
   els.zoomFull.addEventListener('click', () => setCustomZoom(1));
   document.addEventListener('keydown', (event) => {
+    if (textEditingActive()) return;
     if (event.target?.matches?.('input, textarea, select, [contenteditable="true"]')) return;
     if (event.key === 'Escape') {
-      if (cropModeActive()) { event.preventDefault(); setCropMode(false); }
+      if (optionsPopoverOpen) { event.preventDefault(); setOptionsPopoverOpen(false); }
+      else if (cropModeActive()) { event.preventDefault(); setCropMode(false); }
       else if (annotationInteraction || annotationDraft) { event.preventDefault(); cancelAnnotationInteraction(); }
       else if (editorViewState.activeTool !== TOOL.SELECT) { event.preventDefault(); setActiveTool(TOOL.SELECT); }
       else if (editorViewState.selectionId) { event.preventDefault(); setSelection(null); updateEditorUi(); }
     } else if (event.key === 'Delete' && !cropModeActive()) {
       event.preventDefault(); deleteSelectedAnnotation();
+    } else if (event.key === 'Enter' && !cropModeActive() && selectedAnnotation()?.type === TEXT_ANNOTATION_TYPE) {
+      event.preventDefault(); beginTextEdit(selectedAnnotation());
     } else if (event.ctrlKey && !event.altKey && event.key.toLowerCase() === 'z') {
       event.preventDefault(); if (event.shiftKey) redo(); else undo();
     } else if (event.ctrlKey && !event.altKey && event.key.toLowerCase() === 'y') {
@@ -178,6 +205,7 @@ function exportDataUrl() {
 
 function wireExportControls() {
   els.download.addEventListener('click', () => {
+    if (textEdit) commitTextEdit();
     const anchor = document.createElement('a');
     anchor.href = exportDataUrl();
     anchor.download = buildPngFilename({ host: meta?.host });
@@ -186,6 +214,7 @@ function wireExportControls() {
     anchor.remove();
   });
   els.copy.addEventListener('click', async () => {
+    if (textEdit) commitTextEdit();
     const label = els.copy.textContent;
     try {
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': await (await fetch(exportDataUrl())).blob() })]);
@@ -199,10 +228,19 @@ function wireExportControls() {
 
 function wireEditorControls() {
   els.select.addEventListener('click', () => setActiveTool(TOOL.SELECT));
-  els.rectangle.addEventListener('click', () => setActiveTool(TOOL.RECTANGLE));
-  els.arrow.addEventListener('click', () => setActiveTool(TOOL.ARROW));
-  els.highlight.addEventListener('click', () => setActiveTool(TOOL.HIGHLIGHT));
-  els.marker.addEventListener('click', () => setActiveTool(TOOL.MARKER));
+  els.shapes.addEventListener('click', () => setShapesMenuOpen(!shapesMenuOpen));
+  els.shapes.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowDown') { event.preventDefault(); setShapesMenuOpen(true); els.rectangle.focus(); }
+    if (event.key === 'Escape') setShapesMenuOpen(false);
+  });
+  els.shapesMenu.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') { event.preventDefault(); setShapesMenuOpen(false); els.shapes.focus(); }
+  });
+  els.rectangle.addEventListener('click', () => { setActiveTool(TOOL.RECTANGLE); setOptionsPopoverOpen(true, TOOL.RECTANGLE); });
+  els.arrow.addEventListener('click', () => { setActiveTool(TOOL.ARROW); setOptionsPopoverOpen(true, TOOL.ARROW); });
+  els.highlight.addEventListener('click', () => { setActiveTool(TOOL.HIGHLIGHT); setOptionsPopoverOpen(true, TOOL.HIGHLIGHT); });
+  els.marker.addEventListener('click', () => { setActiveTool(TOOL.MARKER); setOptionsPopoverOpen(true, TOOL.MARKER); });
+  els.text.addEventListener('click', () => { setActiveTool(TOOL.TEXT); setOptionsPopoverOpen(true, TOOL.TEXT); });
   els.crop.addEventListener('click', () => setCropMode(true));
   els.applyCrop.addEventListener('click', applyCrop);
   els.cancelCrop.addEventListener('click', () => setCropMode(false));
@@ -214,6 +252,56 @@ function wireEditorControls() {
   els.editorOverlay.addEventListener('pointermove', continueEditorInteraction);
   els.editorOverlay.addEventListener('pointerup', (event) => endEditorInteraction(event, false));
   els.editorOverlay.addEventListener('pointercancel', (event) => endEditorInteraction(event, true));
+  els.editorOverlay.addEventListener('dblclick', startTextEditFromDoubleClick);
+  document.addEventListener('pointerdown', commitTextOnOutsidePointer, true);
+  document.addEventListener('pointerdown', (event) => {
+    if (shapesMenuOpen && !event.target.closest('.shapes-menu-wrap')) setShapesMenuOpen(false);
+    if (optionsPopoverOpen && !event.target.closest('#options-popover') && !event.target.closest('#btn-highlight, #btn-marker, #btn-text, #btn-shapes')) setOptionsPopoverOpen(false);
+  }, true);
+  window.addEventListener('resize', positionOptionsPopover);
+  els.textEditor.addEventListener('input', () => { if (textEdit) textEdit.text = els.textEditor.value; resizeTextEditor(); });
+  els.textEditor.addEventListener('keydown', handleTextEditorKeydown);
+  els.textEditor.addEventListener('blur', commitTextOnBlur);
+}
+
+function setShapesMenuOpen(open) {
+  shapesMenuOpen = Boolean(open) && !cropModeActive();
+  els.shapesMenu.hidden = !shapesMenuOpen;
+  els.shapes.setAttribute('aria-expanded', String(shapesMenuOpen));
+}
+
+function setOptionsPopoverOpen(open, tool = popoverTool) {
+  popoverTool = tool;
+  optionsPopoverOpen = Boolean(open) && Boolean(propertyTarget()) && !cropModeActive();
+  els.optionsPopover.hidden = !optionsPopoverOpen;
+  for (const button of [els.shapes, els.highlight, els.marker, els.text]) button.setAttribute('aria-expanded', String(optionsPopoverOpen && toolMatchesButton(tool, button)));
+  if (optionsPopoverOpen) {
+    positionOptionsPopover();
+    requestAnimationFrame(positionOptionsPopover);
+  }
+}
+
+function toolMatchesButton(tool, button) { return (tool === TOOL.RECTANGLE || tool === TOOL.ARROW) ? button === els.shapes : tool === TOOL.HIGHLIGHT ? button === els.highlight : tool === TOOL.MARKER ? button === els.marker : tool === TOOL.TEXT ? button === els.text : false; }
+
+function popoverTrigger(tool = popoverTool) {
+  return (tool === TOOL.RECTANGLE || tool === TOOL.ARROW) ? els.shapes
+    : tool === TOOL.HIGHLIGHT ? els.highlight
+      : tool === TOOL.MARKER ? els.marker
+        : tool === TOOL.TEXT ? els.text : null;
+}
+
+function positionOptionsPopover() {
+  if (!optionsPopoverOpen || els.optionsPopover.hidden) return;
+  const trigger = popoverTrigger();
+  if (!trigger) return;
+  const position = placeToolPopover({
+    triggerRect: trigger.getBoundingClientRect(),
+    popoverSize: { width: els.optionsPopover.offsetWidth, height: els.optionsPopover.offsetHeight },
+    viewportSize: { width: window.innerWidth, height: window.innerHeight },
+  });
+  els.optionsPopover.style.left = `${Math.round(position.left)}px`;
+  els.optionsPopover.style.top = `${Math.round(position.top)}px`;
+  els.optionsPopover.dataset.placement = position.placement;
 }
 
 function applyCrop() {
@@ -230,14 +318,14 @@ function resetCrop() {
 }
 
 function undo() {
-  if (cropModeActive() || annotationInteraction || annotationDraft) return;
+  if (cropModeActive() || annotationInteraction || annotationDraft || textEdit) return;
   documentHistory = undoDocument(documentHistory);
   reconcileSelection();
   updateEditorUi();
 }
 
 function redo() {
-  if (cropModeActive() || annotationInteraction || annotationDraft) return;
+  if (cropModeActive() || annotationInteraction || annotationDraft || textEdit) return;
   documentHistory = redoDocument(documentHistory);
   reconcileSelection();
   updateEditorUi();
@@ -245,7 +333,7 @@ function redo() {
 
 function deleteSelectedAnnotation() {
   const selected = selectedAnnotation();
-  if (!selected || cropModeActive()) return;
+  if (!selected || cropModeActive() || textEdit) return;
   documentHistory = commitDocument(documentHistory, withoutAnnotation(currentEditorDocument(), selected.id));
   setSelection(null);
   updateEditorUi();
@@ -255,10 +343,11 @@ function updateEditorUi() {
   const doc = currentEditorDocument();
   const cropMode = cropModeActive();
   els.select.hidden = cropMode;
-  els.rectangle.hidden = cropMode;
-  els.arrow.hidden = cropMode;
+  els.shapes.hidden = cropMode;
+  if (cropMode) setShapesMenuOpen(false);
   els.highlight.hidden = cropMode;
   els.marker.hidden = cropMode;
+  els.text.hidden = cropMode;
   els.crop.hidden = cropMode;
   els.applyCrop.hidden = !cropMode;
   els.cancelCrop.hidden = !cropMode;
@@ -268,10 +357,130 @@ function updateEditorUi() {
   els.redo.disabled = cropMode || !canRedo(documentHistory);
   els.applyCrop.disabled = !isSourceRectValid(cropDraft, imageBounds(), MIN_CROP_SIZE);
   els.editorOverlay.hidden = !doc;
-  els.editorOverlay.setAttribute('aria-hidden', String(!doc));
+  els.editorOverlay.setAttribute('aria-hidden', String(!doc || !textEdit));
   els.annotationLayer.style.pointerEvents = cropMode ? 'none' : '';
+  updateToolActiveState();
+  renderOptions();
   updateImageInfo();
   applyZoom();
+}
+
+function updateToolActiveState() {
+  const active = editorViewState.activeTool;
+  const shapeActive = active === TOOL.RECTANGLE || active === TOOL.ARROW;
+  for (const [button, isActive] of [[els.select, active === TOOL.SELECT], [els.shapes, shapeActive], [els.highlight, active === TOOL.HIGHLIGHT], [els.marker, active === TOOL.MARKER], [els.text, active === TOOL.TEXT], [els.crop, active === TOOL.CROP]]) {
+    button.classList.toggle('is-active-tool', isActive);
+    button.setAttribute('aria-pressed', String(isActive));
+  }
+}
+
+function propertyTarget() {
+  const selected = selectedAnnotation();
+  if (selected) return { type: selected.type, style: selected.style, selected: true };
+  const type = editorViewState.activeTool;
+  return toolDefaultFor(toolDefaults, type) ? { type, style: toolDefaultFor(toolDefaults, type), selected: false } : null;
+}
+
+function renderOptions() {
+  const target = !cropModeActive() ? propertyTarget() : null;
+  if (!target) setOptionsPopoverOpen(false);
+  els.propertyControls.replaceChildren();
+  if (!target) return;
+  els.optionsContext.textContent = target.selected ? `${labelForType(target.type)} selected` : `Next ${labelForType(target.type)}`;
+  const change = (changes) => applyStyleChange(target, changes);
+  switch (target.type) {
+    case RECTANGLE_ANNOTATION_TYPE:
+      els.propertyControls.append(
+        createColorControl('Stroke color', target.style.strokeColor, (color) => change({ strokeColor: color })),
+        createSelectControl('Fill', target.style.fillMode, RECTANGLE_FILL_MODES.map((value) => ({ value, label: value === 'none' ? 'None' : 'Solid' })), (fillMode) => change({ fillMode })),
+        ...(target.style.fillMode === 'solid' ? [createColorControl('Fill color', target.style.fillColor, (fillColor) => change({ fillColor }))] : []),
+        createSelectControl('Stroke width', target.style.strokeWidth, STROKE_WIDTHS.map((value) => ({ value, label: `${value} pixels` })), (strokeWidth) => change({ strokeWidth: Number(strokeWidth) })),
+      );
+      break;
+    case ARROW_ANNOTATION_TYPE:
+      els.propertyControls.append(
+        createColorControl('Arrow color', target.style.color, (color) => change({ color })),
+        createSelectControl('Thickness', target.style.strokeWidth, STROKE_WIDTHS.map((value) => ({ value, label: `${value} pixels` })), (strokeWidth) => change({ strokeWidth: Number(strokeWidth) })),
+      );
+      break;
+    case HIGHLIGHT_ANNOTATION_TYPE:
+      els.propertyControls.append(createColorControl('Highlight color', target.style.color, (color) => change({ color })));
+      break;
+    case MARKER_ANNOTATION_TYPE:
+      els.propertyControls.append(createColorControl('Marker color', target.style.color, (color) => change({ color })));
+      break;
+    case TEXT_ANNOTATION_TYPE:
+      els.propertyControls.append(
+        createSelectControl('Font', target.style.fontFamily, TEXT_FONT_FAMILIES.map((value) => ({ value, label: value })), (fontFamily) => change({ fontFamily })),
+        createSelectControl('Font size', target.style.fontSize, TEXT_FONT_SIZES.map((value) => ({ value, label: `${value} pixels` })), (fontSize) => change({ fontSize: Number(fontSize) })),
+        createColorControl('Text color', target.style.color, (color) => change({ color })),
+      );
+      break;
+    default:
+      setOptionsPopoverOpen(false);
+  }
+  if (optionsPopoverOpen) {
+    positionOptionsPopover();
+    requestAnimationFrame(positionOptionsPopover);
+  }
+}
+
+function labelForType(type) {
+  return ({ rectangle: 'Rectangle', arrow: 'Arrow', highlight: 'Highlight', marker: 'Marker', text: 'Text' })[type] ?? 'Annotation';
+}
+
+function createSelectControl(label, value, options, onChange) {
+  const field = document.createElement('label');
+  field.className = 'property-field';
+  field.textContent = label;
+  const select = document.createElement('select');
+  select.className = 'property-select';
+  select.setAttribute('aria-label', label);
+  for (const option of options) {
+    const item = document.createElement('option');
+    item.value = String(option.value);
+    item.textContent = option.label;
+    item.selected = String(option.value) === String(value);
+    select.append(item);
+  }
+  select.addEventListener('change', () => onChange(select.value));
+  field.append(select);
+  return field;
+}
+
+function createColorControl(label, value, onChange) {
+  const field = document.createElement('div');
+  field.className = 'property-field';
+  field.setAttribute('role', 'group');
+  field.setAttribute('aria-label', label);
+  const caption = document.createElement('span');
+  caption.textContent = label;
+  const swatches = document.createElement('div');
+  swatches.className = 'color-swatches';
+  for (const color of ANNOTATION_COLORS) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `color-swatch${color.value === value ? ' is-active' : ''}`;
+    button.style.setProperty('--swatch-color', color.value);
+    button.title = `${label}: ${color.name}`;
+    button.setAttribute('aria-label', `${label}: ${color.name}`);
+    button.setAttribute('aria-pressed', String(color.value === value));
+    button.addEventListener('click', () => onChange(color.value));
+    swatches.append(button);
+  }
+  field.append(caption, swatches);
+  return field;
+}
+
+function applyStyleChange(target, changes) {
+  if (target.selected) {
+    const selected = selectedAnnotation();
+    if (!selected || selected.type !== target.type) return;
+    documentHistory = commitDocument(documentHistory, withUpdatedAnnotation(currentEditorDocument(), selected.id, { style: changes }));
+  } else if (editorViewState.activeTool === target.type) {
+    toolDefaults = withToolDefault(toolDefaults, target.type, changes);
+  }
+  updateEditorUi();
 }
 
 function renderCropOverlay() {
@@ -291,23 +500,91 @@ function renderAnnotations() {
   const zoom = currentZoom();
   els.annotationLayer.replaceChildren();
   for (const annotation of doc.annotations) {
+    if (textEdit?.id === annotation.id) continue;
     const presented = annotationInteraction?.id === annotation.id
       ? { ...annotation, ...annotationInteraction.currentRect }
       : annotation;
     if (sourceRectsIntersect(annotationBounds(presented), visible)) els.annotationLayer.append(createAnnotationElement(presented, visible, zoom));
   }
   if (!cropModeActive() && annotationDraft) els.annotationLayer.append(createAnnotationElement({ ...annotationDraft, id: 'draft' }, visible, zoom, true));
+  renderTextEditor();
 }
 
 function createAnnotationElement(annotation, visible, zoom, draft = false) {
   switch (annotation.type) {
     case ARROW_ANNOTATION_TYPE: return createArrowElement(annotation, visible, zoom, draft);
     case MARKER_ANNOTATION_TYPE: return createMarkerElement(annotation, visible, zoom, draft);
+    case TEXT_ANNOTATION_TYPE: return createTextElement(annotation, visible, zoom, draft);
     case RECTANGLE_ANNOTATION_TYPE:
     case HIGHLIGHT_ANNOTATION_TYPE:
       return createBoxAnnotationElement(annotation, visible, zoom, draft);
     default: throw new RangeError(`unsupported annotation type: ${annotation.type}`);
   }
+}
+
+function createTextElement(annotation, visible, zoom, draft) {
+  const element = document.createElement('div');
+  const selected = !draft && annotation.id === editorViewState.selectionId;
+  element.className = `annotation-text${selected ? ' is-selected' : ''}`;
+  element.dataset.annotationId = annotation.id;
+  element.style.left = `${(annotation.x - visible.x) * zoom - 6}px`;
+  element.style.top = `${(annotation.y - visible.y) * zoom - 4}px`;
+  element.style.width = `${annotation.width * zoom}px`;
+  element.style.height = `${annotation.height * zoom}px`;
+  element.style.fontFamily = annotation.style.fontFamily;
+  element.style.fontSize = `${annotation.style.fontSize * zoom}px`;
+  element.style.fontWeight = String(annotation.style.fontWeight);
+  element.style.lineHeight = String(annotation.style.lineHeight);
+  element.style.color = annotation.style.color;
+  const layout = textBoxLayout(annotation, measureTextWidth);
+  element.textContent = layout.lines.join('\n');
+  if (selected && annotationIsFullyVisible(annotation, visible)) for (const handle of HANDLES) element.append(createTextBoxHandle(handle));
+  return element;
+}
+
+function createTextBoxHandle(side) {
+  const handle = document.createElement('span');
+  handle.className = `crop-handle annotation-handle handle-${side}`;
+  handle.dataset.textHandle = side;
+  return handle;
+}
+
+function renderTextEditor() {
+  const edit = textEdit;
+  if (!edit || cropModeActive()) { els.textEditor.hidden = true; return; }
+  const visible = visibleSourceRect();
+  const zoom = currentZoom();
+  const style = edit.style;
+  els.textEditor.hidden = false;
+  els.textEditor.style.left = `${(edit.x - visible.x) * zoom - 6}px`;
+  els.textEditor.style.top = `${(edit.y - visible.y) * zoom - 4}px`;
+  els.textEditor.style.width = `${edit.width * zoom}px`;
+  els.textEditor.style.height = `${edit.height * zoom}px`;
+  els.textEditor.style.fontFamily = style.fontFamily;
+  els.textEditor.style.fontSize = `${style.fontSize * zoom}px`;
+  els.textEditor.style.fontWeight = String(style.fontWeight);
+  els.textEditor.style.lineHeight = String(style.lineHeight);
+  els.textEditor.style.color = style.color;
+  if (els.textEditor.value !== edit.text) els.textEditor.value = edit.text;
+  resizeTextEditor();
+}
+
+function resizeTextEditor() {
+  if (!textEdit || els.textEditor.hidden) return;
+  const zoom = currentZoom();
+  const size = textBoxLayout({ type: TEXT_ANNOTATION_TYPE, x: textEdit.x, y: textEdit.y, width: textEdit.width, text: textEdit.text || ' ', style: textEdit.style }, measureTextWidth);
+  els.textEditor.style.width = `${textEdit.width * zoom}px`;
+  textEdit.height = Math.max(textEdit.height, Math.ceil(size.height));
+  els.textEditor.style.height = `${textEdit.height * zoom}px`;
+}
+
+function measureTextWidth(text, style) {
+  const canvas = document.createElement('canvas');
+  const context = canvas.getContext('2d');
+  context.font = `${style.fontWeight} ${style.fontSize}px ${style.fontFamily}`;
+  const width = context.measureText(text).width;
+  canvas.width = canvas.height = 0;
+  return width;
 }
 
 function createBoxAnnotationElement(annotation, visible, zoom, draft) {
@@ -319,6 +596,7 @@ function createBoxAnnotationElement(annotation, visible, zoom, draft) {
   element.dataset.annotationId = annotation.id;
   applyAnnotationPresentation(element, annotation, visible, zoom);
   if (annotation.type === HIGHLIGHT_ANNOTATION_TYPE) element.style.backgroundColor = hexWithOpacity(annotation.style.color, annotation.style.opacity);
+  if (annotation.type === RECTANGLE_ANNOTATION_TYPE && annotation.style.fillMode === 'solid') element.style.backgroundColor = annotation.style.fillColor;
   if (editable) for (const handle of HANDLES) {
     const grip = document.createElement('span');
     grip.className = `crop-handle annotation-handle handle-${handle}`;
@@ -334,6 +612,7 @@ function applyAnnotationPresentation(element, annotation, visible, zoom) {
   element.style.width = `${annotation.width * zoom}px`;
   element.style.height = `${annotation.height * zoom}px`;
   if (annotation.style.strokeWidth) element.style.setProperty('--annotation-stroke-width', `${annotation.style.strokeWidth * zoom}px`);
+  if (annotation.style.strokeColor) element.style.setProperty('--annotation-stroke-color', annotation.style.strokeColor);
 }
 
 function createArrowElement(annotation, visible, zoom, draft) {
@@ -370,10 +649,10 @@ function createArrowElement(annotation, visible, zoom, draft) {
   hit.setAttribute('stroke', 'transparent'); hit.setAttribute('stroke-width', String(Math.max(20, strokeWidth * 4))); hit.setAttribute('pointer-events', 'stroke');
   const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
   line.setAttribute('x1', x1); line.setAttribute('y1', y1); line.setAttribute('x2', x2); line.setAttribute('y2', y2);
-  line.setAttribute('stroke', ARROW_STROKE); line.setAttribute('stroke-width', String(strokeWidth)); line.setAttribute('stroke-linecap', 'round');
+  line.setAttribute('stroke', annotation.style.color); line.setAttribute('stroke-width', String(strokeWidth)); line.setAttribute('stroke-linecap', 'round');
   const head = document.createElementNS('http://www.w3.org/2000/svg', 'path');
   head.setAttribute('d', `M ${pointA.x} ${pointA.y} L ${x2} ${y2} L ${pointB.x} ${pointB.y}`);
-  head.setAttribute('fill', 'none'); head.setAttribute('stroke', ARROW_STROKE); head.setAttribute('stroke-width', String(strokeWidth)); head.setAttribute('stroke-linecap', 'round'); head.setAttribute('stroke-linejoin', 'round');
+  head.setAttribute('fill', 'none'); head.setAttribute('stroke', annotation.style.color); head.setAttribute('stroke-width', String(strokeWidth)); head.setAttribute('stroke-linecap', 'round'); head.setAttribute('stroke-linejoin', 'round');
   svg.append(hit, line, head);
   element.append(svg);
   if (editable) {
@@ -402,8 +681,8 @@ function createMarkerElement(annotation, visible, zoom, draft) {
   element.style.top = `${(annotation.y - radius - visible.y) * zoom}px`;
   element.style.width = `${radius * 2 * zoom}px`;
   element.style.height = `${radius * 2 * zoom}px`;
-  element.style.backgroundColor = annotation.style.fill;
-  element.style.borderColor = annotation.style.stroke;
+  element.style.backgroundColor = annotation.style.color;
+  element.style.borderColor = annotation.style.text;
   element.style.color = annotation.style.text;
   element.style.fontSize = `${Math.max(10, radius * zoom * 0.85)}px`;
   element.textContent = String(annotation.number);
@@ -433,21 +712,35 @@ function renderAnnotationInteraction() {
 
 function startEditorInteraction(event) {
   if (event.button !== 0) return;
+  if (textEdit && els.textEditor.contains(event.target)) return;
   if (cropModeActive()) startCropInteraction(event);
   else if (rectangleModeActive()) startBoxInteraction(event, RECTANGLE_ANNOTATION_TYPE);
   else if (highlightModeActive()) startBoxInteraction(event, HIGHLIGHT_ANNOTATION_TYPE);
   else if (arrowModeActive()) startArrowInteraction(event);
   else if (markerModeActive()) placeMarker(event);
+  else if (textModeActive()) startTextCreation(event);
   else startSelectInteraction(event);
 }
 
 function continueEditorInteraction(event) {
   if (cropModeActive()) continueCropInteraction(event);
+  else if (pendingTextPointer && event.pointerId === pendingTextPointer.pointerId) {
+    const point = sourcePointFromOverlay(event, { round: false });
+    if (Math.hypot(point.x - pendingTextPointer.start.x, point.y - pendingTextPointer.start.y) > 3) {
+      annotationInteraction = { kind: 'move', id: pendingTextPointer.id, start: pendingTextPointer.start, initialRect: pendingTextPointer.annotation, currentRect: pendingTextPointer.annotation, pointerId: event.pointerId };
+      pendingTextPointer = null;
+      captureEditorPointer(event.pointerId);
+      continueAnnotationInteraction(event);
+    }
+  }
   else if (annotationInteraction) continueAnnotationInteraction(event);
 }
 
 function endEditorInteraction(event, cancelled) {
   if (cropModeActive()) endCropInteraction(event);
+  else if (pendingTextPointer?.pointerId === event.pointerId) {
+    pendingTextPointer = cancelled ? null : { ...pendingTextPointer, pointerId: null };
+  }
   else if (annotationInteraction) endAnnotationInteraction(event, cancelled);
 }
 
@@ -465,7 +758,7 @@ function startCropInteraction(event) {
   if (cropDraft && handle) cropInteraction = { kind: 'resize', handle, initialRect: cropDraft };
   else if (cropDraft && els.cropSelection.contains(event.target)) cropInteraction = { kind: 'move', start: point, initialRect: cropDraft };
   else { cropDraft = normalizeSourceRect(point, point, imageBounds()); cropInteraction = { kind: 'create', start: point }; }
-  els.editorOverlay.setPointerCapture(event.pointerId);
+  captureEditorPointer(event.pointerId);
   updateEditorUi();
 }
 
@@ -488,38 +781,153 @@ function endCropInteraction(event) {
 function startBoxInteraction(event, type) {
   event.preventDefault();
   const point = sourcePointFromOverlay(event, { round: false });
-  annotationDraft = { type, ...normalizeSourceRect(point, point, visibleSourceRect(), { round: false }), style: type === HIGHLIGHT_ANNOTATION_TYPE ? DEFAULT_HIGHLIGHT_STYLE : { strokeWidth: 4 } };
+  annotationDraft = { type, ...normalizeSourceRect(point, point, visibleSourceRect(), { round: false }), style: toolDefaultFor(toolDefaults, type) };
   annotationInteraction = { kind: 'create', start: point, pointerId: event.pointerId };
-  els.editorOverlay.setPointerCapture(event.pointerId);
+  captureEditorPointer(event.pointerId);
   renderAnnotations();
 }
 
 function startArrowInteraction(event) {
   event.preventDefault();
   const point = sourcePointFromOverlay(event, { round: false });
-  annotationDraft = { type: ARROW_ANNOTATION_TYPE, x1: point.x, y1: point.y, x2: point.x, y2: point.y, style: DEFAULT_ARROW_STYLE };
+  annotationDraft = { type: ARROW_ANNOTATION_TYPE, x1: point.x, y1: point.y, x2: point.x, y2: point.y, style: toolDefaultFor(toolDefaults, ARROW_ANNOTATION_TYPE) };
   annotationInteraction = { kind: 'create', start: point, pointerId: event.pointerId };
-  els.editorOverlay.setPointerCapture(event.pointerId);
+  captureEditorPointer(event.pointerId);
   renderAnnotations();
 }
 
 function placeMarker(event) {
   event.preventDefault();
   const doc = currentEditorDocument();
-  const center = clampMarkerCenter(sourcePointFromOverlay(event), DEFAULT_MARKER_STYLE.radius, visibleSourceRect());
+  const style = toolDefaultFor(toolDefaults, MARKER_ANNOTATION_TYPE);
+  const center = clampMarkerCenter(sourcePointFromOverlay(event), style.radius, visibleSourceRect());
   const id = `ann-${++annotationSequence}`;
-  const annotation = createMarkerAnnotation({ id, ...center, number: nextMarkerNumber(doc), style: DEFAULT_MARKER_STYLE }, doc);
+  const annotation = createMarkerAnnotation({ id, ...center, number: nextMarkerNumber(doc), style }, doc);
   documentHistory = commitDocument(documentHistory, withAddedAnnotation(doc, annotation));
   setSelection(id);
   editorViewState = withActiveTool(editorViewState, TOOL.SELECT);
   updateEditorUi();
 }
 
+function startTextCreation(event) {
+  event.preventDefault();
+  const point = sourcePointFromOverlay(event, { round: false });
+  const visible = visibleSourceRect();
+  const start = { ...point, x: Math.min(point.x, visible.x + visible.width - MIN_TEXT_BOX_WIDTH), y: Math.min(point.y, visible.y + visible.height - DEFAULT_TEXT_BOX_HEIGHT) };
+  annotationDraft = { type: TEXT_ANNOTATION_TYPE, x: start.x, y: start.y, width: Math.min(DEFAULT_TEXT_BOX_WIDTH, visible.x + visible.width - start.x), height: Math.min(DEFAULT_TEXT_BOX_HEIGHT, visible.y + visible.height - start.y), text: '', style: toolDefaultFor(toolDefaults, TEXT_ANNOTATION_TYPE) };
+  annotationInteraction = { kind: 'text-create', start, pointerId: event.pointerId };
+  captureEditorPointer(event.pointerId);
+}
+
+function startTextEditFromDoubleClick(event) {
+  if (cropModeActive() || textEditingActive()) return;
+  const element = event.target.closest('[data-annotation-id]');
+  const annotation = element?.dataset.annotationId
+    ? currentEditorDocument()?.annotations.find((item) => item.id === element.dataset.annotationId)
+    : null;
+  if (!annotation || annotation.type !== TEXT_ANNOTATION_TYPE || !annotationIsFullyVisible(annotation)) return;
+  event.preventDefault();
+  setSelection(annotation.id);
+  beginTextEdit(annotation);
+}
+
+function beginTextEdit(annotation, { creating = false } = {}) {
+  if (!annotation || (annotation.type && annotation.type !== TEXT_ANNOTATION_TYPE)) return;
+  const doc = currentEditorDocument();
+  const style = annotation.style ?? DEFAULT_TEXT_STYLE;
+  const anchor = clampTextAnchor({ type: TEXT_ANNOTATION_TYPE, x: annotation.x, y: annotation.y, width: annotation.width ?? DEFAULT_TEXT_BOX_WIDTH, text: annotation.text || ' ', style }, visibleSourceRect());
+  textEdit = {
+    creating,
+    id: creating ? null : annotation.id,
+    x: anchor.x,
+    y: anchor.y,
+    width: annotation.width ?? DEFAULT_TEXT_BOX_WIDTH,
+    height: annotation.height ?? DEFAULT_TEXT_BOX_HEIGHT,
+    text: annotation.text ?? '',
+    style,
+    originalText: creating ? null : annotation.text,
+  };
+  annotationInteraction = null;
+  annotationDraft = null;
+  if (creating) setSelection(null);
+  editorViewState = withActiveTool(editorViewState, creating ? TOOL.TEXT : TOOL.SELECT);
+  updateEditorUi();
+  els.textEditor.focus();
+  els.textEditor.setSelectionRange(els.textEditor.value.length, els.textEditor.value.length);
+  requestAnimationFrame(() => {
+    if (textEdit) {
+      els.textEditor.focus();
+      els.textEditor.setSelectionRange(els.textEditor.value.length, els.textEditor.value.length);
+    }
+  });
+}
+
+function hasMeaningfulText(text) {
+  return typeof text === 'string' && Boolean(text.trim());
+}
+
+function commitTextEdit() {
+  const edit = textEdit;
+  if (!edit) return;
+  textEdit = null;
+  const doc = currentEditorDocument();
+  const meaningful = hasMeaningfulText(edit.text);
+  if (edit.creating) {
+    if (meaningful) {
+      const id = `ann-${++annotationSequence}`;
+      const anchor = clampTextAnchor({ ...edit, text: edit.text }, visibleSourceRect());
+      const annotation = createTextAnnotation({ id, x: anchor.x, y: anchor.y, width: edit.width, height: edit.height, text: edit.text, style: edit.style }, doc);
+      documentHistory = commitDocument(documentHistory, withAddedAnnotation(doc, annotation));
+      setSelection(id);
+    } else setSelection(null);
+  } else if (!meaningful) {
+    documentHistory = commitDocument(documentHistory, withoutAnnotation(doc, edit.id));
+    setSelection(null);
+  } else {
+    documentHistory = commitDocument(documentHistory, withUpdatedAnnotation(doc, edit.id, { text: edit.text, width: edit.width, height: edit.height }));
+    setSelection(edit.id);
+  }
+  editorViewState = withActiveTool(editorViewState, TOOL.SELECT);
+  updateEditorUi();
+}
+
+function cancelTextEdit() {
+  const edit = textEdit;
+  if (!edit) return;
+  textEdit = null;
+  if (edit.creating) setSelection(null);
+  else setSelection(edit.id);
+  editorViewState = withActiveTool(editorViewState, TOOL.SELECT);
+  updateEditorUi();
+}
+
+function handleTextEditorKeydown(event) {
+  event.stopPropagation();
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    cancelTextEdit();
+  } else if (event.key === 'Enter' && event.ctrlKey && !event.altKey) {
+    event.preventDefault();
+    commitTextEdit();
+  }
+}
+
+function commitTextOnOutsidePointer(event) {
+  if (textEdit && !els.textEditor.contains(event.target)) commitTextEdit();
+}
+
+function commitTextOnBlur() {
+  queueMicrotask(() => {
+    if (textEdit && document.activeElement !== els.textEditor) commitTextEdit();
+  });
+}
+
 function startSelectInteraction(event) {
   const element = event.target.closest('[data-annotation-id]');
-  if (!element || element.dataset.annotationId === 'draft') { setSelection(null); updateEditorUi(); return; }
+  if (!element || element.dataset.annotationId === 'draft') { pendingTextPointer = null; setSelection(null); updateEditorUi(); return; }
   event.preventDefault();
   const id = element.dataset.annotationId;
+  if (pendingTextPointer?.id !== id) pendingTextPointer = null;
   const annotation = currentEditorDocument().annotations.find((item) => item.id === id);
   setSelection(id);
   // A cropped partial rectangle stays selectable, but editing waits until it is
@@ -529,12 +937,26 @@ function startSelectInteraction(event) {
   const point = sourcePointFromOverlay(event, { round: false });
   const endpoint = event.target.closest('[data-arrow-handle]')?.dataset.arrowHandle;
   const handle = event.target.closest('[data-annotation-handle]')?.dataset.annotationHandle;
+  const textHandle = event.target.closest('[data-text-handle]')?.dataset.textHandle;
+  if (annotation.type === TEXT_ANNOTATION_TYPE && !textHandle) {
+    const now = performance.now();
+    if (pendingTextPointer?.id === id && now - pendingTextPointer.time < 550 && Math.hypot(point.x - pendingTextPointer.start.x, point.y - pendingTextPointer.start.y) < 8) {
+      pendingTextPointer = null;
+      beginTextEdit(annotation);
+      return;
+    }
+    pendingTextPointer = { id, annotation, start: point, pointerId: event.pointerId, time: now };
+    updateEditorUi();
+    return;
+  }
   annotationInteraction = endpoint
     ? { kind: 'endpoint', id, endpoint, start: point, initialRect: annotation, currentRect: annotation, pointerId: event.pointerId }
-    : handle
+    : textHandle
+      ? { kind: 'text-resize', id, side: textHandle, start: point, initialRect: annotation, currentRect: annotation, pointerId: event.pointerId }
+      : handle
       ? { kind: 'resize', id, handle, start: point, initialRect: annotation, currentRect: annotation, pointerId: event.pointerId }
       : { kind: 'move', id, start: point, initialRect: annotation, currentRect: annotation, pointerId: event.pointerId };
-  els.editorOverlay.setPointerCapture(event.pointerId);
+  captureEditorPointer(event.pointerId);
   updateEditorUi();
 }
 
@@ -546,6 +968,8 @@ function continueAnnotationInteraction(event) {
     annotationDraft = annotationDraft.type === ARROW_ANNOTATION_TYPE
       ? { ...annotationDraft, x2: point.x, y2: point.y }
       : { ...annotationDraft, ...normalizeSourceRect(annotationInteraction.start, point, visible, { round: false }) };
+  } else if (annotationInteraction.kind === 'text-create') {
+    annotationDraft = { ...annotationDraft, ...normalizeSourceRect(annotationInteraction.start, point, visible, { round: false }) };
   } else if (annotationInteraction.kind === 'move') {
     const delta = { x: point.x - annotationInteraction.start.x, y: point.y - annotationInteraction.start.y };
     const current = annotationInteraction.initialRect;
@@ -553,7 +977,11 @@ function continueAnnotationInteraction(event) {
       ? moveArrow(current, delta, visible, { round: false })
       : current.type === MARKER_ANNOTATION_TYPE
         ? moveMarker(current, delta, visible, { round: false })
+        : current.type === TEXT_ANNOTATION_TYPE
+          ? moveText(current, delta, visible, { round: false })
         : moveSourceRect(current, delta, visible, { round: false });
+  } else if (annotationInteraction.kind === 'text-resize') {
+    annotationInteraction.currentRect = resizeTextBox(annotationInteraction.initialRect, annotationInteraction.side, point, visible, { round: false });
   } else if (annotationInteraction.kind === 'endpoint') {
     annotationInteraction.currentRect = moveArrowEndpoint(annotationInteraction.initialRect, annotationInteraction.endpoint, point, visible, { round: false });
   } else {
@@ -569,6 +997,16 @@ function endAnnotationInteraction(event, cancelled) {
   const interaction = annotationInteraction;
   annotationInteraction = null;
   if (cancelled) { annotationDraft = null; renderAnnotations(); return; }
+  if (interaction.kind === 'text-create') {
+    const tiny = annotationDraft.width < MIN_TEXT_BOX_WIDTH || annotationDraft.height < 12;
+    const provisional = tiny
+      ? { ...annotationDraft, x: interaction.start.x, y: interaction.start.y, width: Math.min(DEFAULT_TEXT_BOX_WIDTH, visibleSourceRect().x + visibleSourceRect().width - interaction.start.x), height: DEFAULT_TEXT_BOX_HEIGHT }
+      : annotationDraft;
+    const draft = finalizeTextBox(provisional, visibleSourceRect());
+    annotationDraft = null;
+    beginTextEdit({ ...draft, text: '', style: toolDefaultFor(toolDefaults, TEXT_ANNOTATION_TYPE) }, { creating: true });
+    return;
+  }
   if (interaction.kind === 'create') {
     const draft = finalizeAnnotationDraft(annotationDraft);
     annotationDraft = null;
@@ -600,6 +1038,7 @@ function cancelAnnotationInteraction() {
 function finalizeAnnotationDraft(annotation) {
   if (annotation.type === ARROW_ANNOTATION_TYPE) return { ...annotation, ...finalizeArrow(annotation, imageBounds()) };
   if (annotation.type === MARKER_ANNOTATION_TYPE) return { ...annotation, ...clampMarkerCenter(annotation, annotation.style.radius, imageBounds()) };
+  if (annotation.type === TEXT_ANNOTATION_TYPE) return { ...annotation, ...finalizeTextBox(annotation, imageBounds()) };
   return { ...annotation, ...finalizeSourceRect(annotation, imageBounds()) };
 }
 
@@ -608,6 +1047,8 @@ function isAnnotationDraftValid(annotation) {
     ? isArrowValid(annotation, imageBounds(), MIN_ARROW_LENGTH)
     : annotation.type === MARKER_ANNOTATION_TYPE
       ? true
+      : annotation.type === TEXT_ANNOTATION_TYPE
+        ? hasMeaningfulText(annotation.text)
       : isSourceRectValid(annotation, imageBounds(), MIN_RECTANGLE_SIZE);
 }
 
@@ -644,14 +1085,19 @@ function drawAnnotation(context, annotation, offsetX, offsetY) {
     case HIGHLIGHT_ANNOTATION_TYPE: drawHighlight(context, annotation, offsetX, offsetY); break;
     case ARROW_ANNOTATION_TYPE: drawArrow(context, annotation, offsetX, offsetY); break;
     case MARKER_ANNOTATION_TYPE: drawMarker(context, annotation, offsetX, offsetY); break;
+    case TEXT_ANNOTATION_TYPE: drawText(context, annotation, offsetX, offsetY); break;
     default: throw new RangeError(`unsupported export annotation type: ${annotation.type}`);
   }
 }
 
 function drawRectangle(context, annotation, offsetX, offsetY) {
-  const strokeWidth = annotation.style.strokeWidth;
+  const { strokeWidth, strokeColor, fillMode, fillColor } = annotation.style;
   context.save();
-  context.strokeStyle = RECTANGLE_STROKE;
+  if (fillMode === 'solid') {
+    context.fillStyle = fillColor;
+    context.fillRect(annotation.x - offsetX, annotation.y - offsetY, annotation.width, annotation.height);
+  }
+  context.strokeStyle = strokeColor;
   context.lineWidth = strokeWidth;
   // The stroke stays inside source bounds; canvas clipping naturally clips crop intersections.
   context.strokeRect(annotation.x - offsetX + strokeWidth / 2, annotation.y - offsetY + strokeWidth / 2, Math.max(0, annotation.width - strokeWidth), Math.max(0, annotation.height - strokeWidth));
@@ -667,7 +1113,7 @@ function drawHighlight(context, annotation, offsetX, offsetY) {
 }
 
 function drawArrow(context, annotation, offsetX, offsetY) {
-  const { strokeWidth } = annotation.style;
+  const { strokeWidth, color } = annotation.style;
   const x1 = annotation.x1 - offsetX;
   const y1 = annotation.y1 - offsetY;
   const x2 = annotation.x2 - offsetX;
@@ -676,7 +1122,7 @@ function drawArrow(context, annotation, offsetX, offsetY) {
   const headLength = Math.max(12, strokeWidth * 3);
   const headAngle = Math.PI / 7;
   context.save();
-  context.strokeStyle = ARROW_STROKE;
+  context.strokeStyle = color;
   context.lineWidth = strokeWidth;
   context.lineCap = 'round';
   context.lineJoin = 'round';
@@ -691,12 +1137,12 @@ function drawArrow(context, annotation, offsetX, offsetY) {
 }
 
 function drawMarker(context, annotation, offsetX, offsetY) {
-  const { radius, fill, stroke, text } = annotation.style;
+  const { radius, color, text } = annotation.style;
   const x = annotation.x - offsetX;
   const y = annotation.y - offsetY;
   context.save();
-  context.fillStyle = fill;
-  context.strokeStyle = stroke;
+  context.fillStyle = color;
+  context.strokeStyle = text;
   context.lineWidth = 2;
   context.beginPath();
   context.arc(x, y, radius, 0, Math.PI * 2);
@@ -707,6 +1153,25 @@ function drawMarker(context, annotation, offsetX, offsetY) {
   context.textAlign = 'center';
   context.textBaseline = 'middle';
   context.fillText(String(annotation.number), x, y + 0.5);
+  context.restore();
+}
+
+function drawText(context, annotation, offsetX, offsetY) {
+  const { fontFamily, fontSize, lineHeight, fontWeight, color } = annotation.style;
+  const x = annotation.x - offsetX;
+  const y = annotation.y - offsetY;
+  context.save();
+  context.fillStyle = color;
+  context.font = `${fontWeight} ${fontSize}px ${fontFamily}`;
+  context.textAlign = 'left';
+  context.textBaseline = 'top';
+  const layout = textBoxLayout(annotation, (text, style) => {
+    context.font = `${style.fontWeight} ${style.fontSize}px ${style.fontFamily}`;
+    return context.measureText(text).width;
+  });
+  for (const [index, line] of layout.lines.entries()) {
+    context.fillText(line, x, y + index * fontSize * lineHeight);
+  }
   context.restore();
 }
 
@@ -723,6 +1188,8 @@ function render({ dataUrl: url, meta: captureMeta }) {
   meta = captureMeta;
   documentHistory = createDocumentHistory(createEditorDocument({ imageWidth: captureMeta.width, imageHeight: captureMeta.height }));
   editorViewState = createEditorViewState();
+  toolDefaults = createToolDefaults();
+  setShapesMenuOpen(false);
   els.messageView.hidden = true;
   els.shot.hidden = false;
   els.shot.src = url;

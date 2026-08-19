@@ -52,11 +52,20 @@ function annotationsEqual(a, b) {
     const other = b[index];
     if (!other || annotation.id !== other.id || annotation.type !== other.type) return false;
     if (annotation.type === 'arrow') {
-      return annotation.x1 === other.x1 && annotation.y1 === other.y1 && annotation.x2 === other.x2 && annotation.y2 === other.y2 && annotation.style?.strokeWidth === other.style?.strokeWidth;
+      return annotation.x1 === other.x1 && annotation.y1 === other.y1 && annotation.x2 === other.x2 && annotation.y2 === other.y2 && stylesEqual(annotation.style, other.style);
     }
     if (annotation.type === 'marker') {
-      return annotation.x === other.x && annotation.y === other.y && annotation.number === other.number && annotation.style?.radius === other.style?.radius && annotation.style?.fill === other.style?.fill && annotation.style?.stroke === other.style?.stroke && annotation.style?.text === other.style?.text;
+      return annotation.x === other.x && annotation.y === other.y && annotation.number === other.number && stylesEqual(annotation.style, other.style);
     }
-    return annotation.x === other.x && annotation.y === other.y && annotation.width === other.width && annotation.height === other.height && annotation.style?.strokeWidth === other.style?.strokeWidth && annotation.style?.color === other.style?.color && annotation.style?.opacity === other.style?.opacity;
+    if (annotation.type === 'text') {
+      return annotation.x === other.x && annotation.y === other.y && annotation.text === other.text && stylesEqual(annotation.style, other.style);
+    }
+    return annotation.x === other.x && annotation.y === other.y && annotation.width === other.width && annotation.height === other.height && stylesEqual(annotation.style, other.style);
   });
+}
+
+function stylesEqual(a, b) {
+  const aEntries = Object.entries(a ?? {}).sort(([keyA], [keyB]) => keyA.localeCompare(keyB));
+  const bEntries = Object.entries(b ?? {}).sort(([keyA], [keyB]) => keyA.localeCompare(keyB));
+  return aEntries.length === bEntries.length && aEntries.every(([key, value], index) => key === bEntries[index][0] && value === bEntries[index][1]);
 }

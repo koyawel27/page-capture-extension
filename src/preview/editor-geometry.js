@@ -1,6 +1,8 @@
 // Single coordinate boundary for the editor. All future tool commands use
 // original image pixels; this module converts only at the display boundary.
 
+import { MIN_TEXT_BOX_WIDTH, textBoxLayout } from './editor-text-layout.js';
+
 function finite(value, name) {
   if (!Number.isFinite(value)) throw new RangeError(`${name} must be finite`);
   return value;
@@ -175,6 +177,59 @@ export function moveMarker(annotation, delta, bounds, { round = true } = {}) {
   return { x: center.x, y: center.y };
 }
 
+/** Text dimensions are deliberately approximate for hit-testing and movement bounds.
+ * Preview and export typography use the exact shared semantic font values. */
+export function textBlockSize(annotation) {
+  const style = annotation?.style;
+  if (!style || !(style.fontSize > 0) || !(style.lineHeight > 0) || typeof annotation.text !== 'string') {
+    throw new RangeError('text annotation must include semantic typography');
+  }
+  if (!(annotation.width >= MIN_TEXT_BOX_WIDTH)) throw new RangeError('text annotation must include a minimum semantic box width');
+  const layout = textBoxLayout(annotation);
+  return { width: layout.width, height: layout.height };
+}
+
+/** Keep a text anchor in the active source region without trying to model exact glyph metrics. */
+export function clampTextAnchor(annotation, bounds, { round = true } = {}) {
+  const region = normalizedBounds(bounds);
+  const width = annotation.width;
+  const x = finite(annotation.x, 'x');
+  const y = finite(annotation.y, 'y');
+  const maxX = region.x + Math.max(0, region.width - width);
+  const maxY = region.y + Math.max(0, region.height - textBlockSize(annotation).height);
+  return {
+    x: clamp(round ? Math.round(x) : x, region.x, maxX),
+    y: clamp(round ? Math.round(y) : y, region.y, maxY),
+  };
+}
+
+/** Resize a Text box horizontally while preserving its source-pixel auto height. */
+export function resizeTextBox(annotation, handle, point, bounds, { round = true } = {}) {
+  const supported = ['top-left', 'top', 'top-right', 'right', 'bottom-right', 'bottom', 'bottom-left', 'left'];
+  if (!supported.includes(handle)) throw new RangeError(`unsupported text resize handle: ${handle}`);
+  const candidate = resizeSourceRect(annotation, handle, point, bounds, MIN_TEXT_BOX_WIDTH, { round });
+  const minimumHeight = Math.ceil(textBoxLayout({ ...annotation, ...candidate }).height);
+  if (candidate.height >= minimumHeight) return candidate;
+  if (handle.includes('top')) return { ...candidate, y: annotation.y + annotation.height - minimumHeight, height: minimumHeight };
+  return { ...candidate, height: minimumHeight };
+}
+
+export function finalizeTextBox(annotation, bounds) {
+  const width = Math.max(MIN_TEXT_BOX_WIDTH, Math.round(annotation.width));
+  const minimumHeight = Math.ceil(textBoxLayout({ ...annotation, width }).height);
+  const height = Math.max(minimumHeight, Math.round(annotation.height ?? minimumHeight));
+  const rect = finalizeSourceRect({ ...annotation, width, height }, bounds);
+  return { ...rect, height: Math.max(rect.height, minimumHeight) };
+}
+
+export function moveText(annotation, delta, bounds, { round = true } = {}) {
+  return clampTextAnchor({
+    ...annotation,
+    x: annotation.x + finite(delta.x, 'delta.x'),
+    y: annotation.y + finite(delta.y, 'delta.y'),
+  }, bounds, { round });
+}
+
 /** Common source bounds for clipping, selection, and DOM placement. */
 export function annotationBounds(annotation) {
   if (annotation?.type === 'arrow') {
@@ -185,6 +240,10 @@ export function annotationBounds(annotation) {
   if (annotation?.type === 'marker') {
     const radius = annotation.style.radius;
     return { x: annotation.x - radius, y: annotation.y - radius, width: radius * 2, height: radius * 2 };
+  }
+  if (annotation?.type === 'text') {
+    const size = textBlockSize(annotation);
+    return { x: annotation.x, y: annotation.y, ...size };
   }
   return { x: annotation.x, y: annotation.y, width: annotation.width, height: annotation.height };
 }

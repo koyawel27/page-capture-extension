@@ -271,3 +271,39 @@ Append-only; never edit or delete an entry (supersede with a new entry instead).
   annotations remain selectable but non-editable until fully visible. Alternative:
   give each tool a bitmap layer, independent history, or crop-local coordinates
   (rejected: destructive edits, inconsistent Undo/Redo, and coordinate drift).
+
+- **D030 — Stage 5 Text is a source-anchored semantic annotation with a native
+  inline editing draft.** A committed Text object stores an immutable id, a
+  top-left source-pixel anchor, explicit newline-delimited content, and one fixed
+  local style (system UI stack, 32 source px, 1.25 line height, weight 600,
+  `#111827`). The preview uses a real `<textarea>` only while editing: clicking a
+  new Text location opens and focuses it immediately; a single existing-Text click
+  selects, while a double-click (selected or not) opens and focuses editing.
+  Plain Enter inserts a newline, Ctrl+Enter is an optional explicit commit, Escape
+  discards the draft, and an outside pointer commits. New whitespace-only text cancels without history;
+  committing whitespace-only existing text deletes it. Typing, focus, caret, and
+  draft geometry are view-only; one completed create/edit/move/delete produces at
+  most one immutable document-history snapshot. Text moves through the existing
+  stable overlay draft path, has no resize handles, and Crop never rebases its
+  source geometry; partially crop-hidden Text is selectable but non-editable
+  until fully visible. DOM presentation and the shared export canvas use the same
+  font family, size, weight, line height, colour, and explicit line breaks.
+  Alternative: contenteditable/SVG text, per-keystroke history, or a bitmap text
+  layer (rejected: inconsistent keyboard semantics, noisy Undo/Redo, or
+  destructive output).
+
+- **D031 — Stage 6 separates canonical document styles from session-only
+  creation defaults in one fixed toolbar-area properties bar.** Rectangle and
+  Arrow live under an accessible Shapes menu; existing selected annotations expose
+  their stored style, while an active styleable tool with no selection exposes only
+  its independent last-used creation style. Canonical, serializable styles use the
+  compact shared palette (Red `#ef4444`, Orange `#f97316`, Yellow `#facc15`, Green
+  `#22c55e`, Blue `#2563eb`, Purple `#8b5cf6`, Black `#111827`, White `#ffffff`),
+  discrete 2/4/6/8 source-pixel strokes, curated system-safe Text fonts/sizes, and
+  deterministic Marker foreground contrast. Changing committed style creates one
+  document-history snapshot; changing only a next-object default creates none and
+  cannot affect pristine export. The DOM overlay and the existing one-canvas export
+  renderer consume the same stored style. Alternatives: floating object controls,
+  per-tool bitmap layers, arbitrary color/font/number inputs, or persistent browser
+  preferences (rejected: overlap/zoom complexity, duplicated rendering/history,
+  needless scope, and editor-session persistence outside this stage).

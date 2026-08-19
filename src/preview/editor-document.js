@@ -4,6 +4,8 @@
 // The original captured PNG remains the source of truth; future tools can add
 // commands here without duplicating the bitmap in undo/history state.
 
+import { DEFAULT_TEXT_BOX_WIDTH, DEFAULT_TEXT_BOX_HEIGHT, MIN_TEXT_BOX_WIDTH, textBoxLayout } from './editor-text-layout.js';
+
 function positiveInteger(value, name) {
   if (!Number.isInteger(value) || value <= 0) {
     throw new RangeError(`${name} must be a positive integer`);
@@ -34,17 +36,92 @@ export function withCropRect(document, cropRect) {
   });
 }
 
-/** Supported Stage 3–4 annotation types. All geometry is in source-image pixels. */
+/** Supported Stage 3–6 annotation types. All geometry is in source-image pixels. */
 export const RECTANGLE_ANNOTATION_TYPE = 'rectangle';
 export const ARROW_ANNOTATION_TYPE = 'arrow';
 export const HIGHLIGHT_ANNOTATION_TYPE = 'highlight';
 export const MARKER_ANNOTATION_TYPE = 'marker';
-export const DEFAULT_RECTANGLE_STYLE = Object.freeze({ strokeWidth: 4 });
-export const DEFAULT_ARROW_STYLE = Object.freeze({ strokeWidth: 4 });
+export const TEXT_ANNOTATION_TYPE = 'text';
+/** Compact, shared screenshot-annotation palette. Values are canonical lowercase hex. */
+export const ANNOTATION_COLORS = Object.freeze([
+  Object.freeze({ name: 'Red', value: '#ef4444' }),
+  Object.freeze({ name: 'Orange', value: '#f97316' }),
+  Object.freeze({ name: 'Yellow', value: '#facc15' }),
+  Object.freeze({ name: 'Green', value: '#22c55e' }),
+  Object.freeze({ name: 'Blue', value: '#2563eb' }),
+  Object.freeze({ name: 'Purple', value: '#8b5cf6' }),
+  Object.freeze({ name: 'Black', value: '#111827' }),
+  Object.freeze({ name: 'White', value: '#ffffff' }),
+]);
+export const ANNOTATION_COLOR_VALUES = Object.freeze(ANNOTATION_COLORS.map((color) => color.value));
+export const STROKE_WIDTHS = Object.freeze([2, 4, 6, 8]);
+export const RECTANGLE_FILL_MODES = Object.freeze(['none', 'solid']);
+export const TEXT_FONT_FAMILIES = Object.freeze(['Arial', 'Verdana', 'Georgia', 'Courier New']);
+export const TEXT_FONT_SIZES = Object.freeze([16, 20, 24, 32, 40, 48, 64]);
+
+export const DEFAULT_RECTANGLE_STYLE = Object.freeze({ strokeColor: '#ef4444', fillMode: 'none', fillColor: '#ef4444', strokeWidth: 4 });
+export const DEFAULT_ARROW_STYLE = Object.freeze({ color: '#ef4444', strokeWidth: 4 });
 export const DEFAULT_HIGHLIGHT_STYLE = Object.freeze({ color: '#facc15', opacity: 0.36 });
-export const DEFAULT_MARKER_STYLE = Object.freeze({ radius: 20, fill: '#2563eb', stroke: '#ffffff', text: '#ffffff' });
+export const DEFAULT_MARKER_STYLE = Object.freeze({ radius: 20, color: '#2563eb', text: '#ffffff' });
+// The curated families are installed-system-safe choices. They remain semantic
+// source-pixel document data, shared by the DOM preview and Canvas export.
+export const DEFAULT_TEXT_STYLE = Object.freeze({
+  fontFamily: 'Arial',
+  fontSize: 32,
+  lineHeight: 1.25,
+  fontWeight: 600,
+  color: '#111827',
+});
 export const MIN_RECTANGLE_SIZE = 8;
 export const MIN_ARROW_LENGTH = 8;
+
+/** Canonicalize partial/legacy style input without allowing arbitrary values. */
+export function normalizeAnnotationStyle(type, style = {}) {
+  switch (type) {
+    case RECTANGLE_ANNOTATION_TYPE: {
+      const input = style ?? {};
+      return freezeStyle({
+        strokeColor: supportedColor(input.strokeColor, DEFAULT_RECTANGLE_STYLE.strokeColor),
+        fillMode: RECTANGLE_FILL_MODES.includes(input.fillMode) ? input.fillMode : DEFAULT_RECTANGLE_STYLE.fillMode,
+        fillColor: supportedColor(input.fillColor, DEFAULT_RECTANGLE_STYLE.fillColor),
+        strokeWidth: supportedWidth(input.strokeWidth, DEFAULT_RECTANGLE_STYLE.strokeWidth),
+      });
+    }
+    case ARROW_ANNOTATION_TYPE:
+      return freezeStyle({
+        color: supportedColor(style?.color, DEFAULT_ARROW_STYLE.color),
+        strokeWidth: supportedWidth(style?.strokeWidth, DEFAULT_ARROW_STYLE.strokeWidth),
+      });
+    case HIGHLIGHT_ANNOTATION_TYPE:
+      return freezeStyle({
+        color: supportedColor(style?.color, DEFAULT_HIGHLIGHT_STYLE.color),
+        // Opacity is deliberately not a Stage 6 control; retain the established alpha.
+        opacity: DEFAULT_HIGHLIGHT_STYLE.opacity,
+      });
+    case MARKER_ANNOTATION_TYPE: {
+      const color = supportedColor(style?.color ?? style?.fill, DEFAULT_MARKER_STYLE.color);
+      return freezeStyle({ radius: DEFAULT_MARKER_STYLE.radius, color, text: markerTextColor(color) });
+    }
+    case TEXT_ANNOTATION_TYPE:
+      return freezeStyle({
+        fontFamily: TEXT_FONT_FAMILIES.includes(style?.fontFamily) ? style.fontFamily : DEFAULT_TEXT_STYLE.fontFamily,
+        fontSize: TEXT_FONT_SIZES.includes(style?.fontSize) ? style.fontSize : DEFAULT_TEXT_STYLE.fontSize,
+        lineHeight: DEFAULT_TEXT_STYLE.lineHeight,
+        fontWeight: DEFAULT_TEXT_STYLE.fontWeight,
+        color: supportedColor(style?.color, DEFAULT_TEXT_STYLE.color),
+      });
+    default: throw new RangeError(`unsupported annotation type: ${type}`);
+  }
+}
+
+/** Deterministic foreground for readable numbered markers in preview and export. */
+export function markerTextColor(color) {
+  const hex = supportedColor(color, DEFAULT_MARKER_STYLE.color).slice(1);
+  const red = Number.parseInt(hex.slice(0, 2), 16);
+  const green = Number.parseInt(hex.slice(2, 4), 16);
+  const blue = Number.parseInt(hex.slice(4, 6), 16);
+  return (red * 0.299 + green * 0.587 + blue * 0.114) >= 160 ? '#111827' : '#ffffff';
+}
 
 /**
  * Freeze and validate a Rectangle in original source-image pixels. Annotation
@@ -56,15 +133,11 @@ export function createRectangleAnnotation({ id, x, y, width, height, style = DEF
   if (geometry.width < MIN_RECTANGLE_SIZE || geometry.height < MIN_RECTANGLE_SIZE) {
     throw new RangeError(`rectangle must be at least ${MIN_RECTANGLE_SIZE}px in each dimension`);
   }
-  const strokeWidth = style?.strokeWidth;
-  if (!Number.isInteger(strokeWidth) || strokeWidth <= 0) {
-    throw new RangeError('rectangle strokeWidth must be a positive integer');
-  }
   return Object.freeze({
     id,
     type: RECTANGLE_ANNOTATION_TYPE,
     ...geometry,
-    style: Object.freeze({ strokeWidth }),
+    style: normalizeAnnotationStyle(RECTANGLE_ANNOTATION_TYPE, style),
   });
 }
 
@@ -74,7 +147,7 @@ export function createHighlightAnnotation({ id, x, y, width, height, style = DEF
   if (geometry.width < MIN_RECTANGLE_SIZE || geometry.height < MIN_RECTANGLE_SIZE) {
     throw new RangeError(`highlight must be at least ${MIN_RECTANGLE_SIZE}px in each dimension`);
   }
-  const nextStyle = freezeHighlightStyle(style);
+  const nextStyle = normalizeAnnotationStyle(HIGHLIGHT_ANNOTATION_TYPE, style);
   return Object.freeze({ id: annotationId(id), type: HIGHLIGHT_ANNOTATION_TYPE, ...geometry, style: nextStyle });
 }
 
@@ -83,17 +156,24 @@ export function createArrowAnnotation({ id, x1, y1, x2, y2, style = DEFAULT_ARRO
   const endpoints = freezeArrowEndpoints({ x1, y1, x2, y2 }, document);
   const length = Math.hypot(endpoints.x2 - endpoints.x1, endpoints.y2 - endpoints.y1);
   if (length < MIN_ARROW_LENGTH) throw new RangeError(`arrow must be at least ${MIN_ARROW_LENGTH}px long`);
-  const strokeWidth = style?.strokeWidth;
-  if (!Number.isInteger(strokeWidth) || strokeWidth <= 0) throw new RangeError('arrow strokeWidth must be a positive integer');
-  return Object.freeze({ id: annotationId(id), type: ARROW_ANNOTATION_TYPE, ...endpoints, style: Object.freeze({ strokeWidth }) });
+  return Object.freeze({ id: annotationId(id), type: ARROW_ANNOTATION_TYPE, ...endpoints, style: normalizeAnnotationStyle(ARROW_ANNOTATION_TYPE, style) });
 }
 
 /** A marker's x/y is its source-pixel center and its number is explicit document state. */
 export function createMarkerAnnotation({ id, x, y, number, style = DEFAULT_MARKER_STYLE }, document) {
-  const nextStyle = freezeMarkerStyle(style);
+  const nextStyle = normalizeAnnotationStyle(MARKER_ANNOTATION_TYPE, style);
   if (!Number.isInteger(number) || number < 1) throw new RangeError('marker number must be a positive integer');
   const point = freezeMarkerCenter({ x, y }, nextStyle.radius, document);
   return Object.freeze({ id: annotationId(id), type: MARKER_ANNOTATION_TYPE, ...point, number, style: nextStyle });
+}
+
+/** Text uses a top-left source-pixel anchor and explicit newline-delimited content. */
+export function createTextAnnotation({ id, x, y, width = DEFAULT_TEXT_BOX_WIDTH, height = DEFAULT_TEXT_BOX_HEIGHT, text, style = DEFAULT_TEXT_STYLE }, document) {
+  const nextStyle = normalizeAnnotationStyle(TEXT_ANNOTATION_TYPE, style);
+  const content = textContent(text);
+  const minimumHeight = textBoxLayout({ x, y, width, text: content, style: nextStyle }).height;
+  const anchor = freezeTextAnchor({ x, y, width, height: Math.max(height, Math.ceil(minimumHeight)) }, document);
+  return Object.freeze({ id: annotationId(id), type: TEXT_ANNOTATION_TYPE, ...anchor, text: content, style: nextStyle });
 }
 
 /** The next marker number never renumbers existing document objects. */
@@ -119,7 +199,13 @@ export function withUpdatedAnnotation(document, id, changes) {
   if (!document) throw new TypeError('document is required');
   const current = document.annotations.find((item) => item.id === id);
   if (!current) return document;
-  const next = freezeAnnotation({ ...current, ...changes, id: current.id, type: current.type }, document);
+  const next = freezeAnnotation({
+    ...current,
+    ...changes,
+    style: changes?.style ? { ...current.style, ...changes.style } : current.style,
+    id: current.id,
+    type: current.type,
+  }, document);
   return Object.freeze({
     ...document,
     annotations: Object.freeze(document.annotations.map((item) => (item.id === id ? next : item))),
@@ -171,20 +257,30 @@ function freezeMarkerCenter({ x, y } = {}, radius, document) {
   return Object.freeze({ x, y });
 }
 
-function freezeHighlightStyle(style) {
-  const { color, opacity } = style ?? {};
-  if (typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color)) throw new RangeError('highlight color must be a six-digit hex string');
-  if (!(opacity > 0 && opacity <= 1) || !Number.isFinite(opacity)) throw new RangeError('highlight opacity must be in (0, 1]');
-  return Object.freeze({ color, opacity });
+function freezeTextAnchor({ x, y, width, height } = {}, document) {
+  if (![x, y, width, height].every(Number.isInteger)) throw new RangeError('text box must use integer source pixels');
+  if (x < 0 || y < 0 || width < MIN_TEXT_BOX_WIDTH || height <= 0 || x + width > document.imageWidth || y + height > document.imageHeight) {
+    throw new RangeError('text box must stay within the source image bounds and minimum width');
+  }
+  return Object.freeze({ x, y, width, height });
 }
 
-function freezeMarkerStyle(style) {
-  const { radius, fill, stroke, text } = style ?? {};
-  if (!Number.isInteger(radius) || radius < 8) throw new RangeError('marker radius must be an integer >= 8');
-  for (const [name, value] of Object.entries({ fill, stroke, text })) {
-    if (typeof value !== 'string' || !/^#[0-9a-f]{6}$/i.test(value)) throw new RangeError(`marker ${name} must be a six-digit hex string`);
-  }
-  return Object.freeze({ radius, fill, stroke, text });
+function textContent(text) {
+  if (typeof text !== 'string' || !text.trim()) throw new RangeError('text must contain non-whitespace content');
+  return text;
+}
+
+function supportedColor(value, fallback) {
+  const normalized = typeof value === 'string' ? value.toLowerCase() : '';
+  return ANNOTATION_COLOR_VALUES.includes(normalized) ? normalized : fallback;
+}
+
+function supportedWidth(value, fallback) {
+  return STROKE_WIDTHS.includes(value) ? value : fallback;
+}
+
+function freezeStyle(style) {
+  return Object.freeze(style);
 }
 
 function freezeAnnotation(annotation, document) {
@@ -193,6 +289,7 @@ function freezeAnnotation(annotation, document) {
     case HIGHLIGHT_ANNOTATION_TYPE: return createHighlightAnnotation(annotation, document);
     case ARROW_ANNOTATION_TYPE: return createArrowAnnotation(annotation, document);
     case MARKER_ANNOTATION_TYPE: return createMarkerAnnotation(annotation, document);
+    case TEXT_ANNOTATION_TYPE: return createTextAnnotation(annotation, document);
     default: throw new RangeError(`unsupported annotation type: ${annotation?.type}`);
   }
 }

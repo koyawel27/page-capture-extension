@@ -1,10 +1,16 @@
 # HANDOFF
 
 Read this first. Written so a fresh engineering session (human or AI) can continue
-without any prior conversation. Last updated: 2026-08-17, Stage 4 shared annotations.
+without any prior conversation. Last updated: 2026-08-19, Stage 5/6 owner acceptance.
 
-**Phase A status: owner-accepted for the normal capture workflow.** All automated
-tests green: **74/74 unit, 23/23 end-to-end** (headless Edge 151, Windows 10, DPR 1).
+**Phase A status: owner-accepted for the normal capture workflow.** Current focused
+unit result: **97/97**. The latest complete E2E result is **27/27** in headless
+Microsoft Edge/Chromium 151 on Windows, DPR 1. The test-only launch uses
+`--headless=new --disable-gpu --no-sandbox` because this managed Windows runtime
+otherwise terminates its GPU process before DevTools/CDP startup. This is automated
+evidence only; owner real-Chrome validation now also covers Stage 5 Text Box and
+the refined Stage 6 Editor UI + Style Foundation. Physical HiDPI/DPR > 1 remains
+unverified.
 Real-Chrome owner validation has PASSED for extension loading, popup rendering,
 the previously affected full-page capture, scrollbar removal, right-edge content,
 stitching/final content, scroll restoration, Chrome 100%/80%/125% zoom, preview
@@ -47,6 +53,18 @@ and editor-UI exclusion from exports passed. Existing Rectangle interaction and
 visible/full-page capture with scrollbar cleanup remained working. This does not
 validate physical HiDPI/DPR > 1.
 
+**Stage 5 Text Box and refined Stage 6 Editor UI + Style Foundation are now
+owner-accepted in real Google Chrome.** The owner confirmed that existing Text
+can be physically double-clicked into inline editing; Text creation, editing,
+outside-click commit, Escape cancel, movement, the full 2D bounding box, all
+eight resize handles, width-driven wrapping without font-size scaling, manual
+extra Text-box height, minimum content height, and Text style controls all pass.
+Tool-owned compact popovers, Shapes/Highlight/Marker/Text menus, viewport
+containment, accessible color swatches, and clear active/current-tool state also
+pass. Rectangle, Arrow, Highlight, Marker, Crop, Undo/Redo, Copy, Download, and
+mixed styled-annotation export remain functional. This is browser-zoom evidence
+only; physical HiDPI/DPR > 1 remains unverified. No Stage 7 work has begun.
+
 ## Current architecture (short version)
 
 Manifest V3, no build step, no dependencies, loads as-is. Four contexts:
@@ -85,7 +103,7 @@ Key implementation assumptions (do not "simplify" these — each is load-bearing
 - Page state is restored **before** stitching (D017); window resize mid-capture
   aborts (D018); a mid-capture closed/navigated tab is `PAGE_UNLOADED` (D022).
 
-## Proven automatically (23 e2e + 74 unit; see TEST_MATRIX.md)
+## Proven automatically (27 e2e + 97 unit; see TEST_MATRIX.md)
 
 Visible & full-page capture incl. a pixel-verified 10,564 px acceptance page,
 exact-fit and 1 px-remainder pages, mid-capture page growth, CSS smooth-scroll
@@ -104,17 +122,20 @@ The editor is unit-verified for neutral document state, separate fit/custom view
 state, actual-size identity and fractional-zoom transforms on tall images, crop
 normalization/clamping/move/resize, Rectangle creation/continuous move/eight-handle
 resize/delete, Arrow endpoint/minimum-length geometry, Highlight rectangle geometry,
-Numbered Marker numbering/center geometry, document-only history, reset/redo
+Numbered Marker numbering/center geometry, fixed-style Text source anchors/explicit
+newlines/editing geometry, document-only history, reset/redo
 invalidation, and pristine/edited export boundaries. The real-preview E2E covers
 Crop → Apply → export → 100% → Undo → Redo; Rectangle
-creation/selection/history/crop clipping/export; and a mixed Arrow/Highlight/Marker
+creation/selection/history/crop clipping/export; a mixed Arrow/Highlight/Marker
 workflow including Crop/Reset, marker deletion/recreation numbering, Undo/Redo, and
 flattened export. It also covers Fit/125% intermediate draft positions, pointer
 delivery outside the object, and creation plus continuous movement after scrolling a
-tall full-page preview. Owner manual validation now confirms Phase A through Stage 4;
-physical HiDPI/DPR > 1 remains unverified.
+tall full-page preview; and Text creation, multiline keyboard isolation, edit/move,
+history, Crop/Reset, tall scrolling, and flattened export. Owner manual validation
+now confirms Phase A through the owner-accepted Stage 6 foundation, including Stage
+5 Text Box behavior. Physical HiDPI/DPR > 1 remains unverified.
 
-## Manually verified in real Chrome (owner, 2026-08-17)
+## Manually verified in real Chrome (owner, latest report)
 
 Extension loads unpacked; popup renders; visible-area capture and preview render;
 the previously affected real webpage passes full-page capture with no native
@@ -130,6 +151,17 @@ Arrow, Highlight, and Numbered Marker owner validation also passed: creation,
 selection, movement, endpoint/handle editing, stable marker numbering, mixed-type
 history, Crop clipping/reset, tall/scrolled alignment, Fit/100%/125% behavior,
 Download, Copy, and editor-UI exclusion from exports.
+
+**Stage 5 Text Box and refined Stage 6 Editor UI + Style Foundation:** the owner
+confirmed physical double-click editing of existing Text in real Google Chrome,
+along with Text creation, editing, outside-click commit, Escape cancel, movement,
+full 2D bounding-box interaction, all eight resize handles, wrapping without
+font-size scaling, manual extra height, minimum content height, and Text style
+controls. Compact tool-owned popovers, Shapes/Highlight/Marker/Text menus,
+viewport containment, accessible swatches, and clear active/current-tool state
+also passed. Rectangle, Arrow, Highlight, Marker, Crop, Undo/Redo, Copy,
+Download, and mixed styled-annotation export remained functional. Physical
+HiDPI/DPR > 1 remains unverified.
 
 ## Manually UNVERIFIED (highest-priority next tests, in order)
 
@@ -173,8 +205,8 @@ size on claim → bounded error card, never partial output.
 ## Commands
 
 ```bash
-node --test "tests/unit/*.test.js"   # unit tests (74) — run from repo root
-node tools/e2e/run-e2e.js            # e2e suite (23) — needs Edge or Chrome installed
+node --test "tests/unit/*.test.js"   # unit tests (97) — run from repo root
+node tools/e2e/run-e2e.js            # e2e suite (27) — needs Edge or Chrome installed
 node tools/generate-icons.js         # regenerate icons/ (rarely needed)
 ```
 
@@ -185,15 +217,28 @@ After ANY change to `manifest.json` or files under `src/`, press the extension's
 reload (↻) icon on its card. Test artifacts live in `tests/e2e/.artifacts/`
 (generated, gitignored) — the shipping build is the repo root itself.
 
-## Phase B — Editor Stage 4 (current state)
+## Phase B — Editor Stage 6 (owner-accepted; Stage 7 not started)
+
+The Stage 6 owner review requested a compact revision: styles now live in compact,
+tool-anchored popovers rather than a permanent second row or generic Options button.
+The popovers use vertical form rows, an 4-by-2 shared-color grid, and viewport-margin
+collision placement (below their trigger where possible, otherwise above/clamped).
+The active tool stays highlighted after a popover closes. Text is now a source-pixel
+width-bounded box `{x, y, width, text, style}` with automatic wrapped height;
+width changes reflow text without scaling its font. A delegated two-click pointer
+candidate replaces reliance on native `dblclick` after selection rerendering, and
+the owner has now confirmed that candidate's physical double-click editing of
+existing Text in real Chrome.
 
 Phase A's normal capture workflow and Editor Stages 1–3 are owner-accepted in real
-Chrome. Stage 4 adds fixed-style Arrow, rectangular translucent Highlight, and
-Numbered Marker annotations downstream of the claimed artifact. `editor-document.js`
+Chrome. Stages 1–4 are owner-accepted. Stage 5 Text Box and refined Stage 6 Editor
+UI + Style Foundation are now owner-accepted in real Chrome. Physical HiDPI/DPR > 1
+remains unverified; no Stage 7 work has begun.
+`editor-document.js`
 stores immutable source-pixel `cropRect` plus typed annotation objects;
 `editor-history.js` stores tiny document snapshots only; `editor-view-state.js`
 keeps zoom/tool/selection/drafts out of history; `editor-geometry.js` centralizes box,
-arrow, and marker geometry; and `editor-export.js` keeps pristine exports direct while
+arrow, marker, and Text-anchor geometry; and `editor-export.js` keeps pristine exports direct while
 the preview creates one temporary flattened canvas for every edited Download/Copy.
 
 Arrow stores endpoints; Highlight stores a normalized rectangle with fixed translucent
@@ -202,7 +247,13 @@ fill; Marker stores a center, radius, and immutable number. New marker numbers a
 drafts and annotation drafts are not document edits. Crop Apply/Reset and every
 completed annotation create/move/resize/delete add exactly one history entry.
 Rectangle, Arrow, and Highlight are one-shot tools that return to Select with the new
-object selected; Marker placement also returns to Select. Crop never changes source
+object selected; Marker placement also returns to Select. Text uses a top-left
+source-pixel anchor and explicit `\n` line breaks. Its real inline textarea is
+draft-only: Enter creates a newline, Ctrl+Enter commits, Escape cancels, and outside
+pointer commits; typing never creates history. Empty new text cancels; committing an
+empty existing Text deletes it. Text has an explicit source-pixel bounding box with
+eight resize handles; width reflows wrapped lines while manual extra height is retained.
+Crop never changes source
 geometry: it clips annotations in preview/export; an object partly hidden by a crop
 is selectable but intentionally non-editable until the crop is expanded or reset.
 The capture-to-preview/editor contract remains unchanged: visible-area root-gutter
@@ -214,14 +265,27 @@ pointer capture. Drafts can use fractional source coordinates for smooth Fit/cus
 zoom motion; source-pixel rounding happens only at the single pointer-up
 document/history commit.
 
-Stage 4 passed the complete automated suite (74 unit, 23 E2E) and is now owner-
-validated in real Chrome. Treat physical HiDPI/DPR > 1 as unverified for all editor
-stages; browser zoom is not equivalent evidence. Do not begin Stage 5 without
-explicit direction.
+Stage 6 groups Rectangle and Arrow in an accessible Shapes menu and opens compact
+contextual options beside the selected tool. Selected annotations edit document style and receive one
+Undo/Redo snapshot per discrete selection; an active styleable tool with no selection
+edits only its independent session-lifetime next-object default. The shared palette is
+Red `#ef4444`, Orange `#f97316`, Yellow `#facc15`, Green `#22c55e`, Blue `#2563eb`,
+Purple `#8b5cf6`, Black `#111827`, and White `#ffffff`. Rectangle supports stroke,
+None/Solid fill, and 2/4/6/8 px stroke; Arrow color and 2/4/6/8 px stroke; Highlight
+color with fixed 0.36 alpha; Marker color with deterministic black/white number
+contrast; and Text Arial/Verdana/Georgia/Courier New, 16/20/24/32/40/48/64 px, and
+color. Preview and the shared flattened export renderer use the same document style.
+Tool-default changes never edit a document or invalidate pristine direct-PNG export.
+
+The latest focused unit result is 97/97 and the latest complete E2E report is 27/27.
+Owner real-Chrome validation now accepts Stage 5 Text Box and refined Stage 6 UI +
+Style Foundation; the candidate double-click fix is owner-confirmed and M-30/M-31
+are PASS. Physical HiDPI/DPR > 1 remains unverified; browser zoom is not equivalent
+evidence. No Stage 7 work has begun.
 
 ## Files to read first (in order)
 
-1. `HANDOFF.md` (this file) → `PROJECT_BRIEF.md` → `DECISIONS.md` (D001–D029)
+1. `HANDOFF.md` (this file) → `PROJECT_BRIEF.md` → `DECISIONS.md` (D001–D031)
 2. `CAPTURE_ENGINE_SPEC.md` → `src/background/capture-job.js`
 3. `src/content/capture-bridge.js` → `src/background/stitcher.js`
 4. `src/background/capture-store.js` → `src/preview/preview.js` → `src/preview/editor-document.js` → `src/preview/editor-geometry.js`

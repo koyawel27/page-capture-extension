@@ -37,11 +37,13 @@ flowchart LR
 | `src/background/capture-store.js` | service worker | Capture artifact buffer: memory Map + `chrome.storage.session` mirror (survives worker restarts), TTL/capacity bounds, release-on-preview-close (D020) |
 | `src/background/stitcher.js` | service worker | Pixel work: decode segment PNGs, derive scale, stitch on `OffscreenCanvas`, encode PNG data URL |
 | `src/content/capture-bridge.js` | content script (injected on demand) | Measure page; preserve/restore scroll state; force instant scrolling; scroll-and-settle with actual-position reporting |
-| `src/preview/preview.{html,js,css}` | extension page | Render capture; zoom/fit/100%; Crop plus Rectangle, Arrow, Highlight, and Numbered Marker interaction overlays; PNG download; clipboard copy; truncation/error notices |
-| `src/preview/editor-document.js` | extension page + Node tests | Immutable semantic document in original image pixels (`cropRect`, annotations); never owns bitmap data |
+| `src/preview/preview.{html,js,css}` | extension page | Render capture; zoom/fit/100%; fixed toolbar, Shapes menu, contextual properties, Crop and annotation overlays; PNG download; clipboard copy; notices |
+| `src/preview/editor-document.js` | extension page + Node tests | Immutable semantic document in original image pixels (`cropRect`, styled annotations); canonical palette/style validation; never owns bitmap data |
+| `src/preview/editor-tool-defaults.js` | extension page + Node tests | Session-only, per-annotation-type last-used creation styles; intentionally separate from document/history |
+| `src/preview/editor-text-layout.js` | extension page + Node tests | Shared source-pixel Text-box wrapping and automatic-height semantics for preview geometry and Canvas export |
 | `src/preview/editor-history.js` | extension page + Node tests | Linear immutable snapshots of document state only; no image/view/draft data |
 | `src/preview/editor-view-state.js` | extension page + Node tests | Ephemeral fit/zoom, active-tool, selection, and pointer-draft state, separate from the document |
-| `src/preview/editor-geometry.js` | extension page + Node tests | Central image-pixel ↔ viewport coordinate transforms plus normalized/clamped source-geometry move/resize math for boxes, arrows, and markers |
+| `src/preview/editor-geometry.js` | extension page + Node tests | Central image-pixel ↔ viewport coordinate transforms plus normalized/clamped source-geometry move/resize math for boxes, arrows, markers, and Text anchors/bounds |
 | `src/preview/editor-export.js` | extension page + Node tests | Export boundary; pristine documents return the original PNG data URL without decode/canvas work; any crop or annotation delegates to one flattened renderer |
 | `src/shared/messages.js` | all extension contexts | Message type constants |
 | `src/shared/capture-plan.js` | SW + Node tests | Pure planning math (scroll targets, canvas size, limits) |
@@ -96,14 +98,20 @@ bitmap includes that gutter. It does not prepare, scroll, or alter page layout.
 - Preview reads `?id=<captureId>` (or `?error=<code>`), claims the artifact,
   creates a neutral editor document, and renders it with zoom (fit/100%/±/keyboard),
   shows dimensions, size, source, and duration. Crop and annotation drafts
-  (Rectangle, Arrow, Highlight, and Numbered Marker) are manipulated in original-
+  (Rectangle, Arrow, Highlight, Numbered Marker, and Text) are manipulated in original-
   image pixels; Crop Apply/Reset and each completed annotation create/move/resize/
   delete add one document snapshot. Selection, tool choice, and drafts stay out of
   history. Active annotation drafts are rendered directly against the stable
   overlay under pointer capture, retaining fractional live coordinates through
   Fit/custom zoom and finalizing to integer source pixels only at commit. A
   committed crop clips the source image and annotations without rebasing either
-  object's stored coordinates.
+  object's stored coordinates. Text uses a temporary native textarea for keyboard
+  editing only; its source anchor/content/style are committed once. Stage 6 uses a
+  compact tool-anchored options popover: selected-object changes update document state and
+  history, while no-selection changes update only session tool defaults. Its vertical
+  form keeps the shared palette in a 4-by-2 grid and uses viewport-margin collision
+  placement (below the trigger where possible, otherwise above/clamped). The DOM and
+  Canvas renderer share the same canonical annotation styles and line breaks.
 - Download: `<a download>` with the data URL (no `downloads` permission, D011).
 - Copy: `navigator.clipboard.write` with a `ClipboardItem` (requires the
   `clipboardWrite` permission for reliability without focus quirks).

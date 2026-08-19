@@ -23,10 +23,16 @@
 
       <div class="toolbar-group editor-controls" aria-label="Editor controls">
         <button id="btn-select" class="btn" title="Select and edit annotations">Select</button>
-        <button id="btn-rectangle" class="btn" title="Draw a rectangle">Rectangle</button>
-        <button id="btn-arrow" class="btn" title="Draw an arrow">Arrow</button>
-        <button id="btn-highlight" class="btn" title="Draw a rectangular highlight">Highlight</button>
-        <button id="btn-marker" class="btn" title="Place a numbered marker">Marker</button>
+        <div class="shapes-menu-wrap">
+          <button id="btn-shapes" class="btn" title="Choose a shape tool" aria-haspopup="menu" aria-expanded="false" aria-controls="shapes-menu">Shapes <span aria-hidden="true">▾</span></button>
+          <div id="shapes-menu" class="shapes-menu" role="menu" aria-label="Shapes" hidden>
+            <button id="btn-rectangle" class="btn" role="menuitem" title="Draw a rectangle">Rectangle</button>
+            <button id="btn-arrow" class="btn" role="menuitem" title="Draw an arrow">Arrow</button>
+          </div>
+        </div>
+        <button id="btn-highlight" class="btn" title="Highlight options" aria-haspopup="dialog" aria-expanded="false">Highlight ▾</button>
+        <button id="btn-marker" class="btn" title="Marker options" aria-haspopup="dialog" aria-expanded="false">Marker ▾</button>
+        <button id="btn-text" class="btn" title="Text options" aria-haspopup="dialog" aria-expanded="false">Text ▾</button>
         <button id="btn-crop" class="btn">Crop</button>
         <button id="btn-undo" class="btn icon-btn" title="Undo crop (Ctrl+Z)" aria-label="Undo crop" disabled>↶</button>
         <button id="btn-redo" class="btn icon-btn" title="Redo crop (Ctrl+Shift+Z or Ctrl+Y)" aria-label="Redo crop" disabled>↷</button>
@@ -42,6 +48,11 @@
       </div>
     </header>
 
+    <section id="options-popover" class="options-popover" aria-label="Tool or annotation options" hidden>
+      <span id="options-context" class="properties-context"></span>
+      <div id="property-controls" class="property-controls"></div>
+    </section>
+
     <div id="truncated-note" class="notice" hidden></div>
 
     <main id="viewport" class="viewport" tabindex="0">
@@ -50,6 +61,7 @@
           <img id="shot" alt="Captured screenshot" hidden />
           <div id="editor-overlay" class="editor-overlay" aria-hidden="true" hidden>
             <div id="annotation-layer" class="annotation-layer" aria-hidden="true"></div>
+            <textarea id="text-editor" class="text-editor" aria-label="Annotation text" wrap="soft" spellcheck="false" hidden></textarea>
             <div id="crop-selection" class="crop-selection" hidden>
               <span class="crop-handle handle-top-left" data-crop-handle="top-left"></span>
               <span class="crop-handle handle-top" data-crop-handle="top"></span>

@@ -10,8 +10,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { spawn, execSync } from 'node:child_process';
 import { existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { createHash } from 'node:crypto';
-import { dirname, extname, join, normalize } from 'node:path';
+import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { buildTestExtension, ROOT } from './build-test-extension.js';
@@ -36,13 +35,6 @@ function findBrowser() {
     if (existsSync(candidate)) return candidate;
   }
   throw new Error('No Chromium browser found for e2e (looked for Edge and Chrome).');
-}
-
-/** Chrome derives an unpacked extension's id from the SHA-256 of its absolute path. */
-function extensionIdFromPath(path) {
-  const normalized = normalize(path).replace(/^[A-Z]:/, (m) => m[0].toLowerCase());
-  const hash = createHash('sha256').update(normalized, 'utf8').digest('hex');
-  return [...hash.slice(0, 32)].map((c) => String.fromCharCode(97 + parseInt(c, 16))).join('');
 }
 
 function startFixtureServer() {
@@ -173,6 +165,10 @@ function launchBrowser(browserPath, extDir, userDataDir) {
   const args = [
     '--headless=new',
     '--disable-gpu',
+    // This managed Windows environment cannot initialize the sandboxed GPU
+    // process; the test-only headless browser needs the normal renderer/CDP
+    // path, so disable the sandbox instead of using in-process GPU mode.
+    '--no-sandbox',
     '--no-first-run',
     '--no-default-browser-check',
     // Reduce Edge first-run noise (a mid-run sync-consent tab steals tab activation
@@ -207,16 +203,22 @@ function launchBrowser(browserPath, extDir, userDataDir) {
 }
 
 async function cdpJson(cdpPort, path, method = 'GET') {
-  const res = await fetch(`http://127.0.0.1:${cdpPort}${path}`, { method });
-  if (!res.ok) throw new Error(`CDP ${method} ${path} -> ${res.status} ${await res.text()}`);
-  return res.json();
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5000);
+  try {
+    const res = await fetch(`http://127.0.0.1:${cdpPort}${path}`, { method, signal: controller.signal });
+    if (!res.ok) throw new Error(`CDP ${method} ${path} -> ${res.status} ${await res.text()}`);
+    return res.json();
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 async function waitForExtension(cdpPort) {
   // Edge bundles its own extensions, so match OUR service worker by its unique path
   // instead of grabbing the first chrome-extension:// target.
   const marker = '/src/background/service-worker.js';
-  const deadline = Date.now() + 30000;
+  const deadline = Date.now() + 8000;
   while (Date.now() < deadline) {
     try {
       const targets = await cdpJson(cdpPort, '/json/list');
@@ -227,15 +229,17 @@ async function waitForExtension(cdpPort) {
     }
     await sleep(500);
   }
-  throw new Error('PageCapture service worker target never appeared');
+  throw new Error('PageCapture service worker target never appeared in CDP target list');
 }
 
-/** Navigate an existing page target via CDP WebSocket (Node's native WebSocket). */
-async function cdpNavigate(wsUrl, targetUrl) {
-  const ws = new WebSocket(wsUrl);
+/** Create a page target via the browser-level CDP WebSocket. */
+async function cdpCreateTarget(cdpPort, targetUrl) {
+  const version = await cdpJson(cdpPort, '/json/version');
+  const ws = new WebSocket(version.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => {
-    ws.onopen = resolve;
-    ws.onerror = () => reject(new Error('CDP websocket connect failed'));
+    const timeout = setTimeout(() => reject(new Error('CDP websocket connect timed out')), 5000);
+    ws.onopen = () => { clearTimeout(timeout); resolve(); };
+    ws.onerror = () => { clearTimeout(timeout); reject(new Error('CDP websocket connect failed')); };
   });
   let msgId = 0;
   const pending = new Map();
@@ -247,16 +251,22 @@ async function cdpNavigate(wsUrl, targetUrl) {
     }
   };
   const send = (method, params = {}) =>
-    new Promise((resolve) => {
+    new Promise((resolve, reject) => {
       const id = ++msgId;
-      pending.set(id, resolve);
+      const timeout = setTimeout(() => {
+        pending.delete(id);
+        reject(new Error(`CDP command timed out: ${method}`));
+      }, 5000);
+      pending.set(id, (message) => { clearTimeout(timeout); resolve(message); });
       ws.send(JSON.stringify({ id, method, params }));
     });
   try {
-    await send('Page.enable');
-    const nav = await send('Page.navigate', { url: targetUrl });
-    if (nav.error) throw new Error(`Page.navigate error: ${nav.error.message}`);
-    return nav.result ?? {};
+    const created = await send('Target.createTarget', { url: targetUrl });
+    if (created.error) throw new Error(`Target.createTarget error: ${created.error.message}`);
+    if (!created.result?.targetId) throw new Error('Target.createTarget returned no target id');
+    const activated = await send('Target.activateTarget', { targetId: created.result.targetId });
+    if (activated.error) throw new Error(`Target.activateTarget error: ${activated.error.message}`);
+    return created.result.targetId;
   } finally {
     ws.close();
   }
@@ -266,12 +276,9 @@ async function openRunnerPage(cdpPort, runnerUrl) {
   // Sweep Edge first-run tabs (sync-consent dialog etc.) that steal tab activation.
   await closeInterferenceTabs(cdpPort);
 
-  // /json/new silently downgrades chrome-extension:// navigations to about:blank,
-  // so navigate the initial blank tab over the CDP websocket instead.
-  const targets = await cdpJson(cdpPort, '/json/list');
-  const page = targets.find((t) => t.type === 'page' && t.url === 'about:blank');
-  if (!page?.webSocketDebuggerUrl) throw new Error('no blank page target to navigate');
-  await cdpNavigate(page.webSocketDebuggerUrl, runnerUrl);
+  // Target.createTarget preserves chrome-extension:// URLs in headless Edge;
+  // navigating the initial about:blank page can return ERR_BLOCKED_BY_CLIENT.
+  await cdpCreateTarget(cdpPort, runnerUrl);
 
   const deadline = Date.now() + 15000;
   while (Date.now() < deadline) {
@@ -283,7 +290,7 @@ async function openRunnerPage(cdpPort, runnerUrl) {
   await closeInterferenceTabs(cdpPort);
   const list = await cdpJson(cdpPort, '/json/list');
   if (!list.some((t) => t.url.includes('runner.html'))) {
-    throw new Error('runner.html target never appeared after navigation');
+    throw new Error('runner.html target never appeared after Target.createTarget');
   }
 }
 
