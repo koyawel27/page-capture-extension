@@ -1,16 +1,20 @@
 # HANDOFF
 
 Read this first. Written so a fresh engineering session (human or AI) can continue
-without any prior conversation. Last updated: 2026-08-19, Stage 7 owner acceptance.
+without any prior conversation. Last updated: 2026-08-19, Stage 8 owner-accepted and
+left intentionally uncommitted for handoff.
 
-**Phase A status: owner-accepted for the normal capture workflow.** Current focused
-unit result: **104/104**. The latest complete E2E result is **29/29** in headless
-Microsoft Edge/Chromium 151 on Windows, DPR 1. The test-only launch uses
+**Phase A status: owner-accepted for the normal capture workflow.** Current full
+unit result: **112/112**. The latest full E2E run is **31/31** in headless
+Microsoft Edge/Chromium 151 on Windows, DPR 1. The prior Stage 5 Text core
+continuous-move failure was a test-harness state-synchronization issue: selecting
+an unselected Text reveals the Delete control and changes Fit zoom, so the corrected
+harness settles selection before dragging. The test-only launch uses
 `--headless=new --disable-gpu --no-sandbox` because this managed Windows runtime
 otherwise terminates its GPU process before DevTools/CDP startup. This is automated
 evidence only; owner real-Chrome validation now also covers Stage 5 Text Box, the
-refined Stage 6 Editor UI + Style Foundation, and Stage 7 Line + Ellipse. Physical
-HiDPI/DPR > 1 remains unverified.
+refined Stage 6 Editor UI + Style Foundation, Stage 7 Line + Ellipse, and Stage 8
+Privacy Tools. Physical HiDPI/DPR > 1 remains unverified.
 Real-Chrome owner validation has PASSED for extension loading, popup rendering,
 the previously affected full-page capture, scrollbar removal, right-edge content,
 stitching/final content, scroll restoration, Chrome 100%/80%/125% zoom, preview
@@ -79,7 +83,8 @@ Manifest V3, no build step, no dependencies, loads as-is. Four contexts:
   ACTUAL settled scroll position per segment.
 - **Preview page** (`src/preview/`) — claims the artifact, zoom/fit/100 %, and
   hosts the non-destructive editor: source-pixel Crop, Rectangle, Ellipse, Line,
-  Arrow, rectangular Highlight, Numbered Marker, and Text document objects; separate
+  Arrow, rectangular Highlight, Numbered Marker, Text, Blur, Pixelate, and Redact
+  document objects; separate
   tool/selection view state; centralized image-pixel geometry; interaction overlays;
   and document-only history. The original PNG remains immutable; pristine PNG
   download/copy remains direct, while any crop or annotation flattens through one
@@ -104,7 +109,7 @@ Key implementation assumptions (do not "simplify" these — each is load-bearing
 - Page state is restored **before** stitching (D017); window resize mid-capture
   aborts (D018); a mid-capture closed/navigated tab is `PAGE_UNLOADED` (D022).
 
-## Proven automatically (29 e2e + 104 unit; see TEST_MATRIX.md)
+## Proven automatically (112 unit; 31/31 E2E; see TEST_MATRIX.md)
 
 Visible & full-page capture incl. a pixel-verified 10,564 px acceptance page,
 exact-fit and 1 px-remainder pages, mid-capture page growth, CSS smooth-scroll
@@ -132,10 +137,15 @@ workflow including Crop/Reset, marker deletion/recreation numbering, Undo/Redo, 
 flattened export. It also covers Fit/125% intermediate draft positions, pointer
 delivery outside the object, and creation plus continuous movement after scrolling a
 tall full-page preview; Text creation, multiline keyboard isolation, edit/move,
-history, Crop/Reset, tall scrolling, and flattened export; and Stage 7 Shapes menu,
-Line/Ellipse interaction, crop/reset, tall source alignment, and mixed export.
-Owner manual validation now confirms Phase A through the owner-accepted Stage 7
-foundation, including Stage 5 Text Box behavior and the Line/Ellipse Shapes family.
+history, Crop/Reset, tall scrolling, and flattened export; Stage 7 Shapes menu,
+Line/Ellipse interaction, crop/reset, tall source alignment, and mixed export; and
+Stage 8 privacy semantic geometry/style/history/render-order/opaque-redaction unit
+coverage. The expanded real-preview E2E run passes Privacy menu/local effect/export
+and tall privacy alignment coverage. The Text core harness now settles the selection
+layout transition before its continuous-move gesture; the full suite is green.
+Owner manual validation now confirms Phase A through the owner-accepted Stage 8
+foundation, including Stage 5 Text Box behavior, the Line/Ellipse Shapes family,
+and Blur/Pixelate/Redact privacy behavior.
 Physical HiDPI/DPR > 1 remains unverified.
 
 ## Manually verified in real Chrome (owner, latest report)
@@ -166,13 +176,25 @@ also passed. Rectangle, Arrow, Highlight, Marker, Crop, Undo/Redo, Copy,
 Download, and mixed styled-annotation export remained functional. Physical
 HiDPI/DPR > 1 remains unverified.
 
-Stage 7 Straight Line and Ellipse are implemented, pass the automated 104/104 unit
+Stage 7 Straight Line and Ellipse are implemented, passed the prior 104/104 unit
 and 29/29 E2E suites, and are owner-accepted in real Google Chrome (M-32). Owner
 validation covered the four-item Shapes menu, Line creation/move/endpoint editing/
 styles, reverse Ellipse creation/move/eight-handle resizing/styles, independent
 defaults, selected-object editing, Undo/Redo, Crop/Reset, mixed export, compact
 popover containment, active-tool state, and existing annotation regressions.
 Physical HiDPI/DPR > 1 remains unverified.
+
+**Stage 8 Blur + Pixelate + Redact is owner-accepted in real Google Chrome (M-33).**
+The owner confirmed Blur creation/move/resize and strength behavior; Pixelate
+creation/move/resize and block-size behavior; Redact creation/move/resize and
+Black/White appearance; non-destructive Crop/Reset; sharp normal annotations above
+privacy regions; Download and Clipboard Copy output; opaque Redact output with no
+selection handles or editor controls; and tall screenshot privacy interaction.
+Existing Text Box movement and Stage 5/6/7 behavior remained functional. Blur and
+Pixelate are visual obscuration, not secure redaction. Redact is flattened as opaque
+replacement pixels in exported/copied output, while the immutable local source
+remains available inside the editor until export. Physical HiDPI/DPR > 1 remains
+unverified.
 
 ## Manually UNVERIFIED (highest-priority next tests, in order)
 
@@ -216,8 +238,8 @@ size on claim → bounded error card, never partial output.
 ## Commands
 
 ```bash
-node --test "tests/unit/*.test.js"   # unit tests (104) — run from repo root
-node tools/e2e/run-e2e.js            # e2e suite (29) — needs Edge or Chrome installed
+node --test "tests/unit/*.test.js"   # unit tests (112) — run from repo root
+node tools/e2e/run-e2e.js            # E2E suite (31 scenarios after Stage 8) — needs Edge or Chrome installed
 node tools/generate-icons.js         # regenerate icons/ (rarely needed)
 ```
 
@@ -228,7 +250,7 @@ After ANY change to `manifest.json` or files under `src/`, press the extension's
 reload (↻) icon on its card. Test artifacts live in `tests/e2e/.artifacts/`
 (generated, gitignored) — the shipping build is the repo root itself.
 
-## Phase B — Editor Stage 6 + Stage 7 (owner-accepted)
+## Phase B — Editor Stage 8 (owner-accepted; intentionally uncommitted)
 
 The Stage 6 owner review requested a compact revision: styles now live in compact,
 tool-anchored popovers rather than a permanent second row or generic Options button.
@@ -304,21 +326,40 @@ single flattened renderer; their tool defaults remain session-only and independe
 Shift-drag circle constraint is intentionally omitted as a future convenience, not
 a Stage 7 completion requirement.
 
-The current automated evidence is **104/104 unit** and **29/29 E2E** in headless
+The Stage 7 baseline automated evidence is **104/104 unit** and **29/29 E2E** in headless
 Edge/Chromium 151 at DPR 1, including Shapes menu state, mixed Line/Ellipse
 workflows, Crop/Reset, tall-editor source alignment, and flattened export. The
 owner has also accepted Stage 7 in real Google Chrome (M-32). Physical HiDPI/DPR > 1
-remains unverified. No Stage 8 work exists.
+remains unverified.
 
-The latest focused unit result is 104/104 and the latest complete E2E report is 29/29.
-Owner real-Chrome validation now accepts Stage 5 Text Box and refined Stage 6 UI +
-Style Foundation; the candidate double-click fix is owner-confirmed and M-30/M-31
-are PASS. Stage 7 owner validation is PASS at M-32. Physical HiDPI/DPR > 1 remains
+### Stage 8 — Blur + Pixelate + Redact (owner-accepted; intentionally uncommitted)
+
+Stage 8 adds only the top-level Privacy menu and three non-destructive source-pixel
+box annotations: Blur (Light/Medium/Strong), Pixelate (Small/Medium/Large), and
+opaque Black/White Redact. Creation uses the established reverse-drag, move, and
+eight-handle resize path; geometry, Crop/Reset, Undo/Redo, selected-object styles,
+and session-only next-object defaults use the existing document/history seams.
+Blur and Pixelate build only the selected source-region raster for preview; they are
+visual obscuration, not secure redaction. Redact fills the covered area opaquely in
+the flattened PNG/clipboard export, and privacy annotations render before normal
+annotations so later markup remains sharp on top. The immutable captured PNG remains
+the editor source until Download/Copy. Capture/background/content/manifest/
+permissions/persistence behavior is unchanged.
+
+Stage 8 is intentionally **uncommitted**, but owner real-Google-Chrome review is
+accepted at **M-33**. Do not begin Stage 9. Physical HiDPI/DPR > 1 remains
+unverified. Blur and Pixelate remain visual obscuration rather than secure redaction;
+Redact is reversible inside the editor because the original local source remains
+immutable, while exported/copied Redact pixels are flattened opaque replacements.
+
+The latest full automated result is 112/112 unit and 31/31 E2E. Owner real-Chrome
+validation accepts Stage 5 Text Box and refined Stage 6 UI + Style Foundation,
+Stage 7 Line + Ellipse, and Stage 8 Privacy Tools. Physical HiDPI/DPR > 1 remains
 unverified; browser zoom is not equivalent evidence.
 
 ## Files to read first (in order)
 
-1. `HANDOFF.md` (this file) → `PROJECT_BRIEF.md` → `DECISIONS.md` (D001–D032)
+1. `HANDOFF.md` (this file) → `PROJECT_BRIEF.md` → `DECISIONS.md` (D001–D033)
 2. `CAPTURE_ENGINE_SPEC.md` → `src/background/capture-job.js`
 3. `src/content/capture-bridge.js` → `src/background/stitcher.js`
 4. `src/background/capture-store.js` → `src/preview/preview.js` → `src/preview/editor-document.js` → `src/preview/editor-geometry.js`

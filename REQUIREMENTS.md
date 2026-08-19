@@ -42,7 +42,7 @@ PRV-P (privacy), NFR (non-functional), PER (performance), COM (compatibility).
 | PRV-005 | Image information (dimensions, file size, source, time) | implemented |
 | PRV-006 | Truncation notice when a page exceeded the capture cap | implemented |
 
-## Functional — Editor (Stage 1–7)
+## Functional — Editor (Stage 1–8)
 
 | ID | Requirement | Status |
 |----|-------------|--------|
@@ -63,11 +63,13 @@ PRV-P (privacy), NFR (non-functional), PER (performance), COM (compatibility).
 | EDI-015 | Create Text annotations with a top-left source-pixel anchor, explicit newlines, native inline editing, one committed history action, Crop clipping, and shared flattened export | implemented (automated + owner real-Chrome validation) |
 | EDI-016 | Group Rectangle, Ellipse, Line, and Arrow tools in an accessible Shapes menu and provide a fixed contextual properties bar | implemented (automated + owner real-Chrome validation) |
 | EDI-017 | Store canonical annotation styles in document state; retain independent session-only next-object defaults; support discrete Stage 6 Rectangle, Arrow, Highlight, Marker, and Text styling with shared preview/export semantics | implemented (104 UT, 29 E2E; automated + owner real-Chrome validation) |
-| EDI-018 | Freehand, blur/pixelation, selected-area capture, and additional annotation tools | deferred (not part of Stages 5–7) |
+| EDI-018 | Freehand, selected-area capture, and additional annotation tools | deferred (not part of Stages 5–8) |
 | EDI-019 | Compact contextual Options popover and source-pixel width-bounded, auto-height Text boxes with shared wrapping/export semantics | implemented (automated + owner real-Chrome validation) |
 | EDI-020 | Create Straight Line annotations with immutable source-pixel endpoints; select, move, edit either endpoint with hit tolerance, apply independent color/thickness defaults, crop-clip, history-track, and export through the shared renderer | implemented (automated + owner real-Chrome validation) |
 | EDI-021 | Create Ellipse annotations with normalized source-pixel bounds; support reverse creation, selection, move, eight-handle resize, stroke/fill/thickness styles, independent defaults, Crop clipping, history, and shared export | implemented (automated + owner real-Chrome validation) |
 | EDI-022 | Keep Rectangle, Ellipse, Line, and Arrow discoverable as Shapes subtypes with active-subtype indication, compact viewport-aware controls, and dynamic style fields | implemented (automated + owner real-Chrome validation) |
+| EDI-023 | Create Blur, Pixelate, and Redact source-pixel privacy rectangles through an accessible Privacy menu; support reverse creation, selection, move, eight-handle resize, Crop clipping, history, and independent session-only defaults | implemented (automated + owner real-Chrome validation) |
+| EDI-024 | Render Blur and Pixelate from only each local source region, render Redact as an opaque Black or White replacement, compose privacy before normal annotations, and flatten the same order for Download and Copy | implemented (automated + owner real-Chrome validation) |
 
 ## Functional — Export
 
@@ -85,6 +87,7 @@ PRV-P (privacy), NFR (non-functional), PER (performance), COM (compatibility).
 | PRVN-003 | No analytics, accounts, or identifiers | implemented |
 | PRVN-004 | Least-privilege permissions; no broad host permissions | implemented |
 | PRVN-005 | No persistent extension storage in V1 (no settings yet; `storage` permission is used only for the session-area handoff buffer) | implemented |
+| PRVN-006 | Blur and Pixelate are visual obscuration only; Redact flattens to opaque replacement pixels in exported PNG/clipboard output while the editor source remains non-destructive until export | implemented (automated + owner real-Chrome validation) |
 
 ## UX
 

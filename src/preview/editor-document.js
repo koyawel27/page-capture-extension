@@ -36,7 +36,7 @@ export function withCropRect(document, cropRect) {
   });
 }
 
-/** Supported Stage 3–7 annotation types. All geometry is in source-image pixels. */
+/** Supported Stage 3–8 annotation types. All geometry is in source-image pixels. */
 export const RECTANGLE_ANNOTATION_TYPE = 'rectangle';
 export const ELLIPSE_ANNOTATION_TYPE = 'ellipse';
 export const LINE_ANNOTATION_TYPE = 'line';
@@ -44,6 +44,14 @@ export const ARROW_ANNOTATION_TYPE = 'arrow';
 export const HIGHLIGHT_ANNOTATION_TYPE = 'highlight';
 export const MARKER_ANNOTATION_TYPE = 'marker';
 export const TEXT_ANNOTATION_TYPE = 'text';
+export const BLUR_ANNOTATION_TYPE = 'blur';
+export const PIXELATE_ANNOTATION_TYPE = 'pixelate';
+export const REDACT_ANNOTATION_TYPE = 'redact';
+export const PRIVACY_ANNOTATION_TYPES = Object.freeze([
+  BLUR_ANNOTATION_TYPE,
+  PIXELATE_ANNOTATION_TYPE,
+  REDACT_ANNOTATION_TYPE,
+]);
 /** Compact, shared screenshot-annotation palette. Values are canonical lowercase hex. */
 export const ANNOTATION_COLORS = Object.freeze([
   Object.freeze({ name: 'Red', value: '#ef4444' }),
@@ -60,6 +68,9 @@ export const STROKE_WIDTHS = Object.freeze([2, 4, 6, 8]);
 export const RECTANGLE_FILL_MODES = Object.freeze(['none', 'solid']);
 export const TEXT_FONT_FAMILIES = Object.freeze(['Arial', 'Verdana', 'Georgia', 'Courier New']);
 export const TEXT_FONT_SIZES = Object.freeze([16, 20, 24, 32, 40, 48, 64]);
+export const BLUR_STRENGTHS = Object.freeze([4, 8, 12]);
+export const PIXELATE_BLOCK_SIZES = Object.freeze([8, 16, 24]);
+export const REDACT_COLORS = Object.freeze(['#000000', '#ffffff']);
 
 export const DEFAULT_RECTANGLE_STYLE = Object.freeze({ strokeColor: '#ef4444', fillMode: 'none', fillColor: '#ef4444', strokeWidth: 4 });
 export const DEFAULT_ELLIPSE_STYLE = Object.freeze({ strokeColor: '#ef4444', fillMode: 'none', fillColor: '#ef4444', strokeWidth: 4 });
@@ -76,6 +87,9 @@ export const DEFAULT_TEXT_STYLE = Object.freeze({
   fontWeight: 600,
   color: '#111827',
 });
+export const DEFAULT_BLUR_STYLE = Object.freeze({ strength: 8 });
+export const DEFAULT_PIXELATE_STYLE = Object.freeze({ blockSize: 16 });
+export const DEFAULT_REDACT_STYLE = Object.freeze({ color: '#000000' });
 export const MIN_RECTANGLE_SIZE = 8;
 export const MIN_ELLIPSE_SIZE = MIN_RECTANGLE_SIZE;
 export const MIN_LINE_LENGTH = 8;
@@ -129,6 +143,18 @@ export function normalizeAnnotationStyle(type, style = {}) {
         lineHeight: DEFAULT_TEXT_STYLE.lineHeight,
         fontWeight: DEFAULT_TEXT_STYLE.fontWeight,
         color: supportedColor(style?.color, DEFAULT_TEXT_STYLE.color),
+      });
+    case BLUR_ANNOTATION_TYPE:
+      return freezeStyle({
+        strength: BLUR_STRENGTHS.includes(style?.strength) ? style.strength : DEFAULT_BLUR_STYLE.strength,
+      });
+    case PIXELATE_ANNOTATION_TYPE:
+      return freezeStyle({
+        blockSize: PIXELATE_BLOCK_SIZES.includes(style?.blockSize) ? style.blockSize : DEFAULT_PIXELATE_STYLE.blockSize,
+      });
+    case REDACT_ANNOTATION_TYPE:
+      return freezeStyle({
+        color: supportedRedactColor(style?.color, DEFAULT_REDACT_STYLE.color),
       });
     default: throw new RangeError(`unsupported annotation type: ${type}`);
   }
@@ -224,6 +250,19 @@ export function createTextAnnotation({ id, x, y, width = DEFAULT_TEXT_BOX_WIDTH,
   return Object.freeze({ id: annotationId(id), type: TEXT_ANNOTATION_TYPE, ...anchor, text: content, style: nextStyle });
 }
 
+/** Privacy regions retain source coordinates and never mutate the captured PNG. */
+export function createBlurAnnotation({ id, x, y, width, height, style = DEFAULT_BLUR_STYLE }, document) {
+  return createPrivacyAnnotation({ id, x, y, width, height, style }, document, BLUR_ANNOTATION_TYPE, 'blur');
+}
+
+export function createPixelateAnnotation({ id, x, y, width, height, style = DEFAULT_PIXELATE_STYLE }, document) {
+  return createPrivacyAnnotation({ id, x, y, width, height, style }, document, PIXELATE_ANNOTATION_TYPE, 'pixelate');
+}
+
+export function createRedactAnnotation({ id, x, y, width, height, style = DEFAULT_REDACT_STYLE }, document) {
+  return createPrivacyAnnotation({ id, x, y, width, height, style }, document, REDACT_ANNOTATION_TYPE, 'redact');
+}
+
 /** The next marker number never renumbers existing document objects. */
 export function nextMarkerNumber(document) {
   if (!document) throw new TypeError('document is required');
@@ -289,6 +328,14 @@ function annotationId(id) {
   return id;
 }
 
+function createPrivacyAnnotation({ id, x, y, width, height, style }, document, type, name) {
+  const geometry = freezeSourceRect({ x, y, width, height }, document, name);
+  if (geometry.width < MIN_RECTANGLE_SIZE || geometry.height < MIN_RECTANGLE_SIZE) {
+    throw new RangeError(`${name} must be at least ${MIN_RECTANGLE_SIZE}px in each dimension`);
+  }
+  return Object.freeze({ id: annotationId(id), type, ...geometry, style: normalizeAnnotationStyle(type, style) });
+}
+
 function freezeArrowEndpoints({ x1, y1, x2, y2 } = {}, document) {
   if (![x1, y1, x2, y2].every(Number.isInteger)) throw new RangeError('arrow endpoints must be integer source pixels');
   if (x1 < 0 || y1 < 0 || x2 < 0 || y2 < 0 || x1 > document.imageWidth || x2 > document.imageWidth || y1 > document.imageHeight || y2 > document.imageHeight) {
@@ -335,6 +382,11 @@ function supportedWidth(value, fallback) {
   return STROKE_WIDTHS.includes(value) ? value : fallback;
 }
 
+function supportedRedactColor(value, fallback) {
+  const normalized = typeof value === 'string' ? value.toLowerCase() : '';
+  return REDACT_COLORS.includes(normalized) ? normalized : fallback;
+}
+
 function freezeStyle(style) {
   return Object.freeze(style);
 }
@@ -348,6 +400,9 @@ function freezeAnnotation(annotation, document) {
     case ARROW_ANNOTATION_TYPE: return createArrowAnnotation(annotation, document);
     case MARKER_ANNOTATION_TYPE: return createMarkerAnnotation(annotation, document);
     case TEXT_ANNOTATION_TYPE: return createTextAnnotation(annotation, document);
+    case BLUR_ANNOTATION_TYPE: return createBlurAnnotation(annotation, document);
+    case PIXELATE_ANNOTATION_TYPE: return createPixelateAnnotation(annotation, document);
+    case REDACT_ANNOTATION_TYPE: return createRedactAnnotation(annotation, document);
     default: throw new RangeError(`unsupported annotation type: ${annotation?.type}`);
   }
 }

@@ -378,7 +378,7 @@ async function main() {
       }
     }
 
-    const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error('timed out waiting for e2e report')), 300000));
+    const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error('timed out waiting for e2e report')), 420000));
     const report = await Promise.race([reportPromise, timeout]);
 
     await mkdir(ARTIFACTS, { recursive: true });

@@ -32,6 +32,14 @@
             <button id="btn-arrow" class="btn" role="menuitemradio" aria-checked="false" title="Draw an arrow">Arrow</button>
           </div>
         </div>
+        <div class="privacy-menu-wrap">
+          <button id="btn-privacy" class="btn" title="Choose a privacy tool" aria-haspopup="menu" aria-expanded="false" aria-controls="privacy-menu">Privacy <span aria-hidden="true">▾</span></button>
+          <div id="privacy-menu" class="privacy-menu" role="menu" aria-label="Privacy" hidden>
+            <button id="btn-blur" class="btn" role="menuitemradio" aria-checked="true" title="Visually blur an area">Blur</button>
+            <button id="btn-pixelate" class="btn" role="menuitemradio" aria-checked="false" title="Visually pixelate an area">Pixelate</button>
+            <button id="btn-redact" class="btn" role="menuitemradio" aria-checked="false" title="Cover an area with an opaque color in the exported image">Redact</button>
+          </div>
+        </div>
         <button id="btn-highlight" class="btn" title="Highlight options" aria-haspopup="dialog" aria-expanded="false">Highlight ▾</button>
         <button id="btn-marker" class="btn" title="Marker options" aria-haspopup="dialog" aria-expanded="false">Marker ▾</button>
         <button id="btn-text" class="btn" title="Text options" aria-haspopup="dialog" aria-expanded="false">Text ▾</button>

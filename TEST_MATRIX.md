@@ -7,12 +7,16 @@ Verification levels used throughout (per spec §29 — never claim more than was
   driving the real extension pipeline over loopback-served fixtures
 - **Manual** — requires a human in a real browser; instructions below
 
-Current focused run: **104/104 UT** and **29/29 E2E** on headless Edge/Chromium 151,
+Current full run: **112/112 UT** and **31/31 E2E** on headless Edge/Chromium 151,
 Windows, DPR 1. The E2E harness uses `--headless=new --disable-gpu --no-sandbox`
 in this managed Windows runtime so Edge reaches DevTools/CDP reliably; this remains
-automated evidence. Owner real-Chrome validation now also passes Stage 5 Text Box,
-the refined Stage 6 Editor UI + Style Foundation, and Stage 7 Line + Ellipse.
-Physical HiDPI/DPR > 1 remains explicitly unverified.
+automated evidence. The prior Stage 5 Text core continuous-move failure was a
+harness state-synchronization issue: selecting an unselected Text reflows the compact
+toolbar and changes Fit zoom, so the corrected test settles selection before the
+drag. No shipping interaction change was needed. Owner real-Chrome validation now
+also accepts Stage 5 Text Box, the refined Stage 6 Editor UI + Style Foundation,
+Stage 7 Line + Ellipse, and Stage 8 Privacy Tools. Physical HiDPI/DPR > 1 remains
+explicitly unverified.
 
 **Owner manual validation (real Google Chrome, 2026-08-17): PASSED** — extension
 loads unpacked (M-01), popup renders (M-02), the previously affected real webpage
@@ -95,6 +99,19 @@ viewport-contained compact Shapes popovers, active-tool state, Text Box physical
 double-click editing, and prior annotation regressions remained functional.
 This is browser-zoom evidence only; physical HiDPI/DPR > 1 remains unverified.
 
+**Stage 8 Blur + Pixelate + Redact owner validation (real Google Chrome, latest owner
+report): PASSED.** Blur creation, movement, resize, and Light/Medium/Strong behavior
+passed. Pixelate creation, movement, resize, and Small/Medium/Large block-size
+behavior passed. Redact creation, movement, resize, and Black/White appearance
+passed, including opaque flattened/copy output with no selection handles or editor
+controls. Crop/Reset remained non-destructive; normal annotations remained sharp
+above privacy regions; Download and Clipboard Copy preserved the privacy effects;
+tall screenshot privacy interaction passed; and existing Text Box movement plus
+Stage 5/6/7 behavior remained functional. Blur and Pixelate are visual obscuration,
+not secure redaction; the immutable local source remains available inside the editor
+until export. This is browser-zoom evidence only; physical HiDPI/DPR > 1 remains
+unverified.
+
 > Harness gap closed: the original suite never loaded `preview.html`, which is how
 > the "Loading capture…" CSS defect shipped (it was masked — everything up to and
 > including `GET_CAPTURE` was tested, the preview UI itself was not). The suite now
@@ -119,6 +136,7 @@ This is browser-zoom evidence only; physical HiDPI/DPR > 1 remains unverified.
 | Editor Stage 5 | Text semantic validation and fixed typography, explicit multiline geometry, Fit/fractional-zoom and Crop source mapping, clamped movement, create/edit/move/delete history, divergent redo, draft cancellation, mixed annotations, and pristine/edited export boundary | pass |
 | Editor Stage 6 | Canonical shared palette and invalid fallback; Rectangle fill/stroke, Arrow, Highlight, Marker contrast, Text family/size/color; per-tool isolated defaults; immutable style copies; style Undo/Redo and divergent history | pass |
 | Editor Stage 7 | Straight Line source endpoints, minimum-length validation, move and start/end endpoint editing; Ellipse source-pixel bounds, reverse creation, eight-handle resize, and bounds; independent styles/defaults; mixed history, Crop clipping, tall source mapping, and shared export boundary | pass |
+| Editor Stage 8 | Blur/Pixelate/Redact source rectangles and canonical styles; generic move/resize/Crop/history/defaults; privacy-before-normal render order; deterministic local Blur/Pixelate transforms; opaque Black/White Redact pixel replacement; shared export boundary | pass |
 
 ## Automated end-to-end (E2E)
 
@@ -156,6 +174,8 @@ sentinel = 500 px cycle; `tests/fixtures/`).
 | 27 | **Stage 5 tall Text**: full-page capture → scroll preview → create/move/edit multiline Text → zoom → export | source anchors remain aligned through scroll/zoom; movement is continuous and the export path remains shared | pass |
 | 28 | **Stage 7 Shapes menu + Line/Ellipse core**: open the four-subtype Shapes menu; create/select/move/resize Ellipse; style Ellipse; create/move/style Line; edit both Line endpoints; reject near-zero drafts and Escape; Crop → Reset; mixed export | Rectangle, Ellipse, Line, and Arrow remain discoverable with active subtype state; Ellipse exposes Rectangle-style controls, Line omits Fill; source geometry, history, clipping, viewport hit targets, and shared flattened export remain correct | pass |
 | 29 | **Stage 7 tall Line/Ellipse source alignment**: full-page capture → 100% → scroll editor → create/move/endpoint-edit Line and create/resize Ellipse | Line endpoints and Ellipse bounds stay aligned to original source pixels after scrolling and interactions | pass |
+| 30 | **Stage 8 Privacy core**: Privacy → Blur/Pixelate/Redact; style/default controls; create/select/move/eight-handle resize; Crop → Reset; Undo/Redo; normal annotation above privacy; flattened export pixel | local privacy rasters and opaque Redact compose below normal annotations; Crop does not rebase; exported Redact pixel is opaque replacement with no source pixel | pass |
+| 31 | **Stage 8 tall privacy alignment**: full-page capture → 100% → scroll editor → create/move/resize Pixelate | privacy region remains source-aligned through scroll and the shared interaction path | pass |
 
 Report artifact: `tests/e2e/.artifacts/e2e-report.json` (written by each run).
 
@@ -198,6 +218,7 @@ PageCapture toolbar button, choose **Capture full page**, and observe.
 | M-30 | Stage 5 Text Box existing-object editing | use normal and tall full-page screenshots: create, type multiline text, outside-click/Ctrl+Enter commit, Escape cancel; single-click select then double-click both selected and unselected Text; Enter edit shortcut; move; empty existing deletion; Undo/Redo; Crop/Reset; Fit/100%/125%; Download/Copy | new Text focuses immediately; ordinary outside-click commits; double-click focuses preloaded native editing without duplicate history; Ctrl+Enter remains optional; exports flatten Text but never editor UI | **PASS (owner, real Chrome, latest owner report)** | ✅ |
 | M-31 | Refined Stage 6 Editor UI + Style Foundation | normal and tall screenshots: keyboard/open Shapes → Rectangle/Arrow; selected-object and no-selection property modes; each style control; per-tool remembered defaults; style Undo/Redo; mixed Crop/Reset; Download/Copy | no overlap/clip at narrow width; selected styles update only that object, defaults affect only new matching objects; preview/export match; direct pristine export remains after defaults-only changes | **PASS (owner, real Chrome, latest owner report)** | ✅ |
 | M-32 | Stage 7 Straight Line + Ellipse owner review | normal and tall screenshots: open Shapes → Rectangle/Ellipse/Line/Arrow; create, select, move, resize Ellipse; edit Line start/end endpoints; verify Line hit target and no Fill control; change independent Line color/thickness and Ellipse stroke/fill defaults; Crop/Reset; Undo/Redo; Download/Copy and mixed export at Fit/100%/zoom | source-pixel geometry remains aligned and continuous; reverse and near-zero gestures behave correctly; styles affect the selected object or only the matching next-object default; crop is non-destructive; exports contain Line/Ellipse but no editor UI | **PASS (owner, real Chrome, latest owner report)** | ✅ |
+| M-33 | Stage 8 Privacy owner review | normal and tall screenshots: Privacy → Blur/Pixelate/Redact; reverse create, move, eight-handle resize; Light/Medium/Strong and Small/Medium/Large defaults/selected styles; Black/White Redact; Crop/Reset; Undo/Redo; mixed sharp annotations; Download/Copy | Blur/Pixelate use visibly local effects; Redact is opaque in the final export; normal annotations stay sharp/on top; source geometry remains stable, crop is non-destructive, and editor UI never exports | **PASS (owner, real Google Chrome, latest owner report)** | ✅ |
 
 ### What to send back after manual testing
 

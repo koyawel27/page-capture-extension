@@ -507,8 +507,10 @@ function probePreview(iframe) {
   const editorStage = doc.getElementById('editor-stage');
   const editorOverlay = doc.getElementById('editor-overlay');
   const messageView = doc.getElementById('message-view');
+  const messageTextElement = doc.getElementById('message-text');
+  if (!messageView || !messageTextElement) return null; // iframe document can be mid-navigation
   const overlayShown = getComputedStyle(messageView).display !== 'none';
-  const messageText = doc.getElementById('message-text').textContent;
+  const messageText = messageTextElement.textContent;
 
   if (overlayShown && messageText !== 'Loading capture…') {
     return { state: 'error', text: messageText }; // bounded error card
@@ -1589,6 +1591,193 @@ async function testStage7TallShapes() {
   }
 }
 
+async function testStage8PrivacyAnnotations() {
+  const name = 'preview: Stage 8 Privacy menu, local effects, styles, history, crop, and flattened export';
+  let tab;
+  let iframe;
+  try {
+    const captured = await captureFixture('visible', 'short.html');
+    tab = captured.tab;
+    if (!captured.done.ok) { record(name, false, `capture failed: ${captured.done.code}`); return; }
+    iframe = document.createElement('iframe');
+    iframe.src = chrome.runtime.getURL('src/preview/preview.html') + `?id=${encodeURIComponent(captured.done.captureId)}`;
+    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:760px;height:560px;border:0;z-index:9999';
+    document.body.appendChild(iframe);
+    const deadline = Date.now() + 15000;
+    let ready = null;
+    while (Date.now() < deadline && !ready) { await sleep(100); ready = probePreview(iframe); }
+    if (ready?.state !== 'rendered') { record(name, false, `preview did not render: ${ready?.text ?? 'stuck'}`); return; }
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+    const overlay = doc.getElementById('editor-overlay');
+    const pointer = (target, type, point, pointerId) => target.dispatchEvent(new win.PointerEvent(type, { bubbles: true, cancelable: true, clientX: point.x, clientY: point.y, pointerId, button: 0 }));
+    const drag = (target, start, end, pointerId) => { pointer(target, 'pointerdown', start, pointerId); pointer(overlay, 'pointermove', end, pointerId); pointer(overlay, 'pointerup', end, pointerId); };
+    const point = (x, y) => {
+      const stage = doc.getElementById('editor-stage').getBoundingClientRect();
+      return { x: stage.left + stage.width * x, y: stage.top + stage.height * y };
+    };
+    const problems = [];
+    const privacy = doc.getElementById('btn-privacy');
+    privacy.click();
+    const menu = doc.getElementById('privacy-menu');
+    for (const id of ['btn-blur', 'btn-pixelate', 'btn-redact']) if (!doc.getElementById(id)) problems.push(`Privacy menu is missing ${id}`);
+    if (menu.hidden) problems.push('Privacy menu did not open');
+
+    doc.getElementById('btn-blur').click();
+    await sleep(25);
+    const blurStrength = doc.querySelector('select[aria-label="Strength"]');
+    if (!blurStrength || [...blurStrength.options].map((option) => option.textContent).join(',') !== 'Light,Medium,Strong') problems.push('Blur strength options are incomplete');
+    drag(overlay, point(0.10, 0.12), point(0.31, 0.32), 141);
+    await sleep(40);
+    let blur = doc.querySelector('.annotation-blur:not(.is-draft)');
+    if (!blur?.querySelector('canvas.privacy-raster') || overlay.dataset.tool !== 'select') problems.push('Blur did not render as a local privacy raster and return to Select');
+    const blurHandles = doc.querySelectorAll('.annotation-privacy-selection [data-annotation-handle]').length;
+    if (blurHandles !== 8) problems.push(`selected Blur did not expose eight resize handles (${blurHandles})`);
+
+    privacy.click();
+    doc.getElementById('btn-pixelate').click();
+    await sleep(25);
+    const blockSize = doc.querySelector('select[aria-label="Block size"]');
+    if (blockSize) { blockSize.value = '24'; blockSize.dispatchEvent(new win.Event('change', { bubbles: true })); }
+    else problems.push('Pixelate block-size control is missing');
+    drag(overlay, point(0.38, 0.16), point(0.58, 0.36), 142);
+    await sleep(40);
+    const pixelate = doc.querySelector('.annotation-pixelate:not(.is-draft)');
+    if (!pixelate?.querySelector('canvas.privacy-raster') || pixelate.querySelector('canvas')?.style.imageRendering !== 'pixelated') problems.push('Pixelate did not render as a nearest-neighbor local raster');
+
+    privacy.click();
+    doc.getElementById('btn-redact').click();
+    await sleep(25);
+    const redactColor = doc.querySelector('select[aria-label="Color"]');
+    if (!redactColor || [...redactColor.options].map((option) => option.textContent).join(',') !== 'Black,White') problems.push('Redact Black/White color control is incomplete');
+    drag(overlay, point(0.36, 0.48), point(0.64, 0.72), 143);
+    await sleep(40);
+    let redact = doc.querySelector('.annotation-redact:not(.is-draft)');
+    if (!redact || !/rgb\(0, 0, 0\)/.test(redact.style.backgroundColor)) problems.push('Black Redact did not render as an opaque overlay');
+    const selection = doc.querySelector('.annotation-privacy-selection');
+    const handle = selection?.querySelector('[data-annotation-handle="bottom-right"]');
+    if (!handle) problems.push('Redact selection resize handle is missing');
+    else {
+      const hb = handle.getBoundingClientRect();
+      const before = selection.getBoundingClientRect();
+      drag(handle, { x: hb.left + 5, y: hb.top + 5 }, { x: hb.left + 24, y: hb.top + 18 }, 144);
+      await sleep(30);
+      if ((doc.querySelector('.annotation-privacy-selection')?.getBoundingClientRect().width ?? 0) <= before.width + 8) problems.push('Redact resize did not change its source box');
+    }
+    doc.getElementById('btn-undo').click(); doc.getElementById('btn-redo').click();
+    await sleep(30);
+    redact = doc.querySelector('.annotation-redact:not(.is-draft)');
+    if (!redact) problems.push('Undo/Redo did not restore Redact');
+
+    // Normal annotations must compose above privacy regions, independent of insertion order.
+    doc.getElementById('btn-shapes').click();
+    doc.getElementById('btn-line').click();
+    drag(overlay, point(0.33, 0.60), point(0.67, 0.60), 145);
+    await sleep(35);
+    const line = doc.querySelector('.annotation-line:not(.is-draft)');
+    redact = doc.querySelector('.annotation-redact:not(.is-draft)');
+    const children = [...doc.getElementById('annotation-layer').children];
+    if (!line || children.indexOf(redact) >= children.indexOf(line)) problems.push('normal Line did not render above Redact');
+
+    // A crop hides/reveals without rebasing the privacy document objects.
+    doc.getElementById('btn-crop').click();
+    drag(overlay, point(0.30, 0.42), point(0.70, 0.78), 146);
+    doc.getElementById('btn-apply-crop').click();
+    await sleep(35);
+    if (!doc.querySelector('.annotation-redact:not(.is-draft)')) problems.push('Crop did not retain intersecting Redact');
+    doc.getElementById('btn-reset-crop').click();
+    await sleep(35);
+
+    let exportedUrl = null;
+    const anchorPrototype = win.HTMLAnchorElement.prototype;
+    const originalClick = anchorPrototype.click;
+    anchorPrototype.click = function captureExport() { exportedUrl = this.href; };
+    try { doc.getElementById('btn-download').click(); } finally { anchorPrototype.click = originalClick; }
+    const exported = await new Promise((resolve, reject) => {
+      const image = new win.Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error('Stage 8 privacy export did not decode'));
+      image.src = exportedUrl;
+    });
+    const canvas = doc.createElement('canvas');
+    canvas.width = exported.width; canvas.height = exported.height;
+    canvas.getContext('2d').drawImage(exported, 0, 0);
+    redact = doc.querySelector('.annotation-redact:not(.is-draft)');
+    const stage = doc.getElementById('editor-stage').getBoundingClientRect();
+    const rb = redact?.getBoundingClientRect();
+    if (!rb) problems.push('Redact disappeared before export verification');
+    else {
+      const redactX = ((rb.left - stage.left) + rb.width * 0.2) * exported.width / stage.width;
+      const redactY = ((rb.top - stage.top) + rb.height * 0.2) * exported.height / stage.height;
+      if (!assertColor(canvas, redactX, redactY, '#000000', 0)) problems.push(`flattened Redact pixel is not opaque black (${pixel(canvas, redactX, redactY)})`);
+    }
+    record(name, problems.length === 0, problems.join('; '));
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}`);
+  } finally {
+    iframe?.remove();
+    if (tab) await cleanupTab(tab);
+  }
+}
+
+async function testStage8TallPrivacy() {
+  const name = 'preview: Stage 8 privacy regions remain source-aligned after tall-editor scrolling';
+  let tab;
+  let iframe;
+  try {
+    const captured = await captureFixture('fullpage', 'medium.html');
+    tab = captured.tab;
+    if (!captured.done.ok) { record(name, false, `capture failed: ${captured.done.code}`); return; }
+    iframe = document.createElement('iframe');
+    iframe.src = chrome.runtime.getURL('src/preview/preview.html') + `?id=${encodeURIComponent(captured.done.captureId)}`;
+    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:700px;height:520px;border:0;z-index:9999';
+    document.body.appendChild(iframe);
+    const deadline = Date.now() + 15000;
+    let ready = null;
+    while (Date.now() < deadline && !ready) { await sleep(100); ready = probePreview(iframe); }
+    if (ready?.state !== 'rendered') { record(name, false, `preview did not render: ${ready?.text ?? 'stuck'}`); return; }
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+    const viewport = doc.getElementById('viewport');
+    const overlay = doc.getElementById('editor-overlay');
+    const pointer = (target, type, point, pointerId) => target.dispatchEvent(new win.PointerEvent(type, { bubbles: true, cancelable: true, clientX: point.x, clientY: point.y, pointerId, button: 0 }));
+    const drag = (target, start, end, pointerId) => { pointer(target, 'pointerdown', start, pointerId); pointer(overlay, 'pointermove', end, pointerId); pointer(overlay, 'pointerup', end, pointerId); };
+    const problems = [];
+    doc.getElementById('zoom-full').click();
+    await sleep(60);
+    viewport.scrollTop = 2200;
+    await sleep(80);
+    const viewportBounds = viewport.getBoundingClientRect();
+    const stage = doc.getElementById('editor-stage').getBoundingClientRect();
+    doc.getElementById('btn-privacy').click();
+    doc.getElementById('btn-pixelate').click();
+    const start = { x: stage.left + 130, y: viewportBounds.top + 95 };
+    const end = { x: stage.left + 380, y: viewportBounds.top + 225 };
+    drag(overlay, start, end, 151);
+    await sleep(40);
+    const pixelate = doc.querySelector('.annotation-pixelate:not(.is-draft)');
+    const top = Number.parseFloat(pixelate?.style.top);
+    if (!pixelate || !(top > 1800) || overlay.dataset.tool !== 'select') problems.push('tall Pixelate was not created at its source location');
+    const selection = doc.querySelector('.annotation-privacy-selection');
+    if (selection) {
+      const before = selection.getBoundingClientRect();
+      const moveStart = { x: before.left + before.width / 2, y: before.top + before.height / 2 };
+      const moveEnd = { x: moveStart.x + 21.5, y: moveStart.y + 13.5 };
+      pointer(selection, 'pointerdown', moveStart, 152); pointer(overlay, 'pointermove', moveEnd, 152); pointer(overlay, 'pointerup', moveEnd, 152);
+      await sleep(30);
+      const handle = doc.querySelector('.annotation-privacy-selection [data-annotation-handle="bottom-right"]');
+      if (!handle) problems.push('tall Pixelate resize handle missing');
+      else { const hb = handle.getBoundingClientRect(); drag(handle, { x: hb.left + 5, y: hb.top + 5 }, { x: hb.left + 25, y: hb.top + 16 }, 153); }
+    } else problems.push('tall Pixelate selection overlay missing');
+    record(name, problems.length === 0, problems.join('; '), pixelate ? `Pixelate ${top}` : 'missing privacy region');
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}`);
+  } finally {
+    iframe?.remove();
+    if (tab) await cleanupTab(tab);
+  }
+}
+
 async function testTextEditorCoreWorkflow() {
   const name = 'preview: Text create, click-outside/keyboard commit, edit, move, history, and export';
   let tab;
@@ -1632,16 +1821,25 @@ async function testTextEditorCoreWorkflow() {
     if (!text || text.textContent !== 'Check this section' || overlay.dataset.tool !== 'select') problems.push('click-outside did not commit/select Text and return to Select');
 
     if (text) {
+      // A real user normally selects an existing Text before dragging it. The
+      // selection state can reveal the Delete control and reflow the compact
+      // toolbar, which changes Fit zoom; settle that view-state transition
+      // before beginning the continuous move gesture.
+      const selectPoint = { x: text.getBoundingClientRect().left + text.getBoundingClientRect().width / 2, y: text.getBoundingClientRect().top + text.getBoundingClientRect().height / 2 };
+      pointer(text, 'pointerdown', selectPoint, 73);
+      pointer(text, 'pointerup', selectPoint, 73);
+      await sleep(650);
+      text = doc.querySelector('.annotation-text');
       const beforeMove = text.getBoundingClientRect();
       const start = { x: beforeMove.left + beforeMove.width / 2, y: beforeMove.top + beforeMove.height / 2 };
       const mid = { x: start.x + 11.5, y: start.y + 7.5 };
       const end = { x: start.x + 28.5, y: start.y + 17.5 };
-      pointer(text, 'pointerdown', start, 73);
-      pointer(overlay, 'pointermove', mid, 73);
+      pointer(text, 'pointerdown', start, 74);
+      pointer(overlay, 'pointermove', mid, 74);
       const liveMid = doc.querySelector('.annotation-text')?.getBoundingClientRect();
-      pointer(overlay, 'pointermove', end, 73);
+      pointer(overlay, 'pointermove', end, 74);
       const liveEnd = doc.querySelector('.annotation-text')?.getBoundingClientRect();
-      pointer(overlay, 'pointerup', end, 73);
+      pointer(overlay, 'pointerup', end, 74);
       await sleep(40);
       const committed = doc.querySelector('.annotation-text')?.getBoundingClientRect();
       if (!liveMid || Math.abs(liveMid.left - (beforeMove.left + 11.5)) > 1 || !liveEnd || Math.abs(liveEnd.left - (beforeMove.left + 28.5)) > 1 || !committed || Math.abs(committed.left - liveEnd.left) > 1) problems.push('Text move did not use the continuous immutable-origin draft path');
@@ -1957,6 +2155,8 @@ async function main() {
   await testStage6ToolPopovers();
   await testStage7ShapesAndInteractions();
   await testStage7TallShapes();
+  await testStage8PrivacyAnnotations();
+  await testStage8TallPrivacy();
   await testTextEditorCoreWorkflow();
   await testTextEditorKeyboardAndCrop();
   await testTallTextEditorScroll();

@@ -4,7 +4,7 @@
 import { MSG } from '../shared/messages.js';
 import { USER_MESSAGES, ERR } from '../shared/errors.js';
 import { buildPngFilename } from '../shared/naming.js';
-import { createEditorDocument, withCropRect, createRectangleAnnotation, createEllipseAnnotation, createLineAnnotation, createArrowAnnotation, createHighlightAnnotation, createMarkerAnnotation, createTextAnnotation, nextMarkerNumber, withAddedAnnotation, withUpdatedAnnotation, withoutAnnotation, RECTANGLE_ANNOTATION_TYPE, ELLIPSE_ANNOTATION_TYPE, LINE_ANNOTATION_TYPE, ARROW_ANNOTATION_TYPE, HIGHLIGHT_ANNOTATION_TYPE, MARKER_ANNOTATION_TYPE, TEXT_ANNOTATION_TYPE, DEFAULT_TEXT_STYLE, ANNOTATION_COLORS, STROKE_WIDTHS, RECTANGLE_FILL_MODES, TEXT_FONT_FAMILIES, TEXT_FONT_SIZES, MIN_RECTANGLE_SIZE, MIN_LINE_LENGTH, MIN_ARROW_LENGTH } from './editor-document.js';
+import { createEditorDocument, withCropRect, createRectangleAnnotation, createEllipseAnnotation, createLineAnnotation, createArrowAnnotation, createHighlightAnnotation, createMarkerAnnotation, createTextAnnotation, createBlurAnnotation, createPixelateAnnotation, createRedactAnnotation, nextMarkerNumber, withAddedAnnotation, withUpdatedAnnotation, withoutAnnotation, RECTANGLE_ANNOTATION_TYPE, ELLIPSE_ANNOTATION_TYPE, LINE_ANNOTATION_TYPE, ARROW_ANNOTATION_TYPE, HIGHLIGHT_ANNOTATION_TYPE, MARKER_ANNOTATION_TYPE, TEXT_ANNOTATION_TYPE, BLUR_ANNOTATION_TYPE, PIXELATE_ANNOTATION_TYPE, REDACT_ANNOTATION_TYPE, DEFAULT_TEXT_STYLE, ANNOTATION_COLORS, STROKE_WIDTHS, RECTANGLE_FILL_MODES, TEXT_FONT_FAMILIES, TEXT_FONT_SIZES, BLUR_STRENGTHS, PIXELATE_BLOCK_SIZES, REDACT_COLORS, MIN_RECTANGLE_SIZE, MIN_LINE_LENGTH, MIN_ARROW_LENGTH } from './editor-document.js';
 import { createDocumentHistory, currentDocument, commitDocument, undoDocument, redoDocument, canUndo, canRedo } from './editor-history.js';
 import { createEditorViewState, withCustomZoom, withFitZoom, withActiveTool, withSelectionId, ZOOM_MODE } from './editor-view-state.js';
 import { createImageViewportTransform, imageRectToViewport, sourcePointFromViewport, normalizeSourceRect, finalizeSourceRect, isSourceRectValid, moveSourceRect, resizeSourceRect, moveLine, moveLineEndpoint, finalizeLine, isLineValid, moveArrow, moveArrowEndpoint, finalizeArrow, isArrowValid, clampMarkerCenter, moveMarker, clampTextAnchor, moveText, resizeTextBox, finalizeTextBox, textBlockSize, annotationBounds, sourceRectsIntersect } from './editor-geometry.js';
@@ -12,8 +12,10 @@ import { renderEditorExport } from './editor-export.js';
 import { createToolDefaults, toolDefaultFor, withToolDefault } from './editor-tool-defaults.js';
 import { DEFAULT_TEXT_BOX_WIDTH, DEFAULT_TEXT_BOX_HEIGHT, MIN_TEXT_BOX_WIDTH, textBoxLayout } from './editor-text-layout.js';
 import { placeToolPopover } from './editor-popover-position.js';
+import { partitionAnnotationsForRender } from './editor-render-order.js';
+import { renderPrivacyPixels } from './editor-privacy-renderer.js';
 
-const TOOL = Object.freeze({ SELECT: 'select', RECTANGLE: 'rectangle', ELLIPSE: 'ellipse', LINE: 'line', ARROW: 'arrow', HIGHLIGHT: 'highlight', MARKER: 'marker', TEXT: 'text', CROP: 'crop' });
+const TOOL = Object.freeze({ SELECT: 'select', RECTANGLE: 'rectangle', ELLIPSE: 'ellipse', LINE: 'line', ARROW: 'arrow', HIGHLIGHT: 'highlight', MARKER: 'marker', TEXT: 'text', BLUR: 'blur', PIXELATE: 'pixelate', REDACT: 'redact', CROP: 'crop' });
 const HANDLES = ['top-left', 'top', 'top-right', 'right', 'bottom-right', 'bottom', 'bottom-left', 'left'];
 const MIN_ZOOM = 0.05;
 const MAX_ZOOM = 8;
@@ -23,7 +25,7 @@ const els = {
   viewport: document.getElementById('viewport'), editorStage: document.getElementById('editor-stage'), editorOverlay: document.getElementById('editor-overlay'), annotationLayer: document.getElementById('annotation-layer'), cropSelection: document.getElementById('crop-selection'), shot: document.getElementById('shot'),
   infoName: document.getElementById('info-name'), infoDims: document.getElementById('info-dims'),
   zoomIn: document.getElementById('zoom-in'), zoomOut: document.getElementById('zoom-out'), zoomFit: document.getElementById('zoom-fit'), zoomFull: document.getElementById('zoom-full'), zoomLevel: document.getElementById('zoom-level'),
-  select: document.getElementById('btn-select'), shapes: document.getElementById('btn-shapes'), shapesMenu: document.getElementById('shapes-menu'), rectangle: document.getElementById('btn-rectangle'), ellipse: document.getElementById('btn-ellipse'), line: document.getElementById('btn-line'), arrow: document.getElementById('btn-arrow'), highlight: document.getElementById('btn-highlight'), marker: document.getElementById('btn-marker'), text: document.getElementById('btn-text'), crop: document.getElementById('btn-crop'), undo: document.getElementById('btn-undo'), redo: document.getElementById('btn-redo'), deleteAnnotation: document.getElementById('btn-delete-annotation'), applyCrop: document.getElementById('btn-apply-crop'), cancelCrop: document.getElementById('btn-cancel-crop'), resetCrop: document.getElementById('btn-reset-crop'), textEditor: document.getElementById('text-editor'),
+  select: document.getElementById('btn-select'), shapes: document.getElementById('btn-shapes'), shapesMenu: document.getElementById('shapes-menu'), rectangle: document.getElementById('btn-rectangle'), ellipse: document.getElementById('btn-ellipse'), line: document.getElementById('btn-line'), arrow: document.getElementById('btn-arrow'), privacy: document.getElementById('btn-privacy'), privacyMenu: document.getElementById('privacy-menu'), blur: document.getElementById('btn-blur'), pixelate: document.getElementById('btn-pixelate'), redact: document.getElementById('btn-redact'), highlight: document.getElementById('btn-highlight'), marker: document.getElementById('btn-marker'), text: document.getElementById('btn-text'), crop: document.getElementById('btn-crop'), undo: document.getElementById('btn-undo'), redo: document.getElementById('btn-redo'), deleteAnnotation: document.getElementById('btn-delete-annotation'), applyCrop: document.getElementById('btn-apply-crop'), cancelCrop: document.getElementById('btn-cancel-crop'), resetCrop: document.getElementById('btn-reset-crop'), textEditor: document.getElementById('text-editor'),
   optionsPopover: document.getElementById('options-popover'), optionsContext: document.getElementById('options-context'), propertyControls: document.getElementById('property-controls'),
   copy: document.getElementById('btn-copy'), download: document.getElementById('btn-download'), truncatedNote: document.getElementById('truncated-note'), messageView: document.getElementById('message-view'), messageText: document.getElementById('message-text'), messageDetail: document.getElementById('message-detail'),
 };
@@ -42,10 +44,12 @@ let textEdit = null;
 let annotationSequence = 0;
 let toolDefaults = createToolDefaults();
 let shapesMenuOpen = false;
+let privacyMenuOpen = false;
 let optionsPopoverOpen = false;
 let popoverTool = null;
 let pendingTextPointer = null;
 let lastShapeTool = TOOL.RECTANGLE;
+let lastPrivacyTool = TOOL.BLUR;
 
 function showMessage(text, { detail = '' } = {}) {
   els.messageView.hidden = false;
@@ -83,6 +87,9 @@ function arrowModeActive() { return editorViewState.activeTool === TOOL.ARROW; }
 function highlightModeActive() { return editorViewState.activeTool === TOOL.HIGHLIGHT; }
 function markerModeActive() { return editorViewState.activeTool === TOOL.MARKER; }
 function textModeActive() { return editorViewState.activeTool === TOOL.TEXT; }
+function blurModeActive() { return editorViewState.activeTool === TOOL.BLUR; }
+function pixelateModeActive() { return editorViewState.activeTool === TOOL.PIXELATE; }
+function redactModeActive() { return editorViewState.activeTool === TOOL.REDACT; }
 function textEditingActive() { return Boolean(textEdit); }
 
 // Synthetic pointer events used by the extension-page harness do not have an
@@ -154,6 +161,7 @@ function setActiveTool(tool) {
   annotationDraft = null;
   if (tool !== TOOL.SELECT && tool !== TOOL.CROP && toolDefaultFor(toolDefaults, tool) && selectedAnnotation()?.type !== tool) setSelection(null);
   setShapesMenuOpen(false);
+  setPrivacyMenuOpen(false);
   editorViewState = withActiveTool(editorViewState, tool);
   updateEditorUi();
 }
@@ -239,10 +247,21 @@ function wireEditorControls() {
   els.shapesMenu.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') { event.preventDefault(); setShapesMenuOpen(false); els.shapes.focus(); }
   });
+  els.privacy.addEventListener('click', () => setPrivacyMenuOpen(!privacyMenuOpen));
+  els.privacy.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowDown') { event.preventDefault(); setPrivacyMenuOpen(true); els.blur.focus(); }
+    if (event.key === 'Escape') setPrivacyMenuOpen(false);
+  });
+  els.privacyMenu.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') { event.preventDefault(); setPrivacyMenuOpen(false); els.privacy.focus(); }
+  });
   els.rectangle.addEventListener('click', () => { lastShapeTool = TOOL.RECTANGLE; setActiveTool(TOOL.RECTANGLE); setOptionsPopoverOpen(true, TOOL.RECTANGLE); });
   els.ellipse.addEventListener('click', () => { lastShapeTool = TOOL.ELLIPSE; setActiveTool(TOOL.ELLIPSE); setOptionsPopoverOpen(true, TOOL.ELLIPSE); });
   els.line.addEventListener('click', () => { lastShapeTool = TOOL.LINE; setActiveTool(TOOL.LINE); setOptionsPopoverOpen(true, TOOL.LINE); });
   els.arrow.addEventListener('click', () => { lastShapeTool = TOOL.ARROW; setActiveTool(TOOL.ARROW); setOptionsPopoverOpen(true, TOOL.ARROW); });
+  els.blur.addEventListener('click', () => { lastPrivacyTool = TOOL.BLUR; setActiveTool(TOOL.BLUR); setOptionsPopoverOpen(true, TOOL.BLUR); });
+  els.pixelate.addEventListener('click', () => { lastPrivacyTool = TOOL.PIXELATE; setActiveTool(TOOL.PIXELATE); setOptionsPopoverOpen(true, TOOL.PIXELATE); });
+  els.redact.addEventListener('click', () => { lastPrivacyTool = TOOL.REDACT; setActiveTool(TOOL.REDACT); setOptionsPopoverOpen(true, TOOL.REDACT); });
   els.highlight.addEventListener('click', () => { setActiveTool(TOOL.HIGHLIGHT); setOptionsPopoverOpen(true, TOOL.HIGHLIGHT); });
   els.marker.addEventListener('click', () => { setActiveTool(TOOL.MARKER); setOptionsPopoverOpen(true, TOOL.MARKER); });
   els.text.addEventListener('click', () => { setActiveTool(TOOL.TEXT); setOptionsPopoverOpen(true, TOOL.TEXT); });
@@ -261,7 +280,8 @@ function wireEditorControls() {
   document.addEventListener('pointerdown', commitTextOnOutsidePointer, true);
   document.addEventListener('pointerdown', (event) => {
     if (shapesMenuOpen && !event.target.closest('.shapes-menu-wrap')) setShapesMenuOpen(false);
-    if (optionsPopoverOpen && !event.target.closest('#options-popover') && !event.target.closest('#btn-highlight, #btn-marker, #btn-text, #btn-shapes')) setOptionsPopoverOpen(false);
+    if (privacyMenuOpen && !event.target.closest('.privacy-menu-wrap')) setPrivacyMenuOpen(false);
+    if (optionsPopoverOpen && !event.target.closest('#options-popover') && !event.target.closest('#btn-highlight, #btn-marker, #btn-text, #btn-shapes, #btn-privacy')) setOptionsPopoverOpen(false);
   }, true);
   window.addEventListener('resize', positionOptionsPopover);
   els.textEditor.addEventListener('input', () => { if (textEdit) textEdit.text = els.textEditor.value; resizeTextEditor(); });
@@ -271,25 +291,34 @@ function wireEditorControls() {
 
 function setShapesMenuOpen(open) {
   shapesMenuOpen = Boolean(open) && !cropModeActive();
+  if (shapesMenuOpen) setPrivacyMenuOpen(false);
   els.shapesMenu.hidden = !shapesMenuOpen;
   els.shapes.setAttribute('aria-expanded', String(shapesMenuOpen));
+}
+
+function setPrivacyMenuOpen(open) {
+  privacyMenuOpen = Boolean(open) && !cropModeActive();
+  if (privacyMenuOpen) setShapesMenuOpen(false);
+  els.privacyMenu.hidden = !privacyMenuOpen;
+  els.privacy.setAttribute('aria-expanded', String(privacyMenuOpen));
 }
 
 function setOptionsPopoverOpen(open, tool = popoverTool) {
   popoverTool = tool;
   optionsPopoverOpen = Boolean(open) && Boolean(propertyTarget()) && !cropModeActive();
   els.optionsPopover.hidden = !optionsPopoverOpen;
-  for (const button of [els.shapes, els.highlight, els.marker, els.text]) button.setAttribute('aria-expanded', String(optionsPopoverOpen && toolMatchesButton(tool, button)));
+  for (const button of [els.shapes, els.privacy, els.highlight, els.marker, els.text]) button.setAttribute('aria-expanded', String(optionsPopoverOpen && toolMatchesButton(tool, button)));
   if (optionsPopoverOpen) {
     positionOptionsPopover();
     requestAnimationFrame(positionOptionsPopover);
   }
 }
 
-function toolMatchesButton(tool, button) { return (tool === TOOL.RECTANGLE || tool === TOOL.ELLIPSE || tool === TOOL.LINE || tool === TOOL.ARROW) ? button === els.shapes : tool === TOOL.HIGHLIGHT ? button === els.highlight : tool === TOOL.MARKER ? button === els.marker : tool === TOOL.TEXT ? button === els.text : false; }
+function toolMatchesButton(tool, button) { return (tool === TOOL.RECTANGLE || tool === TOOL.ELLIPSE || tool === TOOL.LINE || tool === TOOL.ARROW) ? button === els.shapes : (tool === TOOL.BLUR || tool === TOOL.PIXELATE || tool === TOOL.REDACT) ? button === els.privacy : tool === TOOL.HIGHLIGHT ? button === els.highlight : tool === TOOL.MARKER ? button === els.marker : tool === TOOL.TEXT ? button === els.text : false; }
 
 function popoverTrigger(tool = popoverTool) {
   return (tool === TOOL.RECTANGLE || tool === TOOL.ELLIPSE || tool === TOOL.LINE || tool === TOOL.ARROW) ? els.shapes
+    : (tool === TOOL.BLUR || tool === TOOL.PIXELATE || tool === TOOL.REDACT) ? els.privacy
     : tool === TOOL.HIGHLIGHT ? els.highlight
       : tool === TOOL.MARKER ? els.marker
         : tool === TOOL.TEXT ? els.text : null;
@@ -349,7 +378,8 @@ function updateEditorUi() {
   const cropMode = cropModeActive();
   els.select.hidden = cropMode;
   els.shapes.hidden = cropMode;
-  if (cropMode) setShapesMenuOpen(false);
+  els.privacy.hidden = cropMode;
+  if (cropMode) { setShapesMenuOpen(false); setPrivacyMenuOpen(false); }
   els.highlight.hidden = cropMode;
   els.marker.hidden = cropMode;
   els.text.hidden = cropMode;
@@ -373,8 +403,10 @@ function updateEditorUi() {
 function updateToolActiveState() {
   const active = editorViewState.activeTool;
   const shapeTools = [TOOL.RECTANGLE, TOOL.ELLIPSE, TOOL.LINE, TOOL.ARROW];
+  const privacyTools = [TOOL.BLUR, TOOL.PIXELATE, TOOL.REDACT];
   const shapeActive = shapeTools.includes(active);
-  for (const [button, isActive] of [[els.select, active === TOOL.SELECT], [els.shapes, shapeActive], [els.highlight, active === TOOL.HIGHLIGHT], [els.marker, active === TOOL.MARKER], [els.text, active === TOOL.TEXT], [els.crop, active === TOOL.CROP]]) {
+  const privacyActive = privacyTools.includes(active);
+  for (const [button, isActive] of [[els.select, active === TOOL.SELECT], [els.shapes, shapeActive], [els.privacy, privacyActive], [els.highlight, active === TOOL.HIGHLIGHT], [els.marker, active === TOOL.MARKER], [els.text, active === TOOL.TEXT], [els.crop, active === TOOL.CROP]]) {
     button.classList.toggle('is-active-tool', isActive);
     button.setAttribute('aria-pressed', String(isActive));
   }
@@ -383,6 +415,13 @@ function updateToolActiveState() {
   const currentShape = shapeTools.includes(active) ? active : selectedShape ?? lastShapeTool;
   for (const [button, tool] of [[els.rectangle, TOOL.RECTANGLE], [els.ellipse, TOOL.ELLIPSE], [els.line, TOOL.LINE], [els.arrow, TOOL.ARROW]]) {
     const isCurrent = tool === currentShape;
+    button.classList.toggle('is-active-subtool', isCurrent);
+    button.setAttribute('aria-checked', String(isCurrent));
+  }
+  const selectedPrivacy = privacyTools.includes(selectedType) ? selectedType : null;
+  const currentPrivacy = privacyTools.includes(active) ? active : selectedPrivacy ?? lastPrivacyTool;
+  for (const [button, tool] of [[els.blur, TOOL.BLUR], [els.pixelate, TOOL.PIXELATE], [els.redact, TOOL.REDACT]]) {
+    const isCurrent = tool === currentPrivacy;
     button.classList.toggle('is-active-subtool', isCurrent);
     button.setAttribute('aria-checked', String(isCurrent));
   }
@@ -437,6 +476,15 @@ function renderOptions() {
         createColorControl('Text color', target.style.color, (color) => change({ color })),
       );
       break;
+    case BLUR_ANNOTATION_TYPE:
+      els.propertyControls.append(createSelectControl('Strength', target.style.strength, BLUR_STRENGTHS.map((value, index) => ({ value, label: ['Light', 'Medium', 'Strong'][index] })), (strength) => change({ strength: Number(strength) })));
+      break;
+    case PIXELATE_ANNOTATION_TYPE:
+      els.propertyControls.append(createSelectControl('Block size', target.style.blockSize, PIXELATE_BLOCK_SIZES.map((value, index) => ({ value, label: ['Small', 'Medium', 'Large'][index] })), (blockSize) => change({ blockSize: Number(blockSize) })));
+      break;
+    case REDACT_ANNOTATION_TYPE:
+      els.propertyControls.append(createSelectControl('Color', target.style.color, REDACT_COLORS.map((value) => ({ value, label: value === '#000000' ? 'Black' : 'White' })), (color) => change({ color })));
+      break;
     default:
       setOptionsPopoverOpen(false);
   }
@@ -447,7 +495,7 @@ function renderOptions() {
 }
 
 function labelForType(type) {
-  return ({ rectangle: 'Rectangle', ellipse: 'Ellipse', line: 'Line', arrow: 'Arrow', highlight: 'Highlight', marker: 'Marker', text: 'Text' })[type] ?? 'Annotation';
+  return ({ rectangle: 'Rectangle', ellipse: 'Ellipse', line: 'Line', arrow: 'Arrow', highlight: 'Highlight', marker: 'Marker', text: 'Text', blur: 'Blur', pixelate: 'Pixelate', redact: 'Redact' })[type] ?? 'Annotation';
 }
 
 function createSelectControl(label, value, options, onChange) {
@@ -520,12 +568,19 @@ function renderAnnotations() {
   const visible = visibleSourceRect();
   const zoom = currentZoom();
   els.annotationLayer.replaceChildren();
-  for (const annotation of doc.annotations) {
+  const presentedById = new Map(doc.annotations.map((annotation) => [annotation.id, annotationInteraction?.id === annotation.id ? { ...annotation, ...annotationInteraction.currentRect } : annotation]));
+  const ordered = partitionAnnotationsForRender(doc.annotations);
+  for (const annotation of [...ordered.privacy, ...ordered.content]) {
     if (textEdit?.id === annotation.id) continue;
-    const presented = annotationInteraction?.id === annotation.id
-      ? { ...annotation, ...annotationInteraction.currentRect }
-      : annotation;
+    const presented = presentedById.get(annotation.id);
     if (sourceRectsIntersect(annotationBounds(presented), visible)) els.annotationLayer.append(createAnnotationElement(presented, visible, zoom));
+  }
+  // Privacy effects stay below normal annotations, but an active privacy
+  // selection remains visible and editable above the composed preview.
+  const selected = selectedAnnotation();
+  if (selected && [BLUR_ANNOTATION_TYPE, PIXELATE_ANNOTATION_TYPE, REDACT_ANNOTATION_TYPE].includes(selected.type)) {
+    const presented = presentedById.get(selected.id);
+    if (sourceRectsIntersect(annotationBounds(presented), visible)) els.annotationLayer.append(createPrivacySelectionElement(presented, visible, zoom));
   }
   if (!cropModeActive() && annotationDraft) els.annotationLayer.append(createAnnotationElement({ ...annotationDraft, id: 'draft' }, visible, zoom, true));
   renderTextEditor();
@@ -537,12 +592,60 @@ function createAnnotationElement(annotation, visible, zoom, draft = false) {
     case ARROW_ANNOTATION_TYPE: return createArrowElement(annotation, visible, zoom, draft);
     case MARKER_ANNOTATION_TYPE: return createMarkerElement(annotation, visible, zoom, draft);
     case TEXT_ANNOTATION_TYPE: return createTextElement(annotation, visible, zoom, draft);
+    case BLUR_ANNOTATION_TYPE:
+    case PIXELATE_ANNOTATION_TYPE:
+    case REDACT_ANNOTATION_TYPE:
+      return createPrivacyEffectElement(annotation, visible, zoom, draft);
     case RECTANGLE_ANNOTATION_TYPE:
     case ELLIPSE_ANNOTATION_TYPE:
     case HIGHLIGHT_ANNOTATION_TYPE:
       return createBoxAnnotationElement(annotation, visible, zoom, draft);
     default: throw new RangeError(`unsupported annotation type: ${annotation.type}`);
   }
+}
+
+function createPrivacyEffectElement(annotation, visible, zoom, draft) {
+  const element = document.createElement('div');
+  element.className = `annotation-privacy annotation-${annotation.type}${draft ? ' is-draft' : ''}`;
+  element.dataset.annotationId = annotation.id;
+  applyAnnotationPresentation(element, annotation, visible, zoom);
+  if (annotation.type === REDACT_ANNOTATION_TYPE) element.style.backgroundColor = annotation.style.color;
+  else {
+    const raster = createPrivacyRaster(annotation);
+    raster.className = 'privacy-raster';
+    raster.style.width = '100%';
+    raster.style.height = '100%';
+    if (annotation.type === PIXELATE_ANNOTATION_TYPE) raster.style.imageRendering = 'pixelated';
+    element.append(raster);
+  }
+  return element;
+}
+
+function createPrivacySelectionElement(annotation, visible, zoom) {
+  const element = document.createElement('div');
+  const editable = annotationIsFullyVisible(annotation, visible) && !cropModeActive();
+  element.className = 'annotation-privacy-selection is-selected';
+  element.dataset.annotationId = annotation.id;
+  applyAnnotationPresentation(element, annotation, visible, zoom);
+  if (editable) for (const handle of HANDLES) {
+    const grip = document.createElement('span');
+    grip.className = `crop-handle annotation-handle handle-${handle}`;
+    grip.dataset.annotationHandle = handle;
+    element.append(grip);
+  }
+  return element;
+}
+
+function createPrivacyRaster(annotation) {
+  const canvas = document.createElement('canvas');
+  canvas.width = annotation.width;
+  canvas.height = annotation.height;
+  const context = canvas.getContext('2d');
+  context.drawImage(els.shot, annotation.x, annotation.y, annotation.width, annotation.height, 0, 0, annotation.width, annotation.height);
+  const image = context.getImageData(0, 0, annotation.width, annotation.height);
+  image.data.set(renderPrivacyPixels({ type: annotation.type, style: annotation.style, width: annotation.width, height: annotation.height, data: image.data }));
+  context.putImageData(image, 0, 0);
+  return canvas;
 }
 
 function createTextElement(annotation, visible, zoom, draft) {
@@ -772,6 +875,10 @@ function hexWithOpacity(color, opacity) {
 function renderAnnotationInteraction() {
   const interaction = annotationInteraction;
   if (!interaction) return;
+  if ([BLUR_ANNOTATION_TYPE, PIXELATE_ANNOTATION_TYPE, REDACT_ANNOTATION_TYPE].includes(annotationDraft?.type ?? selectedAnnotation()?.type)) {
+    renderAnnotations();
+    return;
+  }
   const visible = visibleSourceRect();
   const zoom = currentZoom();
   if (interaction.kind === 'create') {
@@ -791,6 +898,9 @@ function startEditorInteraction(event) {
   if (cropModeActive()) startCropInteraction(event);
   else if (rectangleModeActive()) startBoxInteraction(event, RECTANGLE_ANNOTATION_TYPE);
   else if (ellipseModeActive()) startBoxInteraction(event, ELLIPSE_ANNOTATION_TYPE);
+  else if (blurModeActive()) startBoxInteraction(event, BLUR_ANNOTATION_TYPE);
+  else if (pixelateModeActive()) startBoxInteraction(event, PIXELATE_ANNOTATION_TYPE);
+  else if (redactModeActive()) startBoxInteraction(event, REDACT_ANNOTATION_TYPE);
   else if (lineModeActive()) startLineInteraction(event);
   else if (highlightModeActive()) startBoxInteraction(event, HIGHLIGHT_ANNOTATION_TYPE);
   else if (arrowModeActive()) startArrowInteraction(event);
@@ -1153,6 +1263,9 @@ function createAnnotationFromDraft(annotation, doc) {
     case LINE_ANNOTATION_TYPE: return createLineAnnotation(annotation, doc);
     case HIGHLIGHT_ANNOTATION_TYPE: return createHighlightAnnotation(annotation, doc);
     case ARROW_ANNOTATION_TYPE: return createArrowAnnotation(annotation, doc);
+    case BLUR_ANNOTATION_TYPE: return createBlurAnnotation(annotation, doc);
+    case PIXELATE_ANNOTATION_TYPE: return createPixelateAnnotation(annotation, doc);
+    case REDACT_ANNOTATION_TYPE: return createRedactAnnotation(annotation, doc);
     default: throw new RangeError(`unsupported draft annotation type: ${annotation.type}`);
   }
 }
@@ -1169,10 +1282,27 @@ function renderEditedDocument({ document: doc }) {
   const offsetY = crop?.y ?? 0;
   if (crop) context.drawImage(els.shot, crop.x, crop.y, crop.width, crop.height, 0, 0, crop.width, crop.height);
   else context.drawImage(els.shot, 0, 0);
-  for (const annotation of doc.annotations) drawAnnotation(context, annotation, offsetX, offsetY);
+  const ordered = partitionAnnotationsForRender(doc.annotations);
+  for (const annotation of ordered.privacy) drawPrivacyAnnotation(context, annotation, offsetX, offsetY);
+  for (const annotation of ordered.content) drawAnnotation(context, annotation, offsetX, offsetY);
   const flattenedDataUrl = canvas.toDataURL('image/png');
   canvas.width = canvas.height = 0;
   return { dataUrl: flattenedDataUrl, rendered: true };
+}
+
+function drawPrivacyAnnotation(context, annotation, offsetX, offsetY) {
+  const x = annotation.x - offsetX;
+  const y = annotation.y - offsetY;
+  if (annotation.type === REDACT_ANNOTATION_TYPE) {
+    context.save();
+    context.fillStyle = annotation.style.color;
+    context.fillRect(x, y, annotation.width, annotation.height);
+    context.restore();
+    return;
+  }
+  const raster = createPrivacyRaster(annotation);
+  context.drawImage(raster, x, y);
+  raster.width = raster.height = 0;
 }
 
 function drawAnnotation(context, annotation, offsetX, offsetY) {

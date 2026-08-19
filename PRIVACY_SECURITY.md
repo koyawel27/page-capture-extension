@@ -60,6 +60,11 @@ own image; the e2e harness's loopback server exists only in the test build.)
   data. The extension never transmits them.
 - Clipboard: only written when the user clicks Copy, only the image they captured.
 - Export: only via the user-initiated download anchor.
+- Stage 8 Blur and Pixelate are visual-obscuration annotations only; the underlying
+  source capture remains available to the non-destructive editor until export. Redact
+  uses an opaque Black or White replacement in flattened PNG/clipboard output, so the
+  covered exported pixels do not contain original source pixels. It is still the
+  user's responsibility to verify the final export before sharing.
 
 ## Threat considerations
 

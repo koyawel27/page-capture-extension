@@ -37,7 +37,7 @@ flowchart LR
 | `src/background/capture-store.js` | service worker | Capture artifact buffer: memory Map + `chrome.storage.session` mirror (survives worker restarts), TTL/capacity bounds, release-on-preview-close (D020) |
 | `src/background/stitcher.js` | service worker | Pixel work: decode segment PNGs, derive scale, stitch on `OffscreenCanvas`, encode PNG data URL |
 | `src/content/capture-bridge.js` | content script (injected on demand) | Measure page; preserve/restore scroll state; force instant scrolling; scroll-and-settle with actual-position reporting |
-| `src/preview/preview.{html,js,css}` | extension page | Render capture; zoom/fit/100%; fixed toolbar, Shapes menu, contextual properties, Crop, Rectangle/Ellipse/Line/Arrow, Highlight, Marker, and Text overlays; PNG download; clipboard copy; notices |
+| `src/preview/preview.{html,js,css}` | extension page | Render capture; zoom/fit/100%; fixed toolbar, Shapes and Privacy menus, contextual properties, Crop, Rectangle/Ellipse/Line/Arrow, Highlight, Marker, Text, Blur/Pixelate/Redact overlays; PNG download; clipboard copy; notices |
 | `src/preview/editor-document.js` | extension page + Node tests | Immutable semantic document in original image pixels (`cropRect`, styled annotations); canonical palette/style validation; never owns bitmap data |
 | `src/preview/editor-tool-defaults.js` | extension page + Node tests | Session-only, per-annotation-type last-used creation styles; intentionally separate from document/history |
 | `src/preview/editor-text-layout.js` | extension page + Node tests | Shared source-pixel Text-box wrapping and automatic-height semantics for preview geometry and Canvas export |
@@ -45,6 +45,8 @@ flowchart LR
 | `src/preview/editor-view-state.js` | extension page + Node tests | Ephemeral fit/zoom, active-tool, selection, and pointer-draft state, separate from the document |
 | `src/preview/editor-geometry.js` | extension page + Node tests | Central image-pixel ↔ viewport coordinate transforms plus normalized/clamped source-geometry move/resize math for boxes, Ellipses, Line/Arrow endpoints, markers, and Text anchors/bounds |
 | `src/preview/editor-export.js` | extension page + Node tests | Export boundary; pristine documents return the original PNG data URL without decode/canvas work; any crop or annotation delegates to one flattened renderer |
+| `src/preview/editor-privacy-renderer.js` | extension page + Node tests | Pure local RGBA Blur, Pixelate, and opaque Redact transforms used by preview and export; never mutates captured source pixels |
+| `src/preview/editor-render-order.js` | extension page + Node tests | Stable privacy-before-normal annotation partition shared by preview and flattened export |
 | `src/shared/messages.js` | all extension contexts | Message type constants |
 | `src/shared/capture-plan.js` | SW + Node tests | Pure planning math (scroll targets, canvas size, limits) |
 | `src/shared/errors.js` | all | `CaptureError` taxonomy + user-facing messages + Chrome error classifiers |
@@ -98,7 +100,7 @@ bitmap includes that gutter. It does not prepare, scroll, or alter page layout.
 - Preview reads `?id=<captureId>` (or `?error=<code>`), claims the artifact,
   creates a neutral editor document, and renders it with zoom (fit/100%/±/keyboard),
   shows dimensions, size, source, and duration. Crop and annotation drafts
-  (Rectangle, Ellipse, Line, Arrow, Highlight, Numbered Marker, and Text) are manipulated in original-
+  (Rectangle, Ellipse, Line, Arrow, Highlight, Numbered Marker, Text, Blur, Pixelate, and Redact) are manipulated in original-
   image pixels; Crop Apply/Reset and each completed annotation create/move/resize/
   delete add one document snapshot. Selection, tool choice, and drafts stay out of
   history. Active annotation drafts are rendered directly against the stable
@@ -120,6 +122,14 @@ bitmap includes that gutter. It does not prepare, scroll, or alter page layout.
   one snapshot per completed gesture. Their creation defaults stay independent and
   session-only. This extension does not alter capture, background, content-bridge,
   permissions, or privacy behavior.
+- Stage 8 adds a top-level Privacy menu with Blur, Pixelate, and Redact source-pixel
+  boxes. Blur and Pixelate rasterize only the selected source region for the preview;
+  Redact is an opaque Black or White fill. The immutable source image is never changed:
+  privacy objects render before normal annotations in both the overlay and one
+  flattened Download/Copy canvas, so normal markup remains sharp above privacy regions.
+  Blur and Pixelate are visual obscuration, not secure removal; flattened Redact pixels
+  contain no original source pixels in the covered area. This stage changes no capture,
+  background, content-bridge, permission, or persistence behavior.
 - Download: `<a download>` with the data URL (no `downloads` permission, D011).
 - Copy: `navigator.clipboard.write` with a `ClipboardItem` (requires the
   `clipboardWrite` permission for reliability without focus quirks).

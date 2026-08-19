@@ -325,3 +325,18 @@ Append-only; never edit or delete an entry (supersede with a new entry instead).
   convenience rather than a Stage 7 requirement. Alternative: add another drawing pipeline or persist tool defaults
   (rejected: duplicated rendering/history and scope beyond the existing editor
   seams).
+
+- **D033 — Stage 8 adds non-destructive privacy annotations without a second image
+  pipeline.** Blur, Pixelate, and Redact each store an immutable normalized source-
+  pixel rectangle plus a small canonical style: discrete blur strength, discrete
+  pixel block size, or opaque `#000000` / `#ffffff` redact color. The original
+  capture remains immutable and no full-image preview rerasterization occurs while
+  dragging; Blur/Pixelate build only their local region raster. A shared render-order
+  partition draws privacy annotations in document order before normal annotations in
+  both the DOM preview and the one flattened Download/Copy export canvas. Redact
+  fills its covered exported pixels opaquely, so no original source pixels remain in
+  that area of the flattened image; Blur/Pixelate are explicitly visual obscuration,
+  not secure redaction. Styles are session-only defaults until an object exists, then
+  selected-object changes make one document-history entry. Alternative: mutate a
+  bitmap/layer at edit time or use separate preview/export orders (rejected:
+  destructive edits, divergent output, duplicated history, and excessive memory).

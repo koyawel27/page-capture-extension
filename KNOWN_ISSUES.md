@@ -62,6 +62,17 @@ applicable.
   remains unverified. Stage 7 Line and Ellipse are also owner-accepted in real
   Google Chrome; physical HiDPI/DPR > 1 remains unverified.
 
+- **Stage 8 Privacy Tools owner validation (now accepted).** Real Google Chrome
+  owner validation confirmed Blur, Pixelate, and Redact creation, movement, and
+  resize; Blur strength, Pixelate block-size, and Redact Black/White behavior;
+  non-destructive Crop/Reset; sharp normal annotations above privacy regions;
+  Download and Clipboard Copy output; opaque Redact output without selection
+  handles or editor controls; tall screenshot interaction; and Stage 5/6/7
+  regressions. Blur and Pixelate are visual obscuration, not secure redaction.
+  Redact becomes an opaque replacement only in flattened exported/copied pixels;
+  the original local source remains immutable inside the editor until export.
+  Physical HiDPI/DPR > 1 remains unverified.
+
 ## Known limitations (by design for V1)
 
 1. **Sticky headers / fixed footers / floating buttons repeat in every segment.**
@@ -116,9 +127,13 @@ applicable.
     handoff into an editor-history store.
 17. **An annotation partly hidden by a committed crop is selectable but not
     movable/resizable or text-editable until fully visible.** This intentional Stage
-    3–7 policy applies to Rectangle, Ellipse, Line, Arrow, Highlight, Numbered Marker, and Text; it preserves the
+    3–8 policy applies to Rectangle, Ellipse, Line, Arrow, Highlight, Numbered Marker, Text, Blur, Pixelate, and Redact; it preserves the
     object's unmodified source-pixel geometry rather than applying an ambiguous
     cropped-local constraint. Reset or expand the crop to edit it.
+18. **Blur and Pixelate are visual obscuration, not secure redaction.** They alter
+    only their local preview/export region; Redact is the opaque replacement tool
+    for flattened output. Because the editor keeps the original source immutable,
+    Redact remains reversible inside the editor until Download/Copy.
 
 ## Not-yet-tested (owner/manual gaps)
 
