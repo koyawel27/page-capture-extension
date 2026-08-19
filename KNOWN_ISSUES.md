@@ -59,7 +59,8 @@ applicable.
   Shapes/Highlight/Marker/Text menu behavior, viewport containment, accessible
   swatches, active-tool clarity, and continued Rectangle/Arrow/Highlight/Marker/
   Crop/Undo/Redo/Copy/Download/mixed styled export. Physical HiDPI/DPR > 1
-  remains unverified. No Stage 7 work has begun.
+  remains unverified. Stage 7 Line and Ellipse are also owner-accepted in real
+  Google Chrome; physical HiDPI/DPR > 1 remains unverified.
 
 ## Known limitations (by design for V1)
 
@@ -115,11 +116,11 @@ applicable.
     handoff into an editor-history store.
 17. **An annotation partly hidden by a committed crop is selectable but not
     movable/resizable or text-editable until fully visible.** This intentional Stage
-    3–6 policy applies to Rectangle, Arrow, Highlight, Numbered Marker, and Text; it preserves the
+    3–7 policy applies to Rectangle, Ellipse, Line, Arrow, Highlight, Numbered Marker, and Text; it preserves the
     object's unmodified source-pixel geometry rather than applying an ambiguous
     cropped-local constraint. Reset or expand the crop to edit it.
 
-## Not-yet-tested (no automated coverage, no manual report yet)
+## Not-yet-tested (owner/manual gaps)
 
 - HiDPI / DPR 1.5 / 2 in a real browser (the crop's fractional-scale math is
   unit-tested; visual validation is still pending)

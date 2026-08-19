@@ -37,13 +37,13 @@ flowchart LR
 | `src/background/capture-store.js` | service worker | Capture artifact buffer: memory Map + `chrome.storage.session` mirror (survives worker restarts), TTL/capacity bounds, release-on-preview-close (D020) |
 | `src/background/stitcher.js` | service worker | Pixel work: decode segment PNGs, derive scale, stitch on `OffscreenCanvas`, encode PNG data URL |
 | `src/content/capture-bridge.js` | content script (injected on demand) | Measure page; preserve/restore scroll state; force instant scrolling; scroll-and-settle with actual-position reporting |
-| `src/preview/preview.{html,js,css}` | extension page | Render capture; zoom/fit/100%; fixed toolbar, Shapes menu, contextual properties, Crop and annotation overlays; PNG download; clipboard copy; notices |
+| `src/preview/preview.{html,js,css}` | extension page | Render capture; zoom/fit/100%; fixed toolbar, Shapes menu, contextual properties, Crop, Rectangle/Ellipse/Line/Arrow, Highlight, Marker, and Text overlays; PNG download; clipboard copy; notices |
 | `src/preview/editor-document.js` | extension page + Node tests | Immutable semantic document in original image pixels (`cropRect`, styled annotations); canonical palette/style validation; never owns bitmap data |
 | `src/preview/editor-tool-defaults.js` | extension page + Node tests | Session-only, per-annotation-type last-used creation styles; intentionally separate from document/history |
 | `src/preview/editor-text-layout.js` | extension page + Node tests | Shared source-pixel Text-box wrapping and automatic-height semantics for preview geometry and Canvas export |
 | `src/preview/editor-history.js` | extension page + Node tests | Linear immutable snapshots of document state only; no image/view/draft data |
 | `src/preview/editor-view-state.js` | extension page + Node tests | Ephemeral fit/zoom, active-tool, selection, and pointer-draft state, separate from the document |
-| `src/preview/editor-geometry.js` | extension page + Node tests | Central image-pixel ↔ viewport coordinate transforms plus normalized/clamped source-geometry move/resize math for boxes, arrows, markers, and Text anchors/bounds |
+| `src/preview/editor-geometry.js` | extension page + Node tests | Central image-pixel ↔ viewport coordinate transforms plus normalized/clamped source-geometry move/resize math for boxes, Ellipses, Line/Arrow endpoints, markers, and Text anchors/bounds |
 | `src/preview/editor-export.js` | extension page + Node tests | Export boundary; pristine documents return the original PNG data URL without decode/canvas work; any crop or annotation delegates to one flattened renderer |
 | `src/shared/messages.js` | all extension contexts | Message type constants |
 | `src/shared/capture-plan.js` | SW + Node tests | Pure planning math (scroll targets, canvas size, limits) |
@@ -98,7 +98,7 @@ bitmap includes that gutter. It does not prepare, scroll, or alter page layout.
 - Preview reads `?id=<captureId>` (or `?error=<code>`), claims the artifact,
   creates a neutral editor document, and renders it with zoom (fit/100%/±/keyboard),
   shows dimensions, size, source, and duration. Crop and annotation drafts
-  (Rectangle, Arrow, Highlight, Numbered Marker, and Text) are manipulated in original-
+  (Rectangle, Ellipse, Line, Arrow, Highlight, Numbered Marker, and Text) are manipulated in original-
   image pixels; Crop Apply/Reset and each completed annotation create/move/resize/
   delete add one document snapshot. Selection, tool choice, and drafts stay out of
   history. Active annotation drafts are rendered directly against the stable
@@ -112,6 +112,14 @@ bitmap includes that gutter. It does not prepare, scroll, or alter page layout.
   form keeps the shared palette in a 4-by-2 grid and uses viewport-margin collision
   placement (below the trigger where possible, otherwise above/clamped). The DOM and
   Canvas renderer share the same canonical annotation styles and line breaks.
+- Stage 7 adds Ellipse and Line as Shapes subtypes. Ellipse reuses the normalized
+  source-pixel box path and Rectangle's stroke/fill controls; Line stores source-pixel
+  endpoints and reuses Arrow's move/endpoint interaction with a forgiving SVG hit
+  target. Both are rendered by the lightweight overlay and the same flattened export
+  canvas, so Crop clips them without rebasing their source geometry and history records
+  one snapshot per completed gesture. Their creation defaults stay independent and
+  session-only. This extension does not alter capture, background, content-bridge,
+  permissions, or privacy behavior.
 - Download: `<a download>` with the data URL (no `downloads` permission, D011).
 - Copy: `navigator.clipboard.write` with a `ClipboardItem` (requires the
   `clipboardWrite` permission for reliability without focus quirks).

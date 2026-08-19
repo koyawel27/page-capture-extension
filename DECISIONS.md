@@ -307,3 +307,21 @@ Append-only; never edit or delete an entry (supersede with a new entry instead).
   per-tool bitmap layers, arbitrary color/font/number inputs, or persistent browser
   preferences (rejected: overlap/zoom complexity, duplicated rendering/history,
   needless scope, and editor-session persistence outside this stage).
+
+- **D032 — Stage 7 extends the existing Shapes menu with source-pixel Line and
+  Ellipse objects, without changing capture or export architecture.** Shapes now
+  contains Rectangle, Ellipse, Line, and Arrow. A Line stores immutable source-pixel
+  endpoints (`x1`, `y1`, `x2`, `y2`) with independent color and stroke-width style;
+  it reuses the Arrow endpoint/move/history/crop machinery and uses a larger
+  transparent SVG hit stroke so a thin line remains selectable. An Ellipse stores
+  an immutable normalized source-pixel bounding box with the existing Rectangle
+  stroke/fill style fields and reuses the box move/resize/history/crop machinery.
+  Both tools use the shared preview overlays and one flattened export canvas, while
+  their creation defaults remain independent session-only values. No capture,
+  background, content-bridge, permission, or privacy architecture changes are part
+  of Stage 7. Automated coverage is complete and owner real-Chrome validation has
+  passed; physical HiDPI/devicePixelRatio > 1 remains a separate unverified
+  condition. Shift-drag circle constraint is intentionally omitted as a future
+  convenience rather than a Stage 7 requirement. Alternative: add another drawing pipeline or persist tool defaults
+  (rejected: duplicated rendering/history and scope beyond the existing editor
+  seams).

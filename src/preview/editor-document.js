@@ -36,8 +36,10 @@ export function withCropRect(document, cropRect) {
   });
 }
 
-/** Supported Stage 3–6 annotation types. All geometry is in source-image pixels. */
+/** Supported Stage 3–7 annotation types. All geometry is in source-image pixels. */
 export const RECTANGLE_ANNOTATION_TYPE = 'rectangle';
+export const ELLIPSE_ANNOTATION_TYPE = 'ellipse';
+export const LINE_ANNOTATION_TYPE = 'line';
 export const ARROW_ANNOTATION_TYPE = 'arrow';
 export const HIGHLIGHT_ANNOTATION_TYPE = 'highlight';
 export const MARKER_ANNOTATION_TYPE = 'marker';
@@ -60,6 +62,8 @@ export const TEXT_FONT_FAMILIES = Object.freeze(['Arial', 'Verdana', 'Georgia', 
 export const TEXT_FONT_SIZES = Object.freeze([16, 20, 24, 32, 40, 48, 64]);
 
 export const DEFAULT_RECTANGLE_STYLE = Object.freeze({ strokeColor: '#ef4444', fillMode: 'none', fillColor: '#ef4444', strokeWidth: 4 });
+export const DEFAULT_ELLIPSE_STYLE = Object.freeze({ strokeColor: '#ef4444', fillMode: 'none', fillColor: '#ef4444', strokeWidth: 4 });
+export const DEFAULT_LINE_STYLE = Object.freeze({ color: '#ef4444', strokeWidth: 4 });
 export const DEFAULT_ARROW_STYLE = Object.freeze({ color: '#ef4444', strokeWidth: 4 });
 export const DEFAULT_HIGHLIGHT_STYLE = Object.freeze({ color: '#facc15', opacity: 0.36 });
 export const DEFAULT_MARKER_STYLE = Object.freeze({ radius: 20, color: '#2563eb', text: '#ffffff' });
@@ -73,6 +77,8 @@ export const DEFAULT_TEXT_STYLE = Object.freeze({
   color: '#111827',
 });
 export const MIN_RECTANGLE_SIZE = 8;
+export const MIN_ELLIPSE_SIZE = MIN_RECTANGLE_SIZE;
+export const MIN_LINE_LENGTH = 8;
 export const MIN_ARROW_LENGTH = 8;
 
 /** Canonicalize partial/legacy style input without allowing arbitrary values. */
@@ -87,6 +93,20 @@ export function normalizeAnnotationStyle(type, style = {}) {
         strokeWidth: supportedWidth(input.strokeWidth, DEFAULT_RECTANGLE_STYLE.strokeWidth),
       });
     }
+    case ELLIPSE_ANNOTATION_TYPE: {
+      const input = style ?? {};
+      return freezeStyle({
+        strokeColor: supportedColor(input.strokeColor, DEFAULT_ELLIPSE_STYLE.strokeColor),
+        fillMode: RECTANGLE_FILL_MODES.includes(input.fillMode) ? input.fillMode : DEFAULT_ELLIPSE_STYLE.fillMode,
+        fillColor: supportedColor(input.fillColor, DEFAULT_ELLIPSE_STYLE.fillColor),
+        strokeWidth: supportedWidth(input.strokeWidth, DEFAULT_ELLIPSE_STYLE.strokeWidth),
+      });
+    }
+    case LINE_ANNOTATION_TYPE:
+      return freezeStyle({
+        color: supportedColor(style?.color, DEFAULT_LINE_STYLE.color),
+        strokeWidth: supportedWidth(style?.strokeWidth, DEFAULT_LINE_STYLE.strokeWidth),
+      });
     case ARROW_ANNOTATION_TYPE:
       return freezeStyle({
         color: supportedColor(style?.color, DEFAULT_ARROW_STYLE.color),
@@ -141,6 +161,21 @@ export function createRectangleAnnotation({ id, x, y, width, height, style = DEF
   });
 }
 
+/** Ellipse shares Rectangle's source-pixel bounding-box contract and style controls. */
+export function createEllipseAnnotation({ id, x, y, width, height, style = DEFAULT_ELLIPSE_STYLE }, document) {
+  if (typeof id !== 'string' || !id.trim()) throw new RangeError('annotation id must be a non-empty string');
+  const geometry = freezeSourceRect({ x, y, width, height }, document, 'ellipse');
+  if (geometry.width < MIN_ELLIPSE_SIZE || geometry.height < MIN_ELLIPSE_SIZE) {
+    throw new RangeError(`ellipse must be at least ${MIN_ELLIPSE_SIZE}px in each dimension`);
+  }
+  return Object.freeze({
+    id,
+    type: ELLIPSE_ANNOTATION_TYPE,
+    ...geometry,
+    style: normalizeAnnotationStyle(ELLIPSE_ANNOTATION_TYPE, style),
+  });
+}
+
 /** Highlight reuses source rectangles but carries a fixed translucent semantic style. */
 export function createHighlightAnnotation({ id, x, y, width, height, style = DEFAULT_HIGHLIGHT_STYLE }, document) {
   const geometry = freezeSourceRect({ x, y, width, height }, document, 'highlight');
@@ -157,6 +192,19 @@ export function createArrowAnnotation({ id, x1, y1, x2, y2, style = DEFAULT_ARRO
   const length = Math.hypot(endpoints.x2 - endpoints.x1, endpoints.y2 - endpoints.y1);
   if (length < MIN_ARROW_LENGTH) throw new RangeError(`arrow must be at least ${MIN_ARROW_LENGTH}px long`);
   return Object.freeze({ id: annotationId(id), type: ARROW_ANNOTATION_TYPE, ...endpoints, style: normalizeAnnotationStyle(ARROW_ANNOTATION_TYPE, style) });
+}
+
+/** A straight Line uses the same immutable source-pixel endpoint model as Arrow. */
+export function createLineAnnotation({ id, x1, y1, x2, y2, style = DEFAULT_LINE_STYLE }, document) {
+  const endpoints = freezeLineEndpoints({ x1, y1, x2, y2 }, document);
+  const length = Math.hypot(endpoints.x2 - endpoints.x1, endpoints.y2 - endpoints.y1);
+  if (length < MIN_LINE_LENGTH) throw new RangeError(`line must be at least ${MIN_LINE_LENGTH}px long`);
+  return Object.freeze({
+    id: annotationId(id),
+    type: LINE_ANNOTATION_TYPE,
+    ...endpoints,
+    style: normalizeAnnotationStyle(LINE_ANNOTATION_TYPE, style),
+  });
 }
 
 /** A marker's x/y is its source-pixel center and its number is explicit document state. */
@@ -249,6 +297,14 @@ function freezeArrowEndpoints({ x1, y1, x2, y2 } = {}, document) {
   return Object.freeze({ x1, y1, x2, y2 });
 }
 
+function freezeLineEndpoints({ x1, y1, x2, y2 } = {}, document) {
+  if (![x1, y1, x2, y2].every(Number.isInteger)) throw new RangeError('line endpoints must be integer source pixels');
+  if (x1 < 0 || y1 < 0 || x2 < 0 || y2 < 0 || x1 > document.imageWidth || x2 > document.imageWidth || y1 > document.imageHeight || y2 > document.imageHeight) {
+    throw new RangeError('line endpoints must stay within the source image bounds');
+  }
+  return Object.freeze({ x1, y1, x2, y2 });
+}
+
 function freezeMarkerCenter({ x, y } = {}, radius, document) {
   if (![x, y].every(Number.isInteger)) throw new RangeError('marker center must use integer source pixels');
   if (x - radius < 0 || y - radius < 0 || x + radius > document.imageWidth || y + radius > document.imageHeight) {
@@ -286,7 +342,9 @@ function freezeStyle(style) {
 function freezeAnnotation(annotation, document) {
   switch (annotation?.type) {
     case RECTANGLE_ANNOTATION_TYPE: return createRectangleAnnotation(annotation, document);
+    case ELLIPSE_ANNOTATION_TYPE: return createEllipseAnnotation(annotation, document);
     case HIGHLIGHT_ANNOTATION_TYPE: return createHighlightAnnotation(annotation, document);
+    case LINE_ANNOTATION_TYPE: return createLineAnnotation(annotation, document);
     case ARROW_ANNOTATION_TYPE: return createArrowAnnotation(annotation, document);
     case MARKER_ANNOTATION_TYPE: return createMarkerAnnotation(annotation, document);
     case TEXT_ANNOTATION_TYPE: return createTextAnnotation(annotation, document);

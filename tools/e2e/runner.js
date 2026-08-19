@@ -1334,6 +1334,261 @@ async function testStage6ToolPopovers() {
   }
 }
 
+async function testStage7ShapesAndInteractions() {
+  const name = 'preview: Stage 7 Shapes menu, Line, Ellipse, crop, styles, history, and export';
+  let tab;
+  let iframe;
+  try {
+    const captured = await captureFixture('visible', 'short.html');
+    tab = captured.tab;
+    if (!captured.done.ok) { record(name, false, `capture failed: ${captured.done.code}`); return; }
+    iframe = document.createElement('iframe');
+    iframe.src = chrome.runtime.getURL('src/preview/preview.html') + `?id=${encodeURIComponent(captured.done.captureId)}`;
+    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:760px;height:560px;border:0;z-index:9999';
+    document.body.appendChild(iframe);
+    const deadline = Date.now() + 15000;
+    let ready = null;
+    while (Date.now() < deadline && !ready) { await sleep(100); ready = probePreview(iframe); }
+    if (ready?.state !== 'rendered') { record(name, false, `preview did not render: ${ready?.text ?? 'stuck'}`); return; }
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+    const overlay = doc.getElementById('editor-overlay');
+    const pointer = (target, type, point, pointerId) => target.dispatchEvent(new win.PointerEvent(type, { bubbles: true, cancelable: true, clientX: point.x, clientY: point.y, pointerId, button: 0 }));
+    const drag = (target, start, end, pointerId) => { pointer(target, 'pointerdown', start, pointerId); pointer(overlay, 'pointermove', end, pointerId); pointer(overlay, 'pointerup', end, pointerId); };
+    const point = (x, y) => {
+      const stage = doc.getElementById('editor-stage').getBoundingClientRect();
+      return { x: stage.left + stage.width * x, y: stage.top + stage.height * y };
+    };
+    const problems = [];
+    const shapes = doc.getElementById('btn-shapes');
+    const menu = doc.getElementById('shapes-menu');
+    shapes.click();
+    for (const id of ['btn-rectangle', 'btn-ellipse', 'btn-line', 'btn-arrow']) if (!doc.getElementById(id)) problems.push(`Shapes menu is missing ${id}`);
+    if (menu.hidden) problems.push('Shapes menu did not open');
+
+    doc.getElementById('btn-ellipse').click();
+    await sleep(30);
+    if (doc.getElementById('btn-ellipse').getAttribute('aria-checked') !== 'true' || !doc.getElementById('options-popover').querySelector('select[aria-label="Fill"]')) problems.push('Ellipse subtype or Rectangle-style controls were not active');
+    drag(overlay, point(0.12, 0.14), point(0.36, 0.36), 101);
+    await sleep(50);
+    let ellipse = doc.querySelector('.annotation-ellipse:not(.is-draft)');
+    if (!ellipse || overlay.dataset.tool !== 'select') problems.push('Ellipse did not create/select and return to Select');
+    if (ellipse && !doc.getElementById('btn-ellipse').classList.contains('is-active-subtool')) problems.push('Ellipse subtype did not remain visibly selected after one-shot creation');
+
+    // Selected Ellipse controls: stroke, fill, fill color, and thickness.
+    shapes.click();
+    doc.getElementById('btn-ellipse').click();
+    await sleep(20);
+    const ellipseGreen = [...doc.querySelectorAll('.color-swatch')].find((button) => button.getAttribute('aria-label') === 'Stroke color: Green');
+    const ellipseFill = doc.querySelector('select[aria-label="Fill"]');
+    const ellipseWidth = doc.querySelector('select[aria-label="Stroke width"]');
+    ellipseGreen?.click();
+    if (ellipseFill) { ellipseFill.value = 'solid'; ellipseFill.dispatchEvent(new win.Event('change', { bubbles: true })); }
+    const ellipseYellow = [...doc.querySelectorAll('.color-swatch')].find((button) => button.getAttribute('aria-label') === 'Fill color: Yellow');
+    ellipseYellow?.click();
+    if (ellipseWidth) { ellipseWidth.value = '6'; ellipseWidth.dispatchEvent(new win.Event('change', { bubbles: true })); }
+    await sleep(30);
+    ellipse = doc.querySelector('.annotation-ellipse:not(.is-draft)');
+    if (!ellipseGreen || !ellipseFill || !ellipseYellow || !ellipseWidth || ellipseFill.value !== 'solid' || ellipseWidth.value !== '6') problems.push('Ellipse selected-object style controls were incomplete');
+    if (ellipse && !ellipse.style.backgroundColor) problems.push('Ellipse solid fill did not reach the live overlay');
+    doc.getElementById('btn-select').click();
+    ellipse = doc.querySelector('.annotation-ellipse:not(.is-draft)');
+
+    // Ellipse move and representative bounding-box resize use the shared draft path.
+    if (ellipse) {
+      const beforeMove = ellipse.getBoundingClientRect();
+      const moveStart = { x: beforeMove.left + beforeMove.width / 2, y: beforeMove.top + beforeMove.height / 2 };
+      const moveEnd = { x: moveStart.x + 22.5, y: moveStart.y + 13.5 };
+      pointer(ellipse, 'pointerdown', moveStart, 102);
+      pointer(overlay, 'pointermove', moveEnd, 102);
+      const liveMove = doc.querySelector('.annotation-ellipse:not(.is-draft)')?.getBoundingClientRect();
+      pointer(overlay, 'pointerup', moveEnd, 102);
+      await sleep(30);
+      ellipse = doc.querySelector('.annotation-ellipse:not(.is-draft)');
+      if (!liveMove || Math.abs(liveMove.left - (beforeMove.left + 22.5)) > 1 || !ellipse || Math.abs(ellipse.getBoundingClientRect().left - liveMove.left) > 1) problems.push(`Ellipse move did not remain continuous (before=${beforeMove.left}, live=${liveMove?.left}, committed=${ellipse?.getBoundingClientRect().left})`);
+      const handle = ellipse?.querySelector('[data-annotation-handle="bottom-right"]');
+      if (!handle) problems.push('Ellipse did not expose eight bounding-box handles');
+      else {
+        const handleBounds = handle.getBoundingClientRect();
+        const beforeResize = ellipse.getBoundingClientRect();
+        drag(handle, { x: handleBounds.left + 5, y: handleBounds.top + 5 }, { x: handleBounds.left + 28, y: handleBounds.top + 18 }, 103);
+        await sleep(30);
+        const resized = doc.querySelector('.annotation-ellipse:not(.is-draft)')?.getBoundingClientRect();
+        if (!resized || resized.width <= beforeResize.width + 8 || resized.height <= beforeResize.height + 4) problems.push('Ellipse bounding-box resize did not update width/height');
+      }
+    }
+
+    // Straight Line gets its own subtype, endpoint model, hit target, and controls.
+    shapes.click();
+    doc.getElementById('btn-line').click();
+    await sleep(30);
+    const linePopover = doc.getElementById('options-popover');
+    if (doc.getElementById('btn-line').getAttribute('aria-checked') !== 'true' || linePopover.querySelector('select[aria-label="Fill"]') || !linePopover.querySelector('select[aria-label="Thickness"]')) problems.push('Line did not show only color/thickness controls');
+    drag(overlay, point(0.52, 0.50), point(0.82, 0.70), 111);
+    await sleep(50);
+    let line = doc.querySelector('.annotation-line:not(.is-draft)');
+    if (!line || overlay.dataset.tool !== 'select') problems.push('Line did not create/select and return to Select');
+    const lineCount = doc.querySelectorAll('.annotation-line:not(.is-draft)').length;
+    const lineBlue = [...doc.querySelectorAll('.color-swatch')].find((button) => button.getAttribute('aria-label') === 'Line color: Blue');
+    const lineWidth = doc.querySelector('select[aria-label="Thickness"]');
+    lineBlue?.click();
+    if (lineWidth) { lineWidth.value = '6'; lineWidth.dispatchEvent(new win.Event('change', { bubbles: true })); }
+    await sleep(30);
+    if (!lineBlue || !lineWidth || lineWidth.value !== '6') problems.push('Line selected-object color/thickness controls were incomplete');
+    doc.getElementById('btn-select').click();
+    line = doc.querySelector('.annotation-line:not(.is-draft)');
+    if (line) {
+      const beforeMove = line.getBoundingClientRect();
+      const moveStart = { x: beforeMove.left + beforeMove.width / 2, y: beforeMove.top + beforeMove.height / 2 };
+      const moveEnd = { x: moveStart.x + 21.5, y: moveStart.y + 12.5 };
+      pointer(line, 'pointerdown', moveStart, 112);
+      pointer(overlay, 'pointermove', moveEnd, 112);
+      const liveMove = doc.querySelector('.annotation-line:not(.is-draft)')?.getBoundingClientRect();
+      pointer(overlay, 'pointerup', moveEnd, 112);
+      await sleep(30);
+      line = doc.querySelector('.annotation-line:not(.is-draft)');
+      if (!liveMove || !line || Math.abs(line.getBoundingClientRect().left - liveMove.left) > 1) problems.push('Line move did not commit the continuous live draft');
+      for (const [endpoint, delta, pointerId] of [['start', { x: -18.5, y: 8.5 }, 113], ['end', { x: 18.5, y: -9.5 }, 114]]) {
+        line = doc.querySelector('.annotation-line:not(.is-draft)');
+        const handle = line?.querySelector(`[data-line-handle="${endpoint}"]`);
+        if (!handle) { problems.push(`Line ${endpoint} endpoint handle missing`); continue; }
+        const handleBounds = handle.getBoundingClientRect();
+        drag(handle, { x: handleBounds.left + 5, y: handleBounds.top + 5 }, { x: handleBounds.left + 5 + delta.x, y: handleBounds.top + 5 + delta.y }, pointerId);
+        await sleep(25);
+      }
+    }
+
+    // A near-zero Line and Escape must not create a history entry or object.
+    shapes.click();
+    doc.getElementById('btn-line').click();
+    const tinyStart = point(0.08, 0.82);
+    pointer(overlay, 'pointerdown', tinyStart, 115);
+    pointer(overlay, 'pointermove', { x: tinyStart.x + 0.05, y: tinyStart.y + 0.05 }, 115);
+    doc.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }));
+    await sleep(25);
+    if (doc.querySelectorAll('.annotation-line:not(.is-draft)').length !== lineCount) problems.push('Escape/near-zero Line gesture changed the annotation count');
+
+    // Crop clips without rebasing: the ellipse intersects this crop while the Line is outside it.
+    doc.getElementById('btn-crop').click();
+    drag(overlay, point(0.05, 0.05), point(0.28, 0.34), 116);
+    doc.getElementById('btn-apply-crop').click();
+    await sleep(40);
+    if (!doc.querySelector('.annotation-ellipse:not(.is-draft)')) problems.push('Crop did not retain the intersecting Ellipse');
+    if (doc.querySelector('.annotation-line:not(.is-draft)')) problems.push('Crop did not hide the Line outside the crop');
+    doc.getElementById('btn-reset-crop').click();
+    await sleep(40);
+    if (!doc.querySelector('.annotation-ellipse:not(.is-draft)') || !doc.querySelector('.annotation-line:not(.is-draft)')) problems.push('Reset Crop did not restore Line and Ellipse');
+
+    let exportedUrl = null;
+    const anchorPrototype = win.HTMLAnchorElement.prototype;
+    const originalClick = anchorPrototype.click;
+    anchorPrototype.click = function captureExport() { exportedUrl = this.href; };
+    try { doc.getElementById('btn-download').click(); } finally { anchorPrototype.click = originalClick; }
+    const exported = await new Promise((resolve, reject) => {
+      const image = new win.Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error('Stage 7 mixed export did not decode'));
+      image.src = exportedUrl;
+    });
+    if (exported.width !== ready.width || exported.height !== ready.height) problems.push(`Stage 7 export size ${exported.width}x${exported.height} != source ${ready.width}x${ready.height}`);
+    record(name, problems.length === 0, problems.join('; '));
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}`);
+  } finally {
+    iframe?.remove();
+    if (tab) await cleanupTab(tab);
+  }
+}
+
+async function testStage7TallShapes() {
+  const name = 'preview: Stage 7 Line and Ellipse remain source-aligned after tall-editor scrolling';
+  let tab;
+  let iframe;
+  try {
+    const captured = await captureFixture('fullpage', 'medium.html');
+    tab = captured.tab;
+    if (!captured.done.ok) { record(name, false, `capture failed: ${captured.done.code}`); return; }
+    iframe = document.createElement('iframe');
+    iframe.src = chrome.runtime.getURL('src/preview/preview.html') + `?id=${encodeURIComponent(captured.done.captureId)}`;
+    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:700px;height:520px;border:0;z-index:9999';
+    document.body.appendChild(iframe);
+    const deadline = Date.now() + 15000;
+    let ready = null;
+    while (Date.now() < deadline && !ready) { await sleep(100); ready = probePreview(iframe); }
+    if (ready?.state !== 'rendered') { record(name, false, `preview did not render: ${ready?.text ?? 'stuck'}`); return; }
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+    const viewport = doc.getElementById('viewport');
+    const overlay = doc.getElementById('editor-overlay');
+    const pointer = (target, type, point, pointerId) => target.dispatchEvent(new win.PointerEvent(type, { bubbles: true, cancelable: true, clientX: point.x, clientY: point.y, pointerId, button: 0 }));
+    const drag = (target, start, end, pointerId) => { pointer(target, 'pointerdown', start, pointerId); pointer(overlay, 'pointermove', end, pointerId); pointer(overlay, 'pointerup', end, pointerId); };
+    const problems = [];
+    doc.getElementById('zoom-full').click();
+    await sleep(60);
+    viewport.scrollTop = 2200;
+    await sleep(80);
+    const viewportBounds = viewport.getBoundingClientRect();
+    const stageBounds = doc.getElementById('editor-stage').getBoundingClientRect();
+    const lineStart = { x: stageBounds.left + 120, y: viewportBounds.top + 90 };
+    const lineEnd = { x: stageBounds.left + 360, y: viewportBounds.top + 210 };
+    doc.getElementById('btn-shapes').click();
+    doc.getElementById('btn-line').click();
+    drag(overlay, lineStart, lineEnd, 121);
+    await sleep(40);
+    let line = doc.querySelector('.annotation-line:not(.is-draft)');
+    const lineTop = Number.parseFloat(line?.style.top);
+    if (!line || !(lineTop > 1800) || overlay.dataset.tool !== 'select') problems.push('tall Line was not created at its source location');
+    const ellipseStart = { x: stageBounds.left + 430, y: viewportBounds.top + 120 };
+    const ellipseEnd = { x: stageBounds.left + 610, y: viewportBounds.top + 250 };
+    doc.getElementById('btn-shapes').click();
+    doc.getElementById('btn-ellipse').click();
+    drag(overlay, ellipseStart, ellipseEnd, 122);
+    await sleep(40);
+    let ellipse = doc.querySelector('.annotation-ellipse:not(.is-draft)');
+    const ellipseTop = Number.parseFloat(ellipse?.style.top);
+    if (!ellipse || !(ellipseTop > 1800) || overlay.dataset.tool !== 'select') problems.push('tall Ellipse was not created at its source location');
+    line = doc.querySelector('.annotation-line:not(.is-draft)');
+    if (line) {
+      const before = line.getBoundingClientRect();
+      const start = { x: before.left + before.width / 2, y: before.top + before.height / 2 };
+      const end = { x: start.x + 24.5, y: start.y + 14.5 };
+      pointer(line, 'pointerdown', start, 123);
+      pointer(overlay, 'pointermove', end, 123);
+      const live = doc.querySelector('.annotation-line:not(.is-draft)')?.getBoundingClientRect();
+      pointer(overlay, 'pointerup', end, 123);
+      await sleep(30);
+      if (!live || Math.abs((doc.querySelector('.annotation-line:not(.is-draft)')?.getBoundingClientRect().left ?? 0) - live.left) > 1) problems.push('tall Line move did not remain continuous');
+      pointer(line, 'pointerdown', { x: line.getBoundingClientRect().left + line.getBoundingClientRect().width / 2, y: line.getBoundingClientRect().top + line.getBoundingClientRect().height / 2 }, 126);
+      pointer(overlay, 'pointerup', { x: line.getBoundingClientRect().left + line.getBoundingClientRect().width / 2, y: line.getBoundingClientRect().top + line.getBoundingClientRect().height / 2 }, 126);
+      await sleep(20);
+      const handle = doc.querySelector('.annotation-line:not(.is-draft)')?.querySelector('[data-line-handle="end"]');
+      if (!handle) problems.push('tall Line endpoint handle missing');
+      else {
+        const hb = handle.getBoundingClientRect();
+        drag(handle, { x: hb.left + 5, y: hb.top + 5 }, { x: hb.left + 25, y: hb.top + 15 }, 124);
+      }
+    }
+    if (ellipse) {
+      const handle = ellipse.querySelector('[data-annotation-handle="bottom-right"]');
+      if (!handle) problems.push('tall Ellipse resize handle missing');
+      else {
+        const hb = handle.getBoundingClientRect();
+        const before = ellipse.getBoundingClientRect();
+        drag(handle, { x: hb.left + 5, y: hb.top + 5 }, { x: hb.left + 34, y: hb.top + 24 }, 125);
+        await sleep(30);
+        const after = doc.querySelector('.annotation-ellipse:not(.is-draft)')?.getBoundingClientRect();
+        if (!after || after.width <= before.width + 10 || after.height <= before.height + 5) problems.push('tall Ellipse resize did not stay source-aligned');
+      }
+    }
+    record(name, problems.length === 0, problems.join('; '), line && ellipse ? `Line ${lineTop}, Ellipse ${ellipseTop}` : 'missing shape');
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}`);
+  } finally {
+    iframe?.remove();
+    if (tab) await cleanupTab(tab);
+  }
+}
+
 async function testTextEditorCoreWorkflow() {
   const name = 'preview: Text create, click-outside/keyboard commit, edit, move, history, and export';
   let tab;
@@ -1700,6 +1955,8 @@ async function main() {
   await testTallRectangleEditorScroll();
   await testStage4MixedAnnotations();
   await testStage6ToolPopovers();
+  await testStage7ShapesAndInteractions();
+  await testStage7TallShapes();
   await testTextEditorCoreWorkflow();
   await testTextEditorKeyboardAndCrop();
   await testTallTextEditorScroll();

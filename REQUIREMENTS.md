@@ -42,7 +42,7 @@ PRV-P (privacy), NFR (non-functional), PER (performance), COM (compatibility).
 | PRV-005 | Image information (dimensions, file size, source, time) | implemented |
 | PRV-006 | Truncation notice when a page exceeded the capture cap | implemented |
 
-## Functional — Editor (Stage 1–5)
+## Functional — Editor (Stage 1–7)
 
 | ID | Requirement | Status |
 |----|-------------|--------|
@@ -60,11 +60,14 @@ PRV-P (privacy), NFR (non-functional), PER (performance), COM (compatibility).
 | EDI-012 | Create fixed-style Arrow annotations with immutable source-pixel endpoints; select, move, endpoint-resize, crop-clip, and export them through the shared document/history path | implemented (automated + owner real-Chrome validation) |
 | EDI-013 | Create fixed-style translucent rectangular Highlight annotations; select, move, eight-handle resize, crop-clip, and export them through the shared document/history path | implemented (automated + owner real-Chrome validation) |
 | EDI-014 | Create fixed-style Numbered Marker annotations at source-pixel centers; preserve labels across edits, assign `max(existing)+1`, crop-clip, and export through the shared document/history path | implemented (automated + owner real-Chrome validation) |
-| EDI-015 | Create Text annotations with a top-left source-pixel anchor, explicit newlines, native inline editing, one committed history action, Crop clipping, and shared flattened export | implemented (automated coverage); real-Chrome owner reports existing-Text double-click editing is unresolved, so not owner-accepted |
-| EDI-016 | Group existing Rectangle and Arrow tools in an accessible Shapes menu and provide a fixed contextual properties bar | implemented (automated coverage; owner review pending) |
-| EDI-017 | Store canonical annotation styles in document state; retain independent session-only next-object defaults; support discrete Stage 6 Rectangle, Arrow, Highlight, Marker, and Text styling with shared preview/export semantics | implemented (91 UT, 26 E2E; owner review pending) |
-| EDI-018 | Ellipse, freehand, blur/pixelation, selected-area capture, and additional annotation tools | deferred (not part of Stage 6) |
-| EDI-019 | Compact contextual Options popover and source-pixel width-bounded, auto-height Text boxes with shared wrapping/export semantics | implemented (93 UT; owner review pending) |
+| EDI-015 | Create Text annotations with a top-left source-pixel anchor, explicit newlines, native inline editing, one committed history action, Crop clipping, and shared flattened export | implemented (automated + owner real-Chrome validation) |
+| EDI-016 | Group Rectangle, Ellipse, Line, and Arrow tools in an accessible Shapes menu and provide a fixed contextual properties bar | implemented (automated + owner real-Chrome validation) |
+| EDI-017 | Store canonical annotation styles in document state; retain independent session-only next-object defaults; support discrete Stage 6 Rectangle, Arrow, Highlight, Marker, and Text styling with shared preview/export semantics | implemented (104 UT, 29 E2E; automated + owner real-Chrome validation) |
+| EDI-018 | Freehand, blur/pixelation, selected-area capture, and additional annotation tools | deferred (not part of Stages 5–7) |
+| EDI-019 | Compact contextual Options popover and source-pixel width-bounded, auto-height Text boxes with shared wrapping/export semantics | implemented (automated + owner real-Chrome validation) |
+| EDI-020 | Create Straight Line annotations with immutable source-pixel endpoints; select, move, edit either endpoint with hit tolerance, apply independent color/thickness defaults, crop-clip, history-track, and export through the shared renderer | implemented (automated + owner real-Chrome validation) |
+| EDI-021 | Create Ellipse annotations with normalized source-pixel bounds; support reverse creation, selection, move, eight-handle resize, stroke/fill/thickness styles, independent defaults, Crop clipping, history, and shared export | implemented (automated + owner real-Chrome validation) |
+| EDI-022 | Keep Rectangle, Ellipse, Line, and Arrow discoverable as Shapes subtypes with active-subtype indication, compact viewport-aware controls, and dynamic style fields | implemented (automated + owner real-Chrome validation) |
 
 ## Functional — Export
 

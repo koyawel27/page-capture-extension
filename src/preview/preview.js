@@ -4,16 +4,16 @@
 import { MSG } from '../shared/messages.js';
 import { USER_MESSAGES, ERR } from '../shared/errors.js';
 import { buildPngFilename } from '../shared/naming.js';
-import { createEditorDocument, withCropRect, createRectangleAnnotation, createArrowAnnotation, createHighlightAnnotation, createMarkerAnnotation, createTextAnnotation, nextMarkerNumber, withAddedAnnotation, withUpdatedAnnotation, withoutAnnotation, RECTANGLE_ANNOTATION_TYPE, ARROW_ANNOTATION_TYPE, HIGHLIGHT_ANNOTATION_TYPE, MARKER_ANNOTATION_TYPE, TEXT_ANNOTATION_TYPE, DEFAULT_TEXT_STYLE, ANNOTATION_COLORS, STROKE_WIDTHS, RECTANGLE_FILL_MODES, TEXT_FONT_FAMILIES, TEXT_FONT_SIZES, MIN_RECTANGLE_SIZE, MIN_ARROW_LENGTH } from './editor-document.js';
+import { createEditorDocument, withCropRect, createRectangleAnnotation, createEllipseAnnotation, createLineAnnotation, createArrowAnnotation, createHighlightAnnotation, createMarkerAnnotation, createTextAnnotation, nextMarkerNumber, withAddedAnnotation, withUpdatedAnnotation, withoutAnnotation, RECTANGLE_ANNOTATION_TYPE, ELLIPSE_ANNOTATION_TYPE, LINE_ANNOTATION_TYPE, ARROW_ANNOTATION_TYPE, HIGHLIGHT_ANNOTATION_TYPE, MARKER_ANNOTATION_TYPE, TEXT_ANNOTATION_TYPE, DEFAULT_TEXT_STYLE, ANNOTATION_COLORS, STROKE_WIDTHS, RECTANGLE_FILL_MODES, TEXT_FONT_FAMILIES, TEXT_FONT_SIZES, MIN_RECTANGLE_SIZE, MIN_LINE_LENGTH, MIN_ARROW_LENGTH } from './editor-document.js';
 import { createDocumentHistory, currentDocument, commitDocument, undoDocument, redoDocument, canUndo, canRedo } from './editor-history.js';
 import { createEditorViewState, withCustomZoom, withFitZoom, withActiveTool, withSelectionId, ZOOM_MODE } from './editor-view-state.js';
-import { createImageViewportTransform, imageRectToViewport, sourcePointFromViewport, normalizeSourceRect, finalizeSourceRect, isSourceRectValid, moveSourceRect, resizeSourceRect, moveArrow, moveArrowEndpoint, finalizeArrow, isArrowValid, clampMarkerCenter, moveMarker, clampTextAnchor, moveText, resizeTextBox, finalizeTextBox, textBlockSize, annotationBounds, sourceRectsIntersect } from './editor-geometry.js';
+import { createImageViewportTransform, imageRectToViewport, sourcePointFromViewport, normalizeSourceRect, finalizeSourceRect, isSourceRectValid, moveSourceRect, resizeSourceRect, moveLine, moveLineEndpoint, finalizeLine, isLineValid, moveArrow, moveArrowEndpoint, finalizeArrow, isArrowValid, clampMarkerCenter, moveMarker, clampTextAnchor, moveText, resizeTextBox, finalizeTextBox, textBlockSize, annotationBounds, sourceRectsIntersect } from './editor-geometry.js';
 import { renderEditorExport } from './editor-export.js';
 import { createToolDefaults, toolDefaultFor, withToolDefault } from './editor-tool-defaults.js';
 import { DEFAULT_TEXT_BOX_WIDTH, DEFAULT_TEXT_BOX_HEIGHT, MIN_TEXT_BOX_WIDTH, textBoxLayout } from './editor-text-layout.js';
 import { placeToolPopover } from './editor-popover-position.js';
 
-const TOOL = Object.freeze({ SELECT: 'select', RECTANGLE: 'rectangle', ARROW: 'arrow', HIGHLIGHT: 'highlight', MARKER: 'marker', TEXT: 'text', CROP: 'crop' });
+const TOOL = Object.freeze({ SELECT: 'select', RECTANGLE: 'rectangle', ELLIPSE: 'ellipse', LINE: 'line', ARROW: 'arrow', HIGHLIGHT: 'highlight', MARKER: 'marker', TEXT: 'text', CROP: 'crop' });
 const HANDLES = ['top-left', 'top', 'top-right', 'right', 'bottom-right', 'bottom', 'bottom-left', 'left'];
 const MIN_ZOOM = 0.05;
 const MAX_ZOOM = 8;
@@ -23,7 +23,7 @@ const els = {
   viewport: document.getElementById('viewport'), editorStage: document.getElementById('editor-stage'), editorOverlay: document.getElementById('editor-overlay'), annotationLayer: document.getElementById('annotation-layer'), cropSelection: document.getElementById('crop-selection'), shot: document.getElementById('shot'),
   infoName: document.getElementById('info-name'), infoDims: document.getElementById('info-dims'),
   zoomIn: document.getElementById('zoom-in'), zoomOut: document.getElementById('zoom-out'), zoomFit: document.getElementById('zoom-fit'), zoomFull: document.getElementById('zoom-full'), zoomLevel: document.getElementById('zoom-level'),
-  select: document.getElementById('btn-select'), shapes: document.getElementById('btn-shapes'), shapesMenu: document.getElementById('shapes-menu'), rectangle: document.getElementById('btn-rectangle'), arrow: document.getElementById('btn-arrow'), highlight: document.getElementById('btn-highlight'), marker: document.getElementById('btn-marker'), text: document.getElementById('btn-text'), crop: document.getElementById('btn-crop'), undo: document.getElementById('btn-undo'), redo: document.getElementById('btn-redo'), deleteAnnotation: document.getElementById('btn-delete-annotation'), applyCrop: document.getElementById('btn-apply-crop'), cancelCrop: document.getElementById('btn-cancel-crop'), resetCrop: document.getElementById('btn-reset-crop'), textEditor: document.getElementById('text-editor'),
+  select: document.getElementById('btn-select'), shapes: document.getElementById('btn-shapes'), shapesMenu: document.getElementById('shapes-menu'), rectangle: document.getElementById('btn-rectangle'), ellipse: document.getElementById('btn-ellipse'), line: document.getElementById('btn-line'), arrow: document.getElementById('btn-arrow'), highlight: document.getElementById('btn-highlight'), marker: document.getElementById('btn-marker'), text: document.getElementById('btn-text'), crop: document.getElementById('btn-crop'), undo: document.getElementById('btn-undo'), redo: document.getElementById('btn-redo'), deleteAnnotation: document.getElementById('btn-delete-annotation'), applyCrop: document.getElementById('btn-apply-crop'), cancelCrop: document.getElementById('btn-cancel-crop'), resetCrop: document.getElementById('btn-reset-crop'), textEditor: document.getElementById('text-editor'),
   optionsPopover: document.getElementById('options-popover'), optionsContext: document.getElementById('options-context'), propertyControls: document.getElementById('property-controls'),
   copy: document.getElementById('btn-copy'), download: document.getElementById('btn-download'), truncatedNote: document.getElementById('truncated-note'), messageView: document.getElementById('message-view'), messageText: document.getElementById('message-text'), messageDetail: document.getElementById('message-detail'),
 };
@@ -45,6 +45,7 @@ let shapesMenuOpen = false;
 let optionsPopoverOpen = false;
 let popoverTool = null;
 let pendingTextPointer = null;
+let lastShapeTool = TOOL.RECTANGLE;
 
 function showMessage(text, { detail = '' } = {}) {
   els.messageView.hidden = false;
@@ -76,6 +77,8 @@ function fullSourceRect() {
 
 function cropModeActive() { return editorViewState.activeTool === TOOL.CROP; }
 function rectangleModeActive() { return editorViewState.activeTool === TOOL.RECTANGLE; }
+function ellipseModeActive() { return editorViewState.activeTool === TOOL.ELLIPSE; }
+function lineModeActive() { return editorViewState.activeTool === TOOL.LINE; }
 function arrowModeActive() { return editorViewState.activeTool === TOOL.ARROW; }
 function highlightModeActive() { return editorViewState.activeTool === TOOL.HIGHLIGHT; }
 function markerModeActive() { return editorViewState.activeTool === TOOL.MARKER; }
@@ -236,8 +239,10 @@ function wireEditorControls() {
   els.shapesMenu.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') { event.preventDefault(); setShapesMenuOpen(false); els.shapes.focus(); }
   });
-  els.rectangle.addEventListener('click', () => { setActiveTool(TOOL.RECTANGLE); setOptionsPopoverOpen(true, TOOL.RECTANGLE); });
-  els.arrow.addEventListener('click', () => { setActiveTool(TOOL.ARROW); setOptionsPopoverOpen(true, TOOL.ARROW); });
+  els.rectangle.addEventListener('click', () => { lastShapeTool = TOOL.RECTANGLE; setActiveTool(TOOL.RECTANGLE); setOptionsPopoverOpen(true, TOOL.RECTANGLE); });
+  els.ellipse.addEventListener('click', () => { lastShapeTool = TOOL.ELLIPSE; setActiveTool(TOOL.ELLIPSE); setOptionsPopoverOpen(true, TOOL.ELLIPSE); });
+  els.line.addEventListener('click', () => { lastShapeTool = TOOL.LINE; setActiveTool(TOOL.LINE); setOptionsPopoverOpen(true, TOOL.LINE); });
+  els.arrow.addEventListener('click', () => { lastShapeTool = TOOL.ARROW; setActiveTool(TOOL.ARROW); setOptionsPopoverOpen(true, TOOL.ARROW); });
   els.highlight.addEventListener('click', () => { setActiveTool(TOOL.HIGHLIGHT); setOptionsPopoverOpen(true, TOOL.HIGHLIGHT); });
   els.marker.addEventListener('click', () => { setActiveTool(TOOL.MARKER); setOptionsPopoverOpen(true, TOOL.MARKER); });
   els.text.addEventListener('click', () => { setActiveTool(TOOL.TEXT); setOptionsPopoverOpen(true, TOOL.TEXT); });
@@ -281,10 +286,10 @@ function setOptionsPopoverOpen(open, tool = popoverTool) {
   }
 }
 
-function toolMatchesButton(tool, button) { return (tool === TOOL.RECTANGLE || tool === TOOL.ARROW) ? button === els.shapes : tool === TOOL.HIGHLIGHT ? button === els.highlight : tool === TOOL.MARKER ? button === els.marker : tool === TOOL.TEXT ? button === els.text : false; }
+function toolMatchesButton(tool, button) { return (tool === TOOL.RECTANGLE || tool === TOOL.ELLIPSE || tool === TOOL.LINE || tool === TOOL.ARROW) ? button === els.shapes : tool === TOOL.HIGHLIGHT ? button === els.highlight : tool === TOOL.MARKER ? button === els.marker : tool === TOOL.TEXT ? button === els.text : false; }
 
 function popoverTrigger(tool = popoverTool) {
-  return (tool === TOOL.RECTANGLE || tool === TOOL.ARROW) ? els.shapes
+  return (tool === TOOL.RECTANGLE || tool === TOOL.ELLIPSE || tool === TOOL.LINE || tool === TOOL.ARROW) ? els.shapes
     : tool === TOOL.HIGHLIGHT ? els.highlight
       : tool === TOOL.MARKER ? els.marker
         : tool === TOOL.TEXT ? els.text : null;
@@ -367,10 +372,19 @@ function updateEditorUi() {
 
 function updateToolActiveState() {
   const active = editorViewState.activeTool;
-  const shapeActive = active === TOOL.RECTANGLE || active === TOOL.ARROW;
+  const shapeTools = [TOOL.RECTANGLE, TOOL.ELLIPSE, TOOL.LINE, TOOL.ARROW];
+  const shapeActive = shapeTools.includes(active);
   for (const [button, isActive] of [[els.select, active === TOOL.SELECT], [els.shapes, shapeActive], [els.highlight, active === TOOL.HIGHLIGHT], [els.marker, active === TOOL.MARKER], [els.text, active === TOOL.TEXT], [els.crop, active === TOOL.CROP]]) {
     button.classList.toggle('is-active-tool', isActive);
     button.setAttribute('aria-pressed', String(isActive));
+  }
+  const selectedType = selectedAnnotation()?.type;
+  const selectedShape = shapeTools.includes(selectedType) ? selectedType : null;
+  const currentShape = shapeTools.includes(active) ? active : selectedShape ?? lastShapeTool;
+  for (const [button, tool] of [[els.rectangle, TOOL.RECTANGLE], [els.ellipse, TOOL.ELLIPSE], [els.line, TOOL.LINE], [els.arrow, TOOL.ARROW]]) {
+    const isCurrent = tool === currentShape;
+    button.classList.toggle('is-active-subtool', isCurrent);
+    button.setAttribute('aria-checked', String(isCurrent));
   }
 }
 
@@ -390,11 +404,18 @@ function renderOptions() {
   const change = (changes) => applyStyleChange(target, changes);
   switch (target.type) {
     case RECTANGLE_ANNOTATION_TYPE:
+    case ELLIPSE_ANNOTATION_TYPE:
       els.propertyControls.append(
         createColorControl('Stroke color', target.style.strokeColor, (color) => change({ strokeColor: color })),
         createSelectControl('Fill', target.style.fillMode, RECTANGLE_FILL_MODES.map((value) => ({ value, label: value === 'none' ? 'None' : 'Solid' })), (fillMode) => change({ fillMode })),
         ...(target.style.fillMode === 'solid' ? [createColorControl('Fill color', target.style.fillColor, (fillColor) => change({ fillColor }))] : []),
         createSelectControl('Stroke width', target.style.strokeWidth, STROKE_WIDTHS.map((value) => ({ value, label: `${value} pixels` })), (strokeWidth) => change({ strokeWidth: Number(strokeWidth) })),
+      );
+      break;
+    case LINE_ANNOTATION_TYPE:
+      els.propertyControls.append(
+        createColorControl('Line color', target.style.color, (color) => change({ color })),
+        createSelectControl('Thickness', target.style.strokeWidth, STROKE_WIDTHS.map((value) => ({ value, label: `${value} pixels` })), (strokeWidth) => change({ strokeWidth: Number(strokeWidth) })),
       );
       break;
     case ARROW_ANNOTATION_TYPE:
@@ -426,7 +447,7 @@ function renderOptions() {
 }
 
 function labelForType(type) {
-  return ({ rectangle: 'Rectangle', arrow: 'Arrow', highlight: 'Highlight', marker: 'Marker', text: 'Text' })[type] ?? 'Annotation';
+  return ({ rectangle: 'Rectangle', ellipse: 'Ellipse', line: 'Line', arrow: 'Arrow', highlight: 'Highlight', marker: 'Marker', text: 'Text' })[type] ?? 'Annotation';
 }
 
 function createSelectControl(label, value, options, onChange) {
@@ -512,10 +533,12 @@ function renderAnnotations() {
 
 function createAnnotationElement(annotation, visible, zoom, draft = false) {
   switch (annotation.type) {
+    case LINE_ANNOTATION_TYPE: return createLineElement(annotation, visible, zoom, draft);
     case ARROW_ANNOTATION_TYPE: return createArrowElement(annotation, visible, zoom, draft);
     case MARKER_ANNOTATION_TYPE: return createMarkerElement(annotation, visible, zoom, draft);
     case TEXT_ANNOTATION_TYPE: return createTextElement(annotation, visible, zoom, draft);
     case RECTANGLE_ANNOTATION_TYPE:
+    case ELLIPSE_ANNOTATION_TYPE:
     case HIGHLIGHT_ANNOTATION_TYPE:
       return createBoxAnnotationElement(annotation, visible, zoom, draft);
     default: throw new RangeError(`unsupported annotation type: ${annotation.type}`);
@@ -591,12 +614,12 @@ function createBoxAnnotationElement(annotation, visible, zoom, draft) {
   const element = document.createElement('div');
   const selected = !draft && annotation.id === editorViewState.selectionId;
   const editable = selected && annotationIsFullyVisible(annotation, visible) && !cropModeActive();
-  const className = annotation.type === HIGHLIGHT_ANNOTATION_TYPE ? 'annotation-highlight' : 'annotation-rectangle';
+  const className = annotation.type === HIGHLIGHT_ANNOTATION_TYPE ? 'annotation-highlight' : annotation.type === ELLIPSE_ANNOTATION_TYPE ? 'annotation-ellipse' : 'annotation-rectangle';
   element.className = `${className}${selected ? ' is-selected' : ''}${draft ? ' is-draft' : ''}`;
   element.dataset.annotationId = annotation.id;
   applyAnnotationPresentation(element, annotation, visible, zoom);
   if (annotation.type === HIGHLIGHT_ANNOTATION_TYPE) element.style.backgroundColor = hexWithOpacity(annotation.style.color, annotation.style.opacity);
-  if (annotation.type === RECTANGLE_ANNOTATION_TYPE && annotation.style.fillMode === 'solid') element.style.backgroundColor = annotation.style.fillColor;
+  if ((annotation.type === RECTANGLE_ANNOTATION_TYPE || annotation.type === ELLIPSE_ANNOTATION_TYPE) && annotation.style.fillMode === 'solid') element.style.backgroundColor = annotation.style.fillColor;
   if (editable) for (const handle of HANDLES) {
     const grip = document.createElement('span');
     grip.className = `crop-handle annotation-handle handle-${handle}`;
@@ -613,6 +636,58 @@ function applyAnnotationPresentation(element, annotation, visible, zoom) {
   element.style.height = `${annotation.height * zoom}px`;
   if (annotation.style.strokeWidth) element.style.setProperty('--annotation-stroke-width', `${annotation.style.strokeWidth * zoom}px`);
   if (annotation.style.strokeColor) element.style.setProperty('--annotation-stroke-color', annotation.style.strokeColor);
+}
+
+function createLineElement(annotation, visible, zoom, draft) {
+  const strokeWidth = annotation.style.strokeWidth;
+  const padding = Math.max(12, strokeWidth * 3) + 10;
+  const sourceBounds = annotationBounds(annotation);
+  const x = sourceBounds.x - padding;
+  const y = sourceBounds.y - padding;
+  const width = sourceBounds.width + padding * 2;
+  const height = sourceBounds.height + padding * 2;
+  const element = document.createElement('div');
+  const selected = !draft && annotation.id === editorViewState.selectionId;
+  const editable = selected && annotationIsFullyVisible(annotation, visible) && !cropModeActive();
+  element.className = `annotation-line${selected ? ' is-selected' : ''}${draft ? ' is-draft' : ''}`;
+  element.dataset.annotationId = annotation.id;
+  element.style.left = `${(x - visible.x) * zoom}px`;
+  element.style.top = `${(y - visible.y) * zoom}px`;
+  element.style.width = `${width * zoom}px`;
+  element.style.height = `${height * zoom}px`;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+  svg.setAttribute('aria-hidden', 'true');
+  const x1 = annotation.x1 - x;
+  const y1 = annotation.y1 - y;
+  const x2 = annotation.x2 - x;
+  const y2 = annotation.y2 - y;
+  const hit = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+  hit.setAttribute('x1', x1); hit.setAttribute('y1', y1); hit.setAttribute('x2', x2); hit.setAttribute('y2', y2);
+  hit.setAttribute('stroke', 'transparent');
+  hit.setAttribute('stroke-width', String(Math.max(20, strokeWidth * 4)));
+  hit.setAttribute('stroke-linecap', 'round');
+  hit.setAttribute('pointer-events', 'stroke');
+  const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+  line.setAttribute('x1', x1); line.setAttribute('y1', y1); line.setAttribute('x2', x2); line.setAttribute('y2', y2);
+  line.setAttribute('stroke', annotation.style.color);
+  line.setAttribute('stroke-width', String(strokeWidth));
+  line.setAttribute('stroke-linecap', 'round');
+  svg.append(hit, line);
+  element.append(svg);
+  if (editable) {
+    element.append(createLineHandle('start', x1 * zoom, y1 * zoom), createLineHandle('end', x2 * zoom, y2 * zoom));
+  }
+  return element;
+}
+
+function createLineHandle(endpoint, x, y) {
+  const handle = document.createElement('span');
+  handle.className = 'annotation-handle line-handle';
+  handle.dataset.lineHandle = endpoint;
+  handle.style.left = `${x - 6}px`;
+  handle.style.top = `${y - 6}px`;
+  return handle;
 }
 
 function createArrowElement(annotation, visible, zoom, draft) {
@@ -715,6 +790,8 @@ function startEditorInteraction(event) {
   if (textEdit && els.textEditor.contains(event.target)) return;
   if (cropModeActive()) startCropInteraction(event);
   else if (rectangleModeActive()) startBoxInteraction(event, RECTANGLE_ANNOTATION_TYPE);
+  else if (ellipseModeActive()) startBoxInteraction(event, ELLIPSE_ANNOTATION_TYPE);
+  else if (lineModeActive()) startLineInteraction(event);
   else if (highlightModeActive()) startBoxInteraction(event, HIGHLIGHT_ANNOTATION_TYPE);
   else if (arrowModeActive()) startArrowInteraction(event);
   else if (markerModeActive()) placeMarker(event);
@@ -791,6 +868,15 @@ function startArrowInteraction(event) {
   event.preventDefault();
   const point = sourcePointFromOverlay(event, { round: false });
   annotationDraft = { type: ARROW_ANNOTATION_TYPE, x1: point.x, y1: point.y, x2: point.x, y2: point.y, style: toolDefaultFor(toolDefaults, ARROW_ANNOTATION_TYPE) };
+  annotationInteraction = { kind: 'create', start: point, pointerId: event.pointerId };
+  captureEditorPointer(event.pointerId);
+  renderAnnotations();
+}
+
+function startLineInteraction(event) {
+  event.preventDefault();
+  const point = sourcePointFromOverlay(event, { round: false });
+  annotationDraft = { type: LINE_ANNOTATION_TYPE, x1: point.x, y1: point.y, x2: point.x, y2: point.y, style: toolDefaultFor(toolDefaults, LINE_ANNOTATION_TYPE) };
   annotationInteraction = { kind: 'create', start: point, pointerId: event.pointerId };
   captureEditorPointer(event.pointerId);
   renderAnnotations();
@@ -935,7 +1021,8 @@ function startSelectInteraction(event) {
   // move/resize destinations outside the interactive crop region.
   if (!annotationIsFullyVisible(annotation)) { updateEditorUi(); return; }
   const point = sourcePointFromOverlay(event, { round: false });
-  const endpoint = event.target.closest('[data-arrow-handle]')?.dataset.arrowHandle;
+  const endpointElement = event.target.closest('[data-arrow-handle], [data-line-handle]');
+  const endpoint = endpointElement?.dataset.arrowHandle ?? endpointElement?.dataset.lineHandle;
   const handle = event.target.closest('[data-annotation-handle]')?.dataset.annotationHandle;
   const textHandle = event.target.closest('[data-text-handle]')?.dataset.textHandle;
   if (annotation.type === TEXT_ANNOTATION_TYPE && !textHandle) {
@@ -965,7 +1052,7 @@ function continueAnnotationInteraction(event) {
   const point = sourcePointFromOverlay(event, { round: false });
   const visible = visibleSourceRect();
   if (annotationInteraction.kind === 'create') {
-    annotationDraft = annotationDraft.type === ARROW_ANNOTATION_TYPE
+    annotationDraft = annotationDraft.type === ARROW_ANNOTATION_TYPE || annotationDraft.type === LINE_ANNOTATION_TYPE
       ? { ...annotationDraft, x2: point.x, y2: point.y }
       : { ...annotationDraft, ...normalizeSourceRect(annotationInteraction.start, point, visible, { round: false }) };
   } else if (annotationInteraction.kind === 'text-create') {
@@ -975,6 +1062,8 @@ function continueAnnotationInteraction(event) {
     const current = annotationInteraction.initialRect;
     annotationInteraction.currentRect = current.type === ARROW_ANNOTATION_TYPE
       ? moveArrow(current, delta, visible, { round: false })
+      : current.type === LINE_ANNOTATION_TYPE
+        ? moveLine(current, delta, visible, { round: false })
       : current.type === MARKER_ANNOTATION_TYPE
         ? moveMarker(current, delta, visible, { round: false })
         : current.type === TEXT_ANNOTATION_TYPE
@@ -983,7 +1072,9 @@ function continueAnnotationInteraction(event) {
   } else if (annotationInteraction.kind === 'text-resize') {
     annotationInteraction.currentRect = resizeTextBox(annotationInteraction.initialRect, annotationInteraction.side, point, visible, { round: false });
   } else if (annotationInteraction.kind === 'endpoint') {
-    annotationInteraction.currentRect = moveArrowEndpoint(annotationInteraction.initialRect, annotationInteraction.endpoint, point, visible, { round: false });
+    annotationInteraction.currentRect = annotationInteraction.initialRect.type === LINE_ANNOTATION_TYPE
+      ? moveLineEndpoint(annotationInteraction.initialRect, annotationInteraction.endpoint, point, visible, { round: false })
+      : moveArrowEndpoint(annotationInteraction.initialRect, annotationInteraction.endpoint, point, visible, { round: false });
   } else {
     annotationInteraction.currentRect = resizeSourceRect(annotationInteraction.initialRect, annotationInteraction.handle, point, visible, MIN_RECTANGLE_SIZE, { round: false });
   }
@@ -1036,6 +1127,7 @@ function cancelAnnotationInteraction() {
 }
 
 function finalizeAnnotationDraft(annotation) {
+  if (annotation.type === LINE_ANNOTATION_TYPE) return { ...annotation, ...finalizeLine(annotation, imageBounds()) };
   if (annotation.type === ARROW_ANNOTATION_TYPE) return { ...annotation, ...finalizeArrow(annotation, imageBounds()) };
   if (annotation.type === MARKER_ANNOTATION_TYPE) return { ...annotation, ...clampMarkerCenter(annotation, annotation.style.radius, imageBounds()) };
   if (annotation.type === TEXT_ANNOTATION_TYPE) return { ...annotation, ...finalizeTextBox(annotation, imageBounds()) };
@@ -1043,7 +1135,9 @@ function finalizeAnnotationDraft(annotation) {
 }
 
 function isAnnotationDraftValid(annotation) {
-  return annotation.type === ARROW_ANNOTATION_TYPE
+  return annotation.type === LINE_ANNOTATION_TYPE
+    ? isLineValid(annotation, imageBounds(), MIN_LINE_LENGTH)
+    : annotation.type === ARROW_ANNOTATION_TYPE
     ? isArrowValid(annotation, imageBounds(), MIN_ARROW_LENGTH)
     : annotation.type === MARKER_ANNOTATION_TYPE
       ? true
@@ -1055,6 +1149,8 @@ function isAnnotationDraftValid(annotation) {
 function createAnnotationFromDraft(annotation, doc) {
   switch (annotation.type) {
     case RECTANGLE_ANNOTATION_TYPE: return createRectangleAnnotation(annotation, doc);
+    case ELLIPSE_ANNOTATION_TYPE: return createEllipseAnnotation(annotation, doc);
+    case LINE_ANNOTATION_TYPE: return createLineAnnotation(annotation, doc);
     case HIGHLIGHT_ANNOTATION_TYPE: return createHighlightAnnotation(annotation, doc);
     case ARROW_ANNOTATION_TYPE: return createArrowAnnotation(annotation, doc);
     default: throw new RangeError(`unsupported draft annotation type: ${annotation.type}`);
@@ -1082,6 +1178,8 @@ function renderEditedDocument({ document: doc }) {
 function drawAnnotation(context, annotation, offsetX, offsetY) {
   switch (annotation.type) {
     case RECTANGLE_ANNOTATION_TYPE: drawRectangle(context, annotation, offsetX, offsetY); break;
+    case ELLIPSE_ANNOTATION_TYPE: drawEllipse(context, annotation, offsetX, offsetY); break;
+    case LINE_ANNOTATION_TYPE: drawLine(context, annotation, offsetX, offsetY); break;
     case HIGHLIGHT_ANNOTATION_TYPE: drawHighlight(context, annotation, offsetX, offsetY); break;
     case ARROW_ANNOTATION_TYPE: drawArrow(context, annotation, offsetX, offsetY); break;
     case MARKER_ANNOTATION_TYPE: drawMarker(context, annotation, offsetX, offsetY); break;
@@ -1101,6 +1199,38 @@ function drawRectangle(context, annotation, offsetX, offsetY) {
   context.lineWidth = strokeWidth;
   // The stroke stays inside source bounds; canvas clipping naturally clips crop intersections.
   context.strokeRect(annotation.x - offsetX + strokeWidth / 2, annotation.y - offsetY + strokeWidth / 2, Math.max(0, annotation.width - strokeWidth), Math.max(0, annotation.height - strokeWidth));
+  context.restore();
+}
+
+function drawEllipse(context, annotation, offsetX, offsetY) {
+  const { strokeWidth, strokeColor, fillMode, fillColor } = annotation.style;
+  const centerX = annotation.x - offsetX + annotation.width / 2;
+  const centerY = annotation.y - offsetY + annotation.height / 2;
+  const radiusX = Math.max(0.5, annotation.width / 2 - strokeWidth / 2);
+  const radiusY = Math.max(0.5, annotation.height / 2 - strokeWidth / 2);
+  context.save();
+  context.beginPath();
+  context.ellipse(centerX, centerY, radiusX, radiusY, 0, 0, Math.PI * 2);
+  if (fillMode === 'solid') {
+    context.fillStyle = fillColor;
+    context.fill();
+  }
+  context.strokeStyle = strokeColor;
+  context.lineWidth = strokeWidth;
+  context.stroke();
+  context.restore();
+}
+
+function drawLine(context, annotation, offsetX, offsetY) {
+  const { strokeWidth, color } = annotation.style;
+  context.save();
+  context.strokeStyle = color;
+  context.lineWidth = strokeWidth;
+  context.lineCap = 'round';
+  context.beginPath();
+  context.moveTo(annotation.x1 - offsetX, annotation.y1 - offsetY);
+  context.lineTo(annotation.x2 - offsetX, annotation.y2 - offsetY);
+  context.stroke();
   context.restore();
 }
 
@@ -1189,6 +1319,7 @@ function render({ dataUrl: url, meta: captureMeta }) {
   documentHistory = createDocumentHistory(createEditorDocument({ imageWidth: captureMeta.width, imageHeight: captureMeta.height }));
   editorViewState = createEditorViewState();
   toolDefaults = createToolDefaults();
+  lastShapeTool = TOOL.RECTANGLE;
   setShapesMenuOpen(false);
   els.messageView.hidden = true;
   els.shot.hidden = false;

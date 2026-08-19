@@ -51,7 +51,7 @@ function annotationsEqual(a, b) {
   return a.every((annotation, index) => {
     const other = b[index];
     if (!other || annotation.id !== other.id || annotation.type !== other.type) return false;
-    if (annotation.type === 'arrow') {
+    if (annotation.type === 'arrow' || annotation.type === 'line') {
       return annotation.x1 === other.x1 && annotation.y1 === other.y1 && annotation.x2 === other.x2 && annotation.y2 === other.y2 && stylesEqual(annotation.style, other.style);
     }
     if (annotation.type === 'marker') {

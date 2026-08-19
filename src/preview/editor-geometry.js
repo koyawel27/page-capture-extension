@@ -134,6 +134,11 @@ export function moveArrow(annotation, delta, bounds, { round = true } = {}) {
   return { x1: annotation.x1 + nextDx, y1: annotation.y1 + nextDy, x2: annotation.x2 + nextDx, y2: annotation.y2 + nextDy };
 }
 
+/** Straight Line uses the same immutable endpoint translation semantics as Arrow. */
+export function moveLine(annotation, delta, bounds, { round = true } = {}) {
+  return moveArrow(annotation, delta, bounds, { round });
+}
+
 /** Move one Arrow endpoint while preserving the other endpoint exactly. */
 export function moveArrowEndpoint(annotation, endpoint, point, bounds, { round = true } = {}) {
   if (endpoint !== 'start' && endpoint !== 'end') throw new RangeError(`unsupported arrow endpoint: ${endpoint}`);
@@ -143,11 +148,21 @@ export function moveArrowEndpoint(annotation, endpoint, point, bounds, { round =
     : { x1: annotation.x1, y1: annotation.y1, x2: p.x, y2: p.y };
 }
 
+/** Move one Line endpoint while preserving the other endpoint exactly. */
+export function moveLineEndpoint(annotation, endpoint, point, bounds, { round = true } = {}) {
+  return moveArrowEndpoint(annotation, endpoint, point, bounds, { round });
+}
+
 /** Finalize a fractional Arrow draft under the persisted integer source-pixel policy. */
 export function finalizeArrow(annotation, bounds) {
   const start = clampSourcePoint({ x: annotation.x1, y: annotation.y1 }, bounds);
   const end = clampSourcePoint({ x: annotation.x2, y: annotation.y2 }, bounds);
   return { x1: start.x, y1: start.y, x2: end.x, y2: end.y };
+}
+
+/** Finalize a fractional Line draft under the persisted integer source-pixel policy. */
+export function finalizeLine(annotation, bounds) {
+  return finalizeArrow(annotation, bounds);
 }
 
 export function isArrowValid(annotation, bounds, minimumLength = 8) {
@@ -158,6 +173,10 @@ export function isArrowValid(annotation, bounds, minimumLength = 8) {
       annotation.y1 >= 0 && annotation.y1 <= bounds.height && annotation.y2 >= 0 && annotation.y2 <= bounds.height &&
       Math.hypot(annotation.x2 - annotation.x1, annotation.y2 - annotation.y1) >= minimumLength,
   );
+}
+
+export function isLineValid(annotation, bounds, minimumLength = 8) {
+  return isArrowValid(annotation, bounds, minimumLength);
 }
 
 /** Clamp a marker's center so its fixed source-pixel radius remains visible. */
@@ -232,7 +251,7 @@ export function moveText(annotation, delta, bounds, { round = true } = {}) {
 
 /** Common source bounds for clipping, selection, and DOM placement. */
 export function annotationBounds(annotation) {
-  if (annotation?.type === 'arrow') {
+  if (annotation?.type === 'arrow' || annotation?.type === 'line') {
     const x = Math.min(annotation.x1, annotation.x2);
     const y = Math.min(annotation.y1, annotation.y2);
     return { x, y, width: Math.max(1, Math.abs(annotation.x2 - annotation.x1)), height: Math.max(1, Math.abs(annotation.y2 - annotation.y1)) };

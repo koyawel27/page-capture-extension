@@ -7,12 +7,12 @@ Verification levels used throughout (per spec §29 — never claim more than was
   driving the real extension pipeline over loopback-served fixtures
 - **Manual** — requires a human in a real browser; instructions below
 
-Current focused run: **97/97 UT** and **27/27 E2E** on headless Edge/Chromium 151,
+Current focused run: **104/104 UT** and **29/29 E2E** on headless Edge/Chromium 151,
 Windows, DPR 1. The E2E harness uses `--headless=new --disable-gpu --no-sandbox`
 in this managed Windows runtime so Edge reaches DevTools/CDP reliably; this remains
-automated evidence. Owner real-Chrome validation now also passes Stage 5 Text Box
-and the refined Stage 6 Editor UI + Style Foundation. Physical HiDPI/DPR > 1 remains
-explicitly unverified.
+automated evidence. Owner real-Chrome validation now also passes Stage 5 Text Box,
+the refined Stage 6 Editor UI + Style Foundation, and Stage 7 Line + Ellipse.
+Physical HiDPI/DPR > 1 remains explicitly unverified.
 
 **Owner manual validation (real Google Chrome, 2026-08-17): PASSED** — extension
 loads unpacked (M-01), popup renders (M-02), the previously affected real webpage
@@ -82,7 +82,18 @@ Shapes/Highlight/Marker/Text menus, viewport containment, accessible color swatc
 and clear active/current-tool state passed. Rectangle, Arrow, Highlight, Marker,
 Crop, Undo/Redo, Copy, Download, and mixed styled-annotation export remained
 functional. This is browser-zoom evidence only; physical HiDPI/DPR > 1 remains
-unverified. No Stage 7 work has begun.
+unverified.
+
+**Stage 7 Straight Line + Ellipse owner validation (real Google Chrome, latest owner
+report): PASSED.** The Shapes menu contains Rectangle, Ellipse, Line, and Arrow.
+Line creation in multiple directions, whole-object movement, start/end endpoint
+editing, color/thickness controls, and tool defaults passed. Ellipse creation,
+including reverse drags, movement, all eight resize handles, stroke/fill/thickness
+controls, and independent defaults passed. Selected-object style editing,
+Undo/Redo, non-destructive Crop/Reset, mixed annotation/export behavior,
+viewport-contained compact Shapes popovers, active-tool state, Text Box physical
+double-click editing, and prior annotation regressions remained functional.
+This is browser-zoom evidence only; physical HiDPI/DPR > 1 remains unverified.
 
 > Harness gap closed: the original suite never loaded `preview.html`, which is how
 > the "Loading capture…" CSS defect shipped (it was masked — everything up to and
@@ -107,6 +118,7 @@ unverified. No Stage 7 work has begun.
 | Editor Stage 4 | Arrow endpoint/minimum-length validation, immutable-origin move and endpoint resize, translucent rectangular Highlight geometry, Numbered Marker center/radius/`max(existing)+1` numbering, mixed-document history and divergent redo, Crop clipping, Fit/fractional scale mapping, tall-image geometry, and shared edited-export boundary | pass |
 | Editor Stage 5 | Text semantic validation and fixed typography, explicit multiline geometry, Fit/fractional-zoom and Crop source mapping, clamped movement, create/edit/move/delete history, divergent redo, draft cancellation, mixed annotations, and pristine/edited export boundary | pass |
 | Editor Stage 6 | Canonical shared palette and invalid fallback; Rectangle fill/stroke, Arrow, Highlight, Marker contrast, Text family/size/color; per-tool isolated defaults; immutable style copies; style Undo/Redo and divergent history | pass |
+| Editor Stage 7 | Straight Line source endpoints, minimum-length validation, move and start/end endpoint editing; Ellipse source-pixel bounds, reverse creation, eight-handle resize, and bounds; independent styles/defaults; mixed history, Crop clipping, tall source mapping, and shared export boundary | pass |
 
 ## Automated end-to-end (E2E)
 
@@ -142,6 +154,8 @@ sentinel = 500 px cycle; `tests/fixtures/`).
 | 25 | **Stage 5 Text core**: create → outside-click commit → move → delegated double-click from unselected Text → edit → Ctrl+Enter → Undo/Redo → export | double-click immediately focuses the native editor without a duplicate history entry; Text follows the stable source-pixel draft path and exports without editor UI | pass |
 | 26 | **Stage 5 Text keyboard and Crop**: multiline entry, textarea shortcut isolation, Escape, empty-existing delete/Undo, Crop → Reset | explicit newlines persist; text-editor keystrokes do not run document commands; Crop hides without mutating Text and Reset restores it | pass |
 | 27 | **Stage 5 tall Text**: full-page capture → scroll preview → create/move/edit multiline Text → zoom → export | source anchors remain aligned through scroll/zoom; movement is continuous and the export path remains shared | pass |
+| 28 | **Stage 7 Shapes menu + Line/Ellipse core**: open the four-subtype Shapes menu; create/select/move/resize Ellipse; style Ellipse; create/move/style Line; edit both Line endpoints; reject near-zero drafts and Escape; Crop → Reset; mixed export | Rectangle, Ellipse, Line, and Arrow remain discoverable with active subtype state; Ellipse exposes Rectangle-style controls, Line omits Fill; source geometry, history, clipping, viewport hit targets, and shared flattened export remain correct | pass |
+| 29 | **Stage 7 tall Line/Ellipse source alignment**: full-page capture → 100% → scroll editor → create/move/endpoint-edit Line and create/resize Ellipse | Line endpoints and Ellipse bounds stay aligned to original source pixels after scrolling and interactions | pass |
 
 Report artifact: `tests/e2e/.artifacts/e2e-report.json` (written by each run).
 
@@ -183,6 +197,7 @@ PageCapture toolbar button, choose **Capture full page**, and observe.
 | M-29 | Stage 4 Arrow, Highlight, and Numbered Marker | use a normal and tall full-page screenshot; create/select/move/resize Arrow and Highlight at Fit/100%/125%; edit both Arrow endpoints; create/delete/recreate/move markers; Crop then Reset; mixed selection/delete and Undo/Redo; Download/Copy | all objects remain source-aligned and smooth; arrowheads remain correct; marker labels remain stable (`1,3,4`) and restore through history; Crop is non-destructive with documented partial clipping; tall/scrolled and Fit/100%/125% geometry stays correct; exports contain the flattened annotations but never editor UI | **PASS (owner, real Chrome, latest report)** | ✅ |
 | M-30 | Stage 5 Text Box existing-object editing | use normal and tall full-page screenshots: create, type multiline text, outside-click/Ctrl+Enter commit, Escape cancel; single-click select then double-click both selected and unselected Text; Enter edit shortcut; move; empty existing deletion; Undo/Redo; Crop/Reset; Fit/100%/125%; Download/Copy | new Text focuses immediately; ordinary outside-click commits; double-click focuses preloaded native editing without duplicate history; Ctrl+Enter remains optional; exports flatten Text but never editor UI | **PASS (owner, real Chrome, latest owner report)** | ✅ |
 | M-31 | Refined Stage 6 Editor UI + Style Foundation | normal and tall screenshots: keyboard/open Shapes → Rectangle/Arrow; selected-object and no-selection property modes; each style control; per-tool remembered defaults; style Undo/Redo; mixed Crop/Reset; Download/Copy | no overlap/clip at narrow width; selected styles update only that object, defaults affect only new matching objects; preview/export match; direct pristine export remains after defaults-only changes | **PASS (owner, real Chrome, latest owner report)** | ✅ |
+| M-32 | Stage 7 Straight Line + Ellipse owner review | normal and tall screenshots: open Shapes → Rectangle/Ellipse/Line/Arrow; create, select, move, resize Ellipse; edit Line start/end endpoints; verify Line hit target and no Fill control; change independent Line color/thickness and Ellipse stroke/fill defaults; Crop/Reset; Undo/Redo; Download/Copy and mixed export at Fit/100%/zoom | source-pixel geometry remains aligned and continuous; reverse and near-zero gestures behave correctly; styles affect the selected object or only the matching next-object default; crop is non-destructive; exports contain Line/Ellipse but no editor UI | **PASS (owner, real Chrome, latest owner report)** | ✅ |
 
 ### What to send back after manual testing
 

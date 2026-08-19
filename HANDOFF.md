@@ -1,16 +1,16 @@
 # HANDOFF
 
 Read this first. Written so a fresh engineering session (human or AI) can continue
-without any prior conversation. Last updated: 2026-08-19, Stage 5/6 owner acceptance.
+without any prior conversation. Last updated: 2026-08-19, Stage 7 owner acceptance.
 
 **Phase A status: owner-accepted for the normal capture workflow.** Current focused
-unit result: **97/97**. The latest complete E2E result is **27/27** in headless
+unit result: **104/104**. The latest complete E2E result is **29/29** in headless
 Microsoft Edge/Chromium 151 on Windows, DPR 1. The test-only launch uses
 `--headless=new --disable-gpu --no-sandbox` because this managed Windows runtime
 otherwise terminates its GPU process before DevTools/CDP startup. This is automated
-evidence only; owner real-Chrome validation now also covers Stage 5 Text Box and
-the refined Stage 6 Editor UI + Style Foundation. Physical HiDPI/DPR > 1 remains
-unverified.
+evidence only; owner real-Chrome validation now also covers Stage 5 Text Box, the
+refined Stage 6 Editor UI + Style Foundation, and Stage 7 Line + Ellipse. Physical
+HiDPI/DPR > 1 remains unverified.
 Real-Chrome owner validation has PASSED for extension loading, popup rendering,
 the previously affected full-page capture, scrollbar removal, right-edge content,
 stitching/final content, scroll restoration, Chrome 100%/80%/125% zoom, preview
@@ -63,7 +63,8 @@ Tool-owned compact popovers, Shapes/Highlight/Marker/Text menus, viewport
 containment, accessible color swatches, and clear active/current-tool state also
 pass. Rectangle, Arrow, Highlight, Marker, Crop, Undo/Redo, Copy, Download, and
 mixed styled-annotation export remain functional. This is browser-zoom evidence
-only; physical HiDPI/DPR > 1 remains unverified. No Stage 7 work has begun.
+only; physical HiDPI/DPR > 1 remains unverified. Stage 7 Line and Ellipse are
+owner-accepted in real Google Chrome.
 
 ## Current architecture (short version)
 
@@ -77,8 +78,8 @@ Manifest V3, no build step, no dependencies, loads as-is. Four contexts:
   measures, preserves/restores scroll state, forces instant scrolling, reports the
   ACTUAL settled scroll position per segment.
 - **Preview page** (`src/preview/`) — claims the artifact, zoom/fit/100 %, and
-  hosts the non-destructive editor: source-pixel Crop, Rectangle, Arrow,
-  rectangular Highlight, and Numbered Marker document objects; separate
+  hosts the non-destructive editor: source-pixel Crop, Rectangle, Ellipse, Line,
+  Arrow, rectangular Highlight, Numbered Marker, and Text document objects; separate
   tool/selection view state; centralized image-pixel geometry; interaction overlays;
   and document-only history. The original PNG remains immutable; pristine PNG
   download/copy remains direct, while any crop or annotation flattens through one
@@ -103,7 +104,7 @@ Key implementation assumptions (do not "simplify" these — each is load-bearing
 - Page state is restored **before** stitching (D017); window resize mid-capture
   aborts (D018); a mid-capture closed/navigated tab is `PAGE_UNLOADED` (D022).
 
-## Proven automatically (27 e2e + 97 unit; see TEST_MATRIX.md)
+## Proven automatically (29 e2e + 104 unit; see TEST_MATRIX.md)
 
 Visible & full-page capture incl. a pixel-verified 10,564 px acceptance page,
 exact-fit and 1 px-remainder pages, mid-capture page growth, CSS smooth-scroll
@@ -121,19 +122,21 @@ and scroll position, and editor Crop/export handoff.
 The editor is unit-verified for neutral document state, separate fit/custom view
 state, actual-size identity and fractional-zoom transforms on tall images, crop
 normalization/clamping/move/resize, Rectangle creation/continuous move/eight-handle
-resize/delete, Arrow endpoint/minimum-length geometry, Highlight rectangle geometry,
-Numbered Marker numbering/center geometry, fixed-style Text source anchors/explicit
-newlines/editing geometry, document-only history, reset/redo
+resize/delete, Arrow and Line endpoint/minimum-length geometry, Ellipse bounds and
+resize, Highlight rectangle geometry, Numbered Marker numbering/center geometry,
+fixed-style Text source anchors/explicit newlines/editing geometry, document-only history, reset/redo
 invalidation, and pristine/edited export boundaries. The real-preview E2E covers
 Crop → Apply → export → 100% → Undo → Redo; Rectangle
 creation/selection/history/crop clipping/export; a mixed Arrow/Highlight/Marker
 workflow including Crop/Reset, marker deletion/recreation numbering, Undo/Redo, and
 flattened export. It also covers Fit/125% intermediate draft positions, pointer
 delivery outside the object, and creation plus continuous movement after scrolling a
-tall full-page preview; and Text creation, multiline keyboard isolation, edit/move,
-history, Crop/Reset, tall scrolling, and flattened export. Owner manual validation
-now confirms Phase A through the owner-accepted Stage 6 foundation, including Stage
-5 Text Box behavior. Physical HiDPI/DPR > 1 remains unverified.
+tall full-page preview; Text creation, multiline keyboard isolation, edit/move,
+history, Crop/Reset, tall scrolling, and flattened export; and Stage 7 Shapes menu,
+Line/Ellipse interaction, crop/reset, tall source alignment, and mixed export.
+Owner manual validation now confirms Phase A through the owner-accepted Stage 7
+foundation, including Stage 5 Text Box behavior and the Line/Ellipse Shapes family.
+Physical HiDPI/DPR > 1 remains unverified.
 
 ## Manually verified in real Chrome (owner, latest report)
 
@@ -162,6 +165,14 @@ viewport containment, accessible swatches, and clear active/current-tool state
 also passed. Rectangle, Arrow, Highlight, Marker, Crop, Undo/Redo, Copy,
 Download, and mixed styled-annotation export remained functional. Physical
 HiDPI/DPR > 1 remains unverified.
+
+Stage 7 Straight Line and Ellipse are implemented, pass the automated 104/104 unit
+and 29/29 E2E suites, and are owner-accepted in real Google Chrome (M-32). Owner
+validation covered the four-item Shapes menu, Line creation/move/endpoint editing/
+styles, reverse Ellipse creation/move/eight-handle resizing/styles, independent
+defaults, selected-object editing, Undo/Redo, Crop/Reset, mixed export, compact
+popover containment, active-tool state, and existing annotation regressions.
+Physical HiDPI/DPR > 1 remains unverified.
 
 ## Manually UNVERIFIED (highest-priority next tests, in order)
 
@@ -205,8 +216,8 @@ size on claim → bounded error card, never partial output.
 ## Commands
 
 ```bash
-node --test "tests/unit/*.test.js"   # unit tests (97) — run from repo root
-node tools/e2e/run-e2e.js            # e2e suite (27) — needs Edge or Chrome installed
+node --test "tests/unit/*.test.js"   # unit tests (104) — run from repo root
+node tools/e2e/run-e2e.js            # e2e suite (29) — needs Edge or Chrome installed
 node tools/generate-icons.js         # regenerate icons/ (rarely needed)
 ```
 
@@ -217,7 +228,7 @@ After ANY change to `manifest.json` or files under `src/`, press the extension's
 reload (↻) icon on its card. Test artifacts live in `tests/e2e/.artifacts/`
 (generated, gitignored) — the shipping build is the repo root itself.
 
-## Phase B — Editor Stage 6 (owner-accepted; Stage 7 not started)
+## Phase B — Editor Stage 6 + Stage 7 (owner-accepted)
 
 The Stage 6 owner review requested a compact revision: styles now live in compact,
 tool-anchored popovers rather than a permanent second row or generic Options button.
@@ -232,13 +243,13 @@ existing Text in real Chrome.
 
 Phase A's normal capture workflow and Editor Stages 1–3 are owner-accepted in real
 Chrome. Stages 1–4 are owner-accepted. Stage 5 Text Box and refined Stage 6 Editor
-UI + Style Foundation are now owner-accepted in real Chrome. Physical HiDPI/DPR > 1
-remains unverified; no Stage 7 work has begun.
+UI + Style Foundation are now owner-accepted in real Chrome. Stage 7 Line + Ellipse
+are also owner-accepted in real Chrome. Physical HiDPI/DPR > 1 remains unverified.
 `editor-document.js`
 stores immutable source-pixel `cropRect` plus typed annotation objects;
 `editor-history.js` stores tiny document snapshots only; `editor-view-state.js`
 keeps zoom/tool/selection/drafts out of history; `editor-geometry.js` centralizes box,
-arrow, marker, and Text-anchor geometry; and `editor-export.js` keeps pristine exports direct while
+Ellipse, Line/Arrow endpoint, marker, and Text-anchor geometry; and `editor-export.js` keeps pristine exports direct while
 the preview creates one temporary flattened canvas for every edited Download/Copy.
 
 Arrow stores endpoints; Highlight stores a normalized rectangle with fixed translucent
@@ -265,8 +276,9 @@ pointer capture. Drafts can use fractional source coordinates for smooth Fit/cus
 zoom motion; source-pixel rounding happens only at the single pointer-up
 document/history commit.
 
-Stage 6 groups Rectangle and Arrow in an accessible Shapes menu and opens compact
-contextual options beside the selected tool. Selected annotations edit document style and receive one
+Stage 6 established the accessible Shapes menu and compact contextual options beside
+the selected tool; Stage 7 extends that menu to contain Rectangle, Ellipse, Line,
+and Arrow. Selected annotations edit document style and receive one
 Undo/Redo snapshot per discrete selection; an active styleable tool with no selection
 edits only its independent session-lifetime next-object default. The shared palette is
 Red `#ef4444`, Orange `#f97316`, Yellow `#facc15`, Green `#22c55e`, Blue `#2563eb`,
@@ -277,15 +289,36 @@ contrast; and Text Arial/Verdana/Georgia/Courier New, 16/20/24/32/40/48/64 px, a
 color. Preview and the shared flattened export renderer use the same document style.
 Tool-default changes never edit a document or invalidate pristine direct-PNG export.
 
-The latest focused unit result is 97/97 and the latest complete E2E report is 27/27.
+### Stage 7 — Straight Line + Ellipse (owner-accepted)
+
+Stage 7 adds Straight Line and Ellipse as Shapes subtypes without changing the
+capture, background, content-bridge, permission, or privacy contracts. Line stores
+immutable source-pixel endpoints and supports creation, continuous movement, start
+and end endpoint editing, hit-tolerant selection, independent color/thickness
+defaults, Crop clipping, history, and shared export. Ellipse stores a normalized
+source-pixel bounding box and supports reverse creation, continuous movement,
+all eight resize handles, Rectangle-style stroke/fill/thickness controls, independent
+defaults, Crop clipping, history, and shared export. Both use the existing stable
+overlay/pointer-capture path, one history snapshot per completed gesture, and the
+single flattened renderer; their tool defaults remain session-only and independent.
+Shift-drag circle constraint is intentionally omitted as a future convenience, not
+a Stage 7 completion requirement.
+
+The current automated evidence is **104/104 unit** and **29/29 E2E** in headless
+Edge/Chromium 151 at DPR 1, including Shapes menu state, mixed Line/Ellipse
+workflows, Crop/Reset, tall-editor source alignment, and flattened export. The
+owner has also accepted Stage 7 in real Google Chrome (M-32). Physical HiDPI/DPR > 1
+remains unverified. No Stage 8 work exists.
+
+The latest focused unit result is 104/104 and the latest complete E2E report is 29/29.
 Owner real-Chrome validation now accepts Stage 5 Text Box and refined Stage 6 UI +
 Style Foundation; the candidate double-click fix is owner-confirmed and M-30/M-31
-are PASS. Physical HiDPI/DPR > 1 remains unverified; browser zoom is not equivalent
-evidence. No Stage 7 work has begun.
+are PASS. Stage 7 owner validation is PASS at M-32. Physical HiDPI/DPR > 1 remains
+unverified; browser zoom is not equivalent evidence.
 
 ## Files to read first (in order)
 
-1. `HANDOFF.md` (this file) → `PROJECT_BRIEF.md` → `DECISIONS.md` (D001–D031)
+1. `HANDOFF.md` (this file) → `PROJECT_BRIEF.md` → `DECISIONS.md` (D001–D032)
 2. `CAPTURE_ENGINE_SPEC.md` → `src/background/capture-job.js`
 3. `src/content/capture-bridge.js` → `src/background/stitcher.js`
 4. `src/background/capture-store.js` → `src/preview/preview.js` → `src/preview/editor-document.js` → `src/preview/editor-geometry.js`
