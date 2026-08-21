@@ -30,6 +30,8 @@ PRV-P (privacy), NFR (non-functional), PER (performance), COM (compatibility).
 | CAP-017 | Truncated captures are marked with a reason (segment cap vs unscrollable page) and surfaced in the preview | implemented |
 | CAP-018 | Full-page stitching excludes a captured root native-scrollbar gutter without losing CSS content or changing page layout | implemented (geometry-derived source crop; automated coverage and owner real-Chrome validation at 80%/100%/125% zoom) |
 | CAP-019 | Visible-area capture excludes a captured root native-scrollbar gutter without losing CSS content, changing layout, or changing viewport height | implemented (same geometry-derived source crop; automated coverage and owner real-Chrome validation at 80%/100%/125% zoom) |
+| CAP-020 | Capture Area draws then adjusts a rectangle in the current visible webpage viewport; Enter/Capture confirms, Escape cancels, and only the confirmed selected PNG reaches the existing editor | implemented (automated + owner real-Chrome validation, M-34 PASS 2026-08-22: draw → adjust → confirm, move, eight handles, Enter/Capture-button confirmation, Escape, reverse drag, scrolled page) |
+| CAP-021 | Capture Area maps viewport CSS edges through actual bitmap/content geometry, excludes left/right native root scrollbars, and cancels on stale tab/token/geometry | implemented (automated geometry/session coverage + owner real-Chrome validation at 80%/100%/125% browser zoom and native-scrollbar edges, M-34 2026-08-22; physical HiDPI remains unverified) |
 
 ## Functional — Preview
 
@@ -63,13 +65,14 @@ PRV-P (privacy), NFR (non-functional), PER (performance), COM (compatibility).
 | EDI-015 | Create Text annotations with a top-left source-pixel anchor, explicit newlines, native inline editing, one committed history action, Crop clipping, and shared flattened export | implemented (automated + owner real-Chrome validation) |
 | EDI-016 | Group Rectangle, Ellipse, Line, and Arrow tools in an accessible Shapes menu and provide a fixed contextual properties bar | implemented (automated + owner real-Chrome validation) |
 | EDI-017 | Store canonical annotation styles in document state; retain independent session-only next-object defaults; support discrete Stage 6 Rectangle, Arrow, Highlight, Marker, and Text styling with shared preview/export semantics | implemented (104 UT, 29 E2E; automated + owner real-Chrome validation) |
-| EDI-018 | Freehand, selected-area capture, and additional annotation tools | deferred (not part of Stages 5–8) |
+| EDI-018 | Freehand and additional annotation tools | deferred; the selected-area capture portion was delivered as Stage 9 Capture Area (see CAP-020/CAP-021) |
 | EDI-019 | Compact contextual Options popover and source-pixel width-bounded, auto-height Text boxes with shared wrapping/export semantics | implemented (automated + owner real-Chrome validation) |
 | EDI-020 | Create Straight Line annotations with immutable source-pixel endpoints; select, move, edit either endpoint with hit tolerance, apply independent color/thickness defaults, crop-clip, history-track, and export through the shared renderer | implemented (automated + owner real-Chrome validation) |
 | EDI-021 | Create Ellipse annotations with normalized source-pixel bounds; support reverse creation, selection, move, eight-handle resize, stroke/fill/thickness styles, independent defaults, Crop clipping, history, and shared export | implemented (automated + owner real-Chrome validation) |
 | EDI-022 | Keep Rectangle, Ellipse, Line, and Arrow discoverable as Shapes subtypes with active-subtype indication, compact viewport-aware controls, and dynamic style fields | implemented (automated + owner real-Chrome validation) |
 | EDI-023 | Create Blur, Pixelate, and Redact source-pixel privacy rectangles through an accessible Privacy menu; support reverse creation, selection, move, eight-handle resize, Crop clipping, history, and independent session-only defaults | implemented (automated + owner real-Chrome validation) |
 | EDI-024 | Render Blur and Pixelate from only each local source region, render Redact as an opaque Black or White replacement, compose privacy before normal annotations, and flatten the same order for Download and Copy | implemented (automated + owner real-Chrome validation) |
+| EDI-025 | Keep Blur/Pixelate selection outline and eight handles visible throughout live move/resize without changing flattened privacy render order | implemented (automated + owner real-Chrome validation: live resize follows the cursor continuously with no snap on release) |
 
 ## Functional — Export
 
@@ -93,7 +96,7 @@ PRV-P (privacy), NFR (non-functional), PER (performance), COM (compatibility).
 
 | ID | Requirement | Status |
 |----|-------------|--------|
-| UX-001 | Two clear actions in the popup: Full Page, Visible Area | implemented |
+| UX-001 | Three clear actions in the popup: Full Page, Visible Area, Capture Area | implemented |
 | UX-002 | Capture progress is visible (popup status + toolbar badge) | implemented |
 | UX-003 | Errors are concise and actionable; technical detail goes to the console | implemented |
 | UX-004 | Accidental duplicate captures are prevented | implemented |

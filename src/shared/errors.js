@@ -15,6 +15,7 @@ export const ERR = {
   PAGE_TOO_LARGE: 'PAGE_TOO_LARGE',
   STITCH_FAILED: 'STITCH_FAILED',
   CAPTURE_UNAVAILABLE: 'CAPTURE_UNAVAILABLE',
+  AREA_SELECTION_INVALIDATED: 'AREA_SELECTION_INVALIDATED',
   CLIPBOARD_FAILED: 'CLIPBOARD_FAILED',
   INTERNAL: 'INTERNAL',
 };
@@ -39,6 +40,7 @@ export const USER_MESSAGES = {
     'This page is too tall to stitch into one image at full resolution. Try capturing it in parts.',
   [ERR.STITCH_FAILED]: 'Failed to assemble the screenshot segments. Please retry.',
   [ERR.CAPTURE_UNAVAILABLE]: 'The captured image is no longer available (the extension worker restarted). Please capture again.',
+  [ERR.AREA_SELECTION_INVALIDATED]: 'The page viewport changed while selecting an area. Capture was cancelled — please try again.',
   [ERR.CLIPBOARD_FAILED]:
     'Could not copy to the clipboard. Click the preview page once and try again.',
   [ERR.INTERNAL]: 'Something went wrong. Please retry.',

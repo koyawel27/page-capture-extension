@@ -38,10 +38,13 @@ function findBrowser() {
 }
 
 function startFixtureServer() {
-  let reportResolver = null;
-  const reportPromise = new Promise((resolve) => (reportResolver = resolve));
+  /** Resolvers waiting for the next POSTed runner report (one per suite part). */
+  const reportWaiters = [];
+  const nextReport = () => new Promise((resolve) => reportWaiters.push(resolve));
   /** Set by main() once the browser is up; handles POST /signal actions. */
   let signalHandler = null;
+  /** Last runner progress beacon — echoed into the timeout error for diagnosis. */
+  let lastProgress = 'none yet';
 
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
@@ -50,7 +53,30 @@ function startFixtureServer() {
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
       res.writeHead(204).end();
-      reportResolver(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+      const report = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      const waiter = reportWaiters.shift();
+      if (waiter) waiter(report);
+      else console.log('[e2e] WARNING: report received with no waiter registered');
+      return;
+    }
+
+    // Live per-scenario beacon from the runner page: prints progress with the
+    // runner-measured elapsed time so a slow or hung scenario is identifiable
+    // before the final report exists.
+    if (url.pathname === '/progress' && req.method === 'POST') {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      res.writeHead(204).end();
+      try {
+        const p = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        const line = p.label === 'RESULT'
+          ? `#${p.index}  ${p.pass ? 'PASS' : 'FAIL'}  ${p.name}`
+          : `${p.label}${p.index != null ? ` (#${p.index})` : ''}`;
+        console.log(`[e2e] ${(p.elapsedMs / 1000).toFixed(1)}s  ${line}`);
+        lastProgress = `${(p.elapsedMs / 1000).toFixed(1)}s ${line}`;
+      } catch {
+        /* malformed beacon — ignore */
+      }
       return;
     }
 
@@ -90,7 +116,7 @@ function startFixtureServer() {
 
   return new Promise((resolve) => {
     server.listen(0, '127.0.0.1', () =>
-      resolve({ server, port: server.address().port, reportPromise, setSignalHandler: (fn) => (signalHandler = fn) }),
+      resolve({ server, port: server.address().port, nextReport, setSignalHandler: (fn) => (signalHandler = fn), getLastProgress: () => lastProgress }),
     );
   });
 }
@@ -294,6 +320,53 @@ async function openRunnerPage(cdpPort, runnerUrl) {
   }
 }
 
+/**
+ * The runner page stays hidden for almost the whole suite (fixture tabs must be
+ * the active tab for captures), and headless Chromium suspends hidden pages'
+ * timers and message dispatch once its freezing heuristics kick in — freezing
+ * the whole suite mid-scenario while the page target stays alive. Attach to the
+ * runner target, disable its background throttling, and periodically re-assert
+ * its active lifecycle state for the rest of the run.
+ */
+async function attachRunnerKeepalive(cdpPort) {
+  const targets = await cdpJson(cdpPort, '/json/list');
+  const runner = targets.find((t) => t.type === 'page' && t.url.includes('runner.html'));
+  if (!runner?.webSocketDebuggerUrl) throw new Error('runner page target has no websocket URL');
+  const ws = new WebSocket(runner.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('runner websocket connect timed out')), 5000);
+    ws.onopen = () => { clearTimeout(timer); resolve(); };
+    ws.onerror = () => { clearTimeout(timer); reject(new Error('runner websocket connect failed')); };
+  });
+  let msgId = 0;
+  const pending = new Map();
+  ws.onmessage = (ev) => {
+    const msg = JSON.parse(ev.data);
+    if (msg.id && pending.has(msg.id)) {
+      pending.get(msg.id)(msg);
+      pending.delete(msg.id);
+    }
+  };
+  const send = (method, params = {}) =>
+    new Promise((resolve, reject) => {
+      const id = ++msgId;
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        reject(new Error(`runner CDP command timed out: ${method}`));
+      }, 5000);
+      pending.set(id, (message) => { clearTimeout(timer); resolve(message); });
+      ws.send(JSON.stringify({ id, method, params }));
+    });
+  await send('Emulation.setBackgroundThrottling', { backgroundThrottling: false });
+  const nudge = setInterval(() => { send('Page.setWebLifecycleState', { state: 'active' }).catch(() => {}); }, 10000);
+  return {
+    close() {
+      clearInterval(nudge);
+      try { ws.close(); } catch { /* already closed */ }
+    },
+  };
+}
+
 /** Close first-run/browser UI tabs that steal focus from the fixture tabs. */
 async function closeInterferenceTabs(cdpPort) {
   let targets;
@@ -337,76 +410,117 @@ async function closeInterferenceTabs(cdpPort) {
 }
 
 async function main() {
-  console.log('[e2e] building test extension...');
-  const extDir = buildTestExtension();
+  const focus = process.argv.find((arg) => arg.startsWith('--focus='))?.slice('--focus='.length);
+  // A hidden runner page's timers get intensively throttled (to ~1/min) after a
+  // couple of minutes, stalling any single-session full-suite run. Splitting the
+  // unchanged scenario list across N fresh browser sessions keeps every part
+  // short enough to finish before throttling engages. Every scenario still
+  // executes exactly once; reports are merged into one result.
+  const parts = Math.max(1, Number(process.argv.find((arg) => arg.startsWith('--parts='))?.slice('--parts='.length)) || 1);
 
   console.log('[e2e] starting fixture server...');
-  const { server, port, reportPromise, setSignalHandler } = await startFixtureServer();
+  const { server, port, nextReport, setSignalHandler, getLastProgress } = await startFixtureServer();
   console.log(`[e2e] fixtures at http://127.0.0.1:${port}/fixture/`);
 
   const browserPath = findBrowser();
-  const userDataDir = mkdtempSync(join(tmpdir(), 'pagecapture-e2e-'));
-  console.log(`[e2e] launching ${browserPath} (headless)...`);
-  const { child, cdpPort } = await launchBrowser(browserPath, extDir, userDataDir);
-  console.log(`[e2e] DevTools on port ${cdpPort}`);
-  setSignalHandler(async (body) => {
-    if (body?.action === 'kill-sw') return killServiceWorker(cdpPort);
-    return { ok: false, error: `unknown action ${body?.action}` };
-  });
-
+  const reportTimeoutMs = Number(process.env.E2E_REPORT_TIMEOUT_MS) || 420000;
+  const partReports = [];
   let exitCode = 0;
+
   try {
-    const id = await waitForExtension(cdpPort);
-    console.log(`[e2e] extension loaded: ${id}`);
-
-    const runnerUrl =
-      `chrome-extension://${id}/src/e2e/runner.html?` +
-      new URLSearchParams({ base: `http://127.0.0.1:${port}/fixture/`, report: `http://127.0.0.1:${port}/report` });
-    await openRunnerPage(cdpPort, runnerUrl);
-    console.log('[e2e] runner page opened; waiting for report (up to 5 min)...');
-
-    // Diagnostics: confirm the runner target exists and stays alive.
-    for (let i = 0; i < 3; i++) {
-      await sleep(2000);
+    for (let part = 1; part <= parts; part++) {
+      const label = parts > 1 ? `part ${part}/${parts}` : 'suite';
+      console.log(`\n[e2e] === ${label} === building test extension...`);
+      const extDir = buildTestExtension();
+      const userDataDir = mkdtempSync(join(tmpdir(), 'pagecapture-e2e-'));
+      console.log(`[e2e] launching ${browserPath} (headless)...`);
+      const { child, cdpPort } = await launchBrowser(browserPath, extDir, userDataDir);
+      console.log(`[e2e] DevTools on port ${cdpPort}`);
+      let runnerKeepalive = null;
       try {
-        const targets = await cdpJson(cdpPort, '/json/list');
-        const runner = targets.find((t) => t.url.includes('runner.html'));
-        console.log(`[e2e] targets now: ${targets.map((t) => t.type + ':' + t.url.slice(0, 80)).join(' | ')}`);
-        if (!runner) console.log('[e2e] WARNING: no runner.html target visible');
-      } catch {
-        /* ignore */
+        setSignalHandler(async (body) => {
+          if (body?.action === 'kill-sw') return killServiceWorker(cdpPort);
+          return { ok: false, error: `unknown action ${body?.action}` };
+        });
+        const id = await waitForExtension(cdpPort);
+        console.log(`[e2e] extension loaded: ${id}`);
+
+        // Register the report waiter before the runner page exists so a very
+        // fast part cannot post its report into the void.
+        const reportPromise = nextReport();
+        const runnerParams = new URLSearchParams({ base: `http://127.0.0.1:${port}/fixture/`, report: `http://127.0.0.1:${port}/report` });
+        if (focus) runnerParams.set('focus', focus);
+        if (parts > 1) {
+          runnerParams.set('parts', String(parts));
+          runnerParams.set('part', String(part));
+        }
+        await openRunnerPage(cdpPort, `chrome-extension://${id}/src/e2e/runner.html?${runnerParams}`);
+        try {
+          runnerKeepalive = await attachRunnerKeepalive(cdpPort);
+          console.log('[e2e] runner keepalive attached (background throttling disabled, active state re-asserted every 10s)');
+        } catch (err) {
+          console.log(`[e2e] runner keepalive unavailable: ${err.message} (part may stall if the hidden page is frozen)`);
+        }
+        console.log(`[e2e] ${label}: runner open; waiting for report (up to ${Math.round(reportTimeoutMs / 60000)} min)...`);
+
+        const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error(`timed out waiting for e2e report (${label}, last progress: ${getLastProgress()})`)), reportTimeoutMs));
+        const report = await Promise.race([reportPromise, timeout]);
+        partReports.push(report);
+        console.log(`[e2e] ${label}: ${report.summary.pass} passed, ${report.summary.fail} failed`);
+      } catch (err) {
+        console.error('[e2e] harness error:', err.message);
+        // Liveness check: did the runner page survive? A missing runner target
+        // means the renderer crashed; a present one means a promise never settled.
+        try {
+          const targets = await cdpJson(cdpPort, '/json/list');
+          const runner = targets.find((t) => t.url.includes('runner.html'));
+          console.log(`[e2e] runner target after failure: ${runner ? `alive (${runner.url.slice(0, 60)})` : 'GONE (renderer crashed or target closed)'}`);
+        } catch {
+          console.log('[e2e] runner target after failure: unknown (CDP query failed)');
+        }
+        exitCode = 2;
+        break; // abort remaining parts; earlier part results remain valid
+      } finally {
+        runnerKeepalive?.close();
+        try {
+          child.kill();
+          if (process.platform === 'win32') {
+            execSync(`taskkill /PID ${child.pid} /T /F`, { stdio: 'ignore' });
+          }
+        } catch {
+          /* already gone */
+        }
       }
     }
 
-    const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error('timed out waiting for e2e report')), 420000));
-    const report = await Promise.race([reportPromise, timeout]);
+    if (partReports.length) {
+      const merged = {
+        results: partReports.flatMap((report) => report.results),
+        summary: {
+          pass: partReports.reduce((total, report) => total + report.summary.pass, 0),
+          fail: partReports.reduce((total, report) => total + report.summary.fail, 0),
+        },
+        parts: partReports.map((report) => report.summary),
+        logs: partReports.flatMap((report) => report.logs ?? []),
+        userAgent: partReports[partReports.length - 1].userAgent,
+        finishedAt: new Date().toISOString(),
+      };
+      await mkdir(ARTIFACTS, { recursive: true });
+      await writeFile(join(ARTIFACTS, 'e2e-report.json'), JSON.stringify(merged, null, 2));
 
-    await mkdir(ARTIFACTS, { recursive: true });
-    await writeFile(join(ARTIFACTS, 'e2e-report.json'), JSON.stringify(report, null, 2));
-
-    console.log('\n=== E2E RESULTS ===');
-    for (const r of report.results) {
-      const line = `${r.pass ? 'PASS' : 'FAIL'}  ${r.name}${r.detail ? ' — ' + r.detail : ''}`;
-      console.log(line);
+      console.log('\n=== E2E RESULTS ===');
+      for (const r of merged.results) {
+        const line = `${r.pass ? 'PASS' : 'FAIL'}  ${r.name}${r.detail ? ' — ' + r.detail : ''}`;
+        console.log(line);
+      }
+      console.log(`\n${merged.summary.pass} passed, ${merged.summary.fail} failed in ${partReports.length} part(s) (${merged.userAgent})`);
+      if (merged.logs.length) {
+        console.log('\n--- runner log ---');
+        for (const line of merged.logs) console.log(line);
+      }
+      if (exitCode === 0 && merged.summary.fail > 0) exitCode = 1;
     }
-    console.log(`\n${report.summary.pass} passed, ${report.summary.fail} failed (${report.userAgent})`);
-    if (report.logs?.length) {
-      console.log('\n--- runner log ---');
-      for (const line of report.logs) console.log(line);
-    }
-    exitCode = report.summary.fail > 0 ? 1 : 0;
-  } catch (err) {
-    console.error('[e2e] harness error:', err.message);
-    exitCode = 2;
   } finally {
-    try {
-      child.kill();
-      if (process.platform === 'win32') {
-        execSync(`taskkill /PID ${child.pid} /T /F`, { stdio: 'ignore' });
-      }
-    } catch {
-      /* already gone */
-    }
     server.close();
   }
   process.exit(exitCode);

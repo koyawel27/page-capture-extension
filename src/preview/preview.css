@@ -354,12 +354,11 @@ body {
 .annotation-privacy,
 .annotation-privacy-selection {
   position: absolute;
+  /* Visible so the nested selection's outline and -7px handles are not clipped.
+     No z-index here: the effect must stay below content annotations by DOM
+     order, while the selection's own z-index lifts its chrome above them. */
   overflow: visible;
   pointer-events: auto;
-}
-
-.annotation-privacy {
-  overflow: hidden;
 }
 
 .privacy-raster {
@@ -379,6 +378,7 @@ body {
 }
 
 .annotation-privacy-selection.is-selected {
+  z-index: 2;
   outline: 1px solid #fbbf24;
   outline-offset: 3px;
   cursor: move;

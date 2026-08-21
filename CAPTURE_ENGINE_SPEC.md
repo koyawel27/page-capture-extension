@@ -178,3 +178,23 @@ restore attempt. A cancel affordance is Phase C work.
 
 See KNOWN_ISSUES.md (repeated sticky/fixed elements, horizontal overflow, videos,
 iframes-as-viewport, etc.).
+
+## Capture Area (visible viewport only)
+
+`CAPTURE_START(area)` injects the bridge and starts a temporary fixed overlay. The
+bridge records `innerWidth`, `innerHeight`, root content width/left gutter, and page
+scroll position. Pointer capture normalizes all drag directions in viewport CSS pixels;
+the result is clamped to the content viewport and must be at least 8 × 8 CSS pixels.
+Initial pointer-up enters adjustment rather than capturing: the selected rect can move
+or resize through eight handles, Enter/Capture confirms, and Escape cancels without a
+capture. Wheel/touch/key scrolling, scroll events, resize,
+navigation, stale tokens, and inactive originating tabs cancel rather than guessing an
+offset. The overlay is removed before two `requestAnimationFrame` opportunities, then
+the completion message wakes the worker.
+
+At confirmation the worker captures exactly once, derives the existing root-content bitmap rect, and
+maps the CSS selection into it. Left/top use floor and right/bottom use ceil (with an
+epsilon only to suppress IEEE rounding noise), then bounds are clamped. The selected
+PNG itself—not the complete viewport plus an editor Crop—is stored and opened in the
+ordinary preview handoff. Capture Area never scrolls, uses no screen/window API, adds
+no permission, and has no Focus Zoom behavior.

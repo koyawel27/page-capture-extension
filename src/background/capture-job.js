@@ -13,7 +13,8 @@ import { CaptureError, ERR, isCaptureQuotaError, isCaptureAccessError, isCapture
 import { analyzePageUrl } from '../shared/pages.js';
 import { hostFromUrl } from '../shared/naming.js';
 import { MAX_SEGMENTS, estimateSegmentCount } from '../shared/capture-plan.js';
-import { stitchSegments, cropVisibleCaptureToContent } from './stitcher.js';
+import { selectionGeometryMatches } from '../shared/area-capture.js';
+import { stitchSegments, cropVisibleCaptureToContent, cropAreaCapture } from './stitcher.js';
 import { storeCapture, releaseCapture } from './capture-store.js';
 
 // Chrome enforces MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND = 2 (D008).
@@ -71,7 +72,7 @@ function setBadge(text, color = '#4f46e5') {
  * Validate the request, create the job, and kick the async run.
  * Resolves as soon as the job is accepted (or rejected with a CaptureError).
  */
-export async function startCaptureJob({ mode, tabId }) {
+export async function startCaptureJob({ mode, tabId, area = null }) {
   if (activeJob) throw new CaptureError(ERR.CAPTURE_IN_PROGRESS);
 
   let tab;
@@ -97,6 +98,7 @@ export async function startCaptureJob({ mode, tabId }) {
     lastCaptureAt: 0,
     segmentsDone: 0,
     segmentsEstimated: 1,
+    area,
   };
   setBadge('\u2022'); // "recording" dot
   runJob(activeJob).catch((err) => console.error('[PageCapture] job crashed:', err)); // runJob never rejects
@@ -107,6 +109,8 @@ async function runJob(job) {
   try {
     if (job.mode === MODE.VISIBLE) {
       await runVisibleCapture(job);
+    } else if (job.mode === MODE.AREA) {
+      await runAreaCapture(job);
     } else {
       await runFullPageCapture(job);
     }
@@ -309,6 +313,35 @@ async function injectBridge(tabId) {
     throw new CaptureError(ERR.INJECTION_FAILED, { detail: `bridge not responding: ${pong?.error}` });
   }
   return pong.metrics;
+}
+
+// --------------------------------------------------------------- Capture Area
+
+async function runAreaCapture(job) {
+  const startedAt = Date.now();
+  if (!job.area?.selection || !job.area?.geometry) {
+    throw new CaptureError(ERR.INTERNAL, { detail: 'Capture Area started without a completed selection' });
+  }
+  await assertTabForeground(job);
+  const metrics = await injectBridge(job.tabId);
+  if (!selectionGeometryMatches(job.area.geometry, metrics)) {
+    throw new CaptureError(ERR.AREA_SELECTION_INVALIDATED, { detail: 'viewport, content gutter, or scroll position changed before capture' });
+  }
+  await assertTabForeground(job); // captureVisibleTab must still target the originating foreground tab
+  const dataUrl = await capturePaced(job);
+  const selected = await cropAreaCapture({ dataUrl, selection: job.area.selection, metrics });
+  const meta = buildMeta(job, {
+    width: selected.width,
+    height: selected.height,
+    bytes: selected.bytes,
+    scale: null,
+    segments: 1,
+    truncated: false,
+    startedAt,
+  });
+  storeCapture(job.captureId, selected.dataUrl, meta);
+  openPreview(job.captureId);
+  broadcast({ type: MSG.JOB_DONE, jobId: job.id, ok: true, captureId: job.captureId });
 }
 
 function sendToTab(tabId, message) {

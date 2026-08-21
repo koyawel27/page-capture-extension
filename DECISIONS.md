@@ -340,3 +340,17 @@ Append-only; never edit or delete an entry (supersede with a new entry instead).
   selected-object changes make one document-history entry. Alternative: mutate a
   bitmap/layer at edit time or use separate preview/export orders (rejected:
   destructive edits, divergent output, duplicated history, and excessive memory).
+
+- **D034 — Capture Area is a short-lived content-side draw/adjust/confirm interaction plus one direct
+  source crop.** A fixed overlay owns Pointer Events and cancels on Escape, scroll,
+  resize, navigation, or tiny gestures. A valid initial drag enters adjustment with
+  move/eight-handle resize; only Enter/Capture completes. Its completion is token- and originating-tab-
+  validated against a small expiring `chrome.storage.session` record, so MV3 worker
+  suspension cannot convert an old drag into a capture. The overlay removes itself and
+  waits two animation frames before it sends completion; the worker then checks that
+  the same tab is still active and geometry has not changed. CSS selection edges map
+  through actual bitmap/content geometry using floor left/top and ceil right/bottom,
+  clamped after the existing left/right scrollbar-gutter plan. The worker allocates
+  only the selected output canvas, never a full cleaned intermediate. Alternative:
+  retain a worker promise, hide scrollbars with page CSS, or treat Area as editor Crop
+  (rejected: MV3 fragility, reflow risk, and incorrect source semantics).

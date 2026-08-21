@@ -143,6 +143,13 @@ applicable.
 - WebGL/canvas-heavy pages, DRM video, cross-origin iframe pixels (captureVisibleTab
   captures composited output, so these *should* be fine; unverified)
 - SPA route changes during capture
+- **Capture Area scope.** Owner-validated in real Google Chrome (M-34 PASS,
+  2026-08-22) across the full checklist, including reverse drag, Escape,
+  80%/100%/125% browser zoom, native/root scrollbar edges, and selected-source
+  editor integration; physical HiDPI/DPR > 1 remains unverified (browser zoom is
+  not equivalent evidence). It is intentionally visible-viewport only: no
+  auto-scroll, full-page region selection, element snapping, screen capture, or
+  Focus Zoom.
 
 ## Verified non-issues (checked by automated e2e)
 

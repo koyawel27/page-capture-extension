@@ -82,3 +82,11 @@ own image; the e2e harness's loopback server exists only in the test build.)
 
 None in V1 (no settings yet). When Phase C adds settings, `chrome.storage.local`
 will be introduced deliberately and documented here.
+
+## Capture Area metadata
+
+Capture Area stores one short-lived `chrome.storage.session` record containing only a
+random token, originating tab/window/URL, and viewport geometry. It contains no image
+data, is consumed on completion/cancel, and expires after five minutes. Screenshot
+pixels follow the existing local capture-to-preview handoff only; Capture Area adds no
+network use, host permission, screen-capture permission, or persistent history.

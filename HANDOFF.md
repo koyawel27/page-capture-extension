@@ -1,12 +1,16 @@
 # HANDOFF
 
 Read this first. Written so a fresh engineering session (human or AI) can continue
-without any prior conversation. Last updated: 2026-08-19, Stage 8 owner-accepted and
-left intentionally uncommitted for handoff.
+without any prior conversation. Last updated: 2026-08-22. Stage 8 is committed and
+owner-accepted, including the owner-validated (2026-08-22) Blur/Pixelate live-resize
+refinement (M-35); Stage 9 Capture Area is owner-accepted in real Google Chrome
+(M-34 full checklist, 2026-08-22) and remains intentionally uncommitted, awaiting
+the owner's commit decision.
 
 **Phase A status: owner-accepted for the normal capture workflow.** Current full
-unit result: **112/112**. The latest full E2E run is **31/31** in headless
-Microsoft Edge/Chromium 151 on Windows, DPR 1. The prior Stage 5 Text core
+unit result: **123/123**. The latest complete E2E result is **34/34** (2026-08-22,
+six fresh-browser parts) in headless Microsoft Edge/Chromium 151 on Windows, DPR 1.
+The prior Stage 5 Text core
 continuous-move failure was a test-harness state-synchronization issue: selecting
 an unselected Text reveals the Delete control and changes Fit zoom, so the corrected
 harness settles selection before dragging. The test-only launch uses
@@ -238,8 +242,9 @@ size on claim → bounded error card, never partial output.
 ## Commands
 
 ```bash
-node --test "tests/unit/*.test.js"   # unit tests (112) — run from repo root
-node tools/e2e/run-e2e.js            # E2E suite (31 scenarios after Stage 8) — needs Edge or Chrome installed
+node --test "tests/unit/*.test.js"   # unit tests (123) — run from repo root
+node tools/e2e/run-e2e.js --parts=6  # full E2E suite (34 scenarios; parts avoid hidden-runner timer throttling) — needs Edge or Chrome installed
+node tools/e2e/run-e2e.js --focus=privacy  # focused privacy live-resize regression
 node tools/generate-icons.js         # regenerate icons/ (rarely needed)
 ```
 
@@ -250,7 +255,7 @@ After ANY change to `manifest.json` or files under `src/`, press the extension's
 reload (↻) icon on its card. Test artifacts live in `tests/e2e/.artifacts/`
 (generated, gitignored) — the shipping build is the repo root itself.
 
-## Phase B — Editor Stage 8 (owner-accepted; intentionally uncommitted)
+## Phase B — Editor Stage 8 (owner-accepted, committed) and Stage 9 Capture Area (owner-accepted; intentionally uncommitted)
 
 The Stage 6 owner review requested a compact revision: styles now live in compact,
 tool-anchored popovers rather than a permanent second row or generic Options button.
@@ -332,7 +337,7 @@ workflows, Crop/Reset, tall-editor source alignment, and flattened export. The
 owner has also accepted Stage 7 in real Google Chrome (M-32). Physical HiDPI/DPR > 1
 remains unverified.
 
-### Stage 8 — Blur + Pixelate + Redact (owner-accepted; intentionally uncommitted)
+### Stage 8 — Blur + Pixelate + Redact (owner-accepted, committed)
 
 Stage 8 adds only the top-level Privacy menu and three non-destructive source-pixel
 box annotations: Blur (Light/Medium/Strong), Pixelate (Small/Medium/Large), and
@@ -346,20 +351,74 @@ annotations so later markup remains sharp on top. The immutable captured PNG rem
 the editor source until Download/Copy. Capture/background/content/manifest/
 permissions/persistence behavior is unchanged.
 
-Stage 8 is intentionally **uncommitted**, but owner real-Google-Chrome review is
-accepted at **M-33**. Do not begin Stage 9. Physical HiDPI/DPR > 1 remains
+Stage 8 is committed at `765e56c` and owner real-Google-Chrome review is accepted at
+**M-33**. Physical HiDPI/DPR > 1 remains
 unverified. Blur and Pixelate remain visual obscuration rather than secure redaction;
 Redact is reversible inside the editor because the original local source remains
 immutable, while exported/copied Redact pixels are flattened opaque replacements.
 
-The latest full automated result is 112/112 unit and 31/31 E2E. Owner real-Chrome
-validation accepts Stage 5 Text Box and refined Stage 6 UI + Style Foundation,
-Stage 7 Line + Ellipse, and Stage 8 Privacy Tools. Physical HiDPI/DPR > 1 remains
-unverified; browser zoom is not equivalent evidence.
+The latest current unit result is 123/123 and the fresh complete E2E result is
+**34/34** (2026-08-22, headless Edge/Chromium 151, DPR 1). The earlier combined-suite
+timeout was diagnosed with per-scenario progress beacons and a runner heartbeat: the
+runner page stays hidden (fixture tabs must be active for captures), and headless
+Chromium intensively throttles hidden pages' timers to ~1/min — or suspends them
+entirely — after a couple of minutes, stalling any single-session run of the grown
+34-scenario suite. This was purely a harness condition; no scenario or shipping code
+hangs. Fix (test harness only): `node tools/e2e/run-e2e.js --parts=6` runs the
+unchanged scenario list as six contiguous parts, each in a fresh browser session
+(short enough to finish before throttling engages), and merges the reports — every
+scenario still executes exactly once. A CDP keepalive (background throttling off +
+periodic active-lifecycle nudge) and live progress beacons remain in the harness for
+diagnosability. Owner real-Chrome validation accepts Stage 5 Text Box and refined
+Stage 6 UI + Style Foundation, Stage 7 Line + Ellipse, Stage 8 Privacy Tools, and the
+Stage 8 privacy live-resize refinement (M-35, 2026-08-22). Physical HiDPI/DPR > 1
+remains unverified; browser zoom is not equivalent evidence.
+
+### Stage 9 — Capture Area (owner-accepted in real Google Chrome, M-34 2026-08-22; intentionally uncommitted; do not commit)
+
+Popup **Capture Area** closes into a lightweight fixed page overlay. The bridge owns
+Pointer Events, blocks page input/scrolling, supports reverse drag, rejects selections
+under 8 CSS pixels, and uses explicit drawing → adjusting → confirming states. Initial
+pointer-up keeps the selection visible; its body moves, eight handles resize, Enter or
+the Capture button confirms, and Escape removes all UI/session state. Confirmation
+removes all UI, waits two animation frames, and then sends one token-bearing completion message. The worker persists only the token,
+originating tab/window/URL, and viewport/content/scroll geometry in
+`chrome.storage.session`; completion revalidates all of it, consumes the token before
+starting the normal single capture, and refuses an inactive tab.
+
+The direct source crop maps viewport CSS pixels through actual bitmap dimensions and
+the existing left/right native-scrollbar content rectangle. It floors left/top and
+ceils right/bottom (with floating-point-noise tolerance), then clamps. The selected PNG
+is the editor's immutable source: editor Crop can only crop further within it. This is
+not Focus Zoom, screen capture, or a scrolling-area feature. No permission, network,
+or permanent screenshot storage was added. Owner checks M-34 in `TEST_MATRIX.md`
+**PASSED in real Google Chrome on 2026-08-22**, covering the full checklist: initial
+draw, draw → adjust → explicit confirm, selection move, all eight resize handles,
+Enter and Capture-button confirmation, Escape cancellation, reverse drag,
+80%/100%/125% browser zoom, a scrolled page, native/root scrollbar edge behavior,
+editor handoff/integration, Crop, Undo/Redo, Copy, and Download. Browser zoom is
+not physical-HiDPI evidence: DPR > 1 remains unverified.
+
+The Stage 9 refinement also fixes live Blur/Pixelate resize presentation. Root
+cause: live drafts are intentionally fractional (`round: false`), but the shared
+privacy renderer requires integer raster dimensions, so every pointermove threw
+after applying geometry and before replacing the raster — historically this abort
+also emptied the rebuilt annotation layer (the disappearing-handles defect), and
+in the interrupted state it left geometry live while the raster stayed stale.
+Fix: the raster boundary now samples the covering integer source-pixel region
+(identity for committed integer rects, so export/render output is unchanged),
+while the stable effect shell with its nested selection border and eight handles
+follows the live draft as one unit — only the raster canvas is replaced per
+pointermove, with one document/history commit at pointerup. Focused E2E asserts
+mid-pointermove geometry, raster refresh, selection-node stability, and the
+unchanged committed document. **Owner retested this in real Google Chrome on
+2026-08-22 and PASSED it** (M-35): Blur and Pixelate resize follows the cursor
+continuously, bounding box and all eight handles track the live draft, and there
+is no snap/teleport on pointer release.
 
 ## Files to read first (in order)
 
-1. `HANDOFF.md` (this file) → `PROJECT_BRIEF.md` → `DECISIONS.md` (D001–D033)
+1. `HANDOFF.md` (this file) → `PROJECT_BRIEF.md` → `DECISIONS.md` (D001–D034)
 2. `CAPTURE_ENGINE_SPEC.md` → `src/background/capture-job.js`
 3. `src/content/capture-bridge.js` → `src/background/stitcher.js`
 4. `src/background/capture-store.js` → `src/preview/preview.js` → `src/preview/editor-document.js` → `src/preview/editor-geometry.js`

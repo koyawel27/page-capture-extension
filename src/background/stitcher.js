@@ -7,6 +7,7 @@
 // bottom segment) paint over earlier segments with the freshest pixels.
 
 import { planCanvasSize, planContentBitmapRect, checkCanvasSize } from '../shared/capture-plan.js';
+import { planAreaBitmapRect } from '../shared/area-capture.js';
 import { CaptureError, ERR } from '../shared/errors.js';
 
 async function bitmapFromDataUrl(dataUrl) {
@@ -95,6 +96,32 @@ export async function cropVisibleCaptureToContent({
       throw new CaptureError(ERR.STITCH_FAILED, { detail: `visible PNG crop failed: ${err?.message ?? err}`, cause: err });
     } finally {
       canvas.width = canvas.height = 0; // release temporary visible-crop backing store
+    }
+  } finally {
+    bitmap.close();
+  }
+}
+
+/** Crop a viewport-CSS Capture Area directly from the original visible bitmap.
+ * The geometry planner excludes any native root scrollbar before allocation, so
+ * this creates only the selected output canvas rather than a full cleaned copy. */
+export async function cropAreaCapture({ dataUrl, selection, metrics }) {
+  const bitmap = await bitmapFromDataUrl(dataUrl);
+  try {
+    const rect = planAreaBitmapRect({ selection, metrics, bitmapWidth: bitmap.width, bitmapHeight: bitmap.height });
+    const limits = checkCanvasSize({ width: rect.width, height: rect.height });
+    if (!limits.ok) throw new CaptureError(ERR.PAGE_TOO_LARGE, { detail: limits.reason });
+    const canvas = new OffscreenCanvas(rect.width, rect.height);
+    try {
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(bitmap, rect.sourceX, rect.sourceY, rect.width, rect.height, 0, 0, rect.width, rect.height);
+      const blob = await canvas.convertToBlob({ type: 'image/png' });
+      return { dataUrl: await blobToDataUrl(blob), width: rect.width, height: rect.height, bytes: blob.size };
+    } catch (err) {
+      if (CaptureError.is(err)) throw err;
+      throw new CaptureError(ERR.STITCH_FAILED, { detail: `area PNG crop failed: ${err?.message ?? err}`, cause: err });
+    } finally {
+      canvas.width = canvas.height = 0;
     }
   } finally {
     bitmap.close();

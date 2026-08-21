@@ -580,7 +580,10 @@ function renderAnnotations() {
   const selected = selectedAnnotation();
   if (selected && [BLUR_ANNOTATION_TYPE, PIXELATE_ANNOTATION_TYPE, REDACT_ANNOTATION_TYPE].includes(selected.type)) {
     const presented = presentedById.get(selected.id);
-    if (sourceRectsIntersect(annotationBounds(presented), visible)) els.annotationLayer.append(createPrivacySelectionElement(presented, visible, zoom));
+    if (sourceRectsIntersect(annotationBounds(presented), visible)) {
+      const effect = [...els.annotationLayer.children].find((item) => item.classList.contains('annotation-privacy') && item.dataset.annotationId === selected.id);
+      effect?.append(createPrivacySelectionElement(presented, visible, zoom, { local: true }));
+    }
   }
   if (!cropModeActive() && annotationDraft) els.annotationLayer.append(createAnnotationElement({ ...annotationDraft, id: 'draft' }, visible, zoom, true));
   renderTextEditor();
@@ -606,27 +609,36 @@ function createAnnotationElement(annotation, visible, zoom, draft = false) {
 
 function createPrivacyEffectElement(annotation, visible, zoom, draft) {
   const element = document.createElement('div');
+  updatePrivacyEffectPresentation(element, annotation, visible, zoom, draft);
+  return element;
+}
+
+function updatePrivacyEffectPresentation(element, annotation, visible, zoom, draft = false) {
+  const selection = element.querySelector('.annotation-privacy-selection');
   element.className = `annotation-privacy annotation-${annotation.type}${draft ? ' is-draft' : ''}`;
   element.dataset.annotationId = annotation.id;
   applyAnnotationPresentation(element, annotation, visible, zoom);
-  if (annotation.type === REDACT_ANNOTATION_TYPE) element.style.backgroundColor = annotation.style.color;
-  else {
+  if (annotation.type === REDACT_ANNOTATION_TYPE) {
+    element.style.backgroundColor = annotation.style.color;
+    element.replaceChildren(...(selection ? [selection] : []));
+  } else {
+    element.style.removeProperty('background-color');
     const raster = createPrivacyRaster(annotation);
     raster.className = 'privacy-raster';
     raster.style.width = '100%';
     raster.style.height = '100%';
     if (annotation.type === PIXELATE_ANNOTATION_TYPE) raster.style.imageRendering = 'pixelated';
-    element.append(raster);
+    element.replaceChildren(raster, ...(selection ? [selection] : []));
   }
-  return element;
 }
 
-function createPrivacySelectionElement(annotation, visible, zoom) {
+function createPrivacySelectionElement(annotation, visible, zoom, { local = false } = {}) {
   const element = document.createElement('div');
   const editable = annotationIsFullyVisible(annotation, visible) && !cropModeActive();
   element.className = 'annotation-privacy-selection is-selected';
   element.dataset.annotationId = annotation.id;
-  applyAnnotationPresentation(element, annotation, visible, zoom);
+  if (local) Object.assign(element.style, { left: '0', top: '0', width: '100%', height: '100%' });
+  else applyAnnotationPresentation(element, annotation, visible, zoom);
   if (editable) for (const handle of HANDLES) {
     const grip = document.createElement('span');
     grip.className = `crop-handle annotation-handle handle-${handle}`;
@@ -636,14 +648,29 @@ function createPrivacySelectionElement(annotation, visible, zoom) {
   return element;
 }
 
+function findPrivacyPresentation(id) {
+  const effect = [...els.annotationLayer.children].find((item) => item.classList.contains('annotation-privacy') && item.dataset.annotationId === id) ?? null;
+  return {
+    effect,
+    selection: effect?.querySelector('.annotation-privacy-selection') ?? null,
+  };
+}
+
 function createPrivacyRaster(annotation) {
+  // Live draft rects are fractional, but rasters sample integer source pixels.
+  // Sample the covering integer region and let CSS stretch it to the live box;
+  // committed integer rects map to themselves.
+  const x = Math.floor(annotation.x);
+  const y = Math.floor(annotation.y);
+  const width = Math.max(1, Math.ceil(annotation.x + annotation.width) - x);
+  const height = Math.max(1, Math.ceil(annotation.y + annotation.height) - y);
   const canvas = document.createElement('canvas');
-  canvas.width = annotation.width;
-  canvas.height = annotation.height;
+  canvas.width = width;
+  canvas.height = height;
   const context = canvas.getContext('2d');
-  context.drawImage(els.shot, annotation.x, annotation.y, annotation.width, annotation.height, 0, 0, annotation.width, annotation.height);
-  const image = context.getImageData(0, 0, annotation.width, annotation.height);
-  image.data.set(renderPrivacyPixels({ type: annotation.type, style: annotation.style, width: annotation.width, height: annotation.height, data: image.data }));
+  context.drawImage(els.shot, x, y, width, height, 0, 0, width, height);
+  const image = context.getImageData(0, 0, width, height);
+  image.data.set(renderPrivacyPixels({ type: annotation.type, style: annotation.style, width, height, data: image.data }));
   context.putImageData(image, 0, 0);
   return canvas;
 }
@@ -872,13 +899,33 @@ function hexWithOpacity(color, opacity) {
   return `rgba(${Number.parseInt(value.slice(0, 2), 16)}, ${Number.parseInt(value.slice(2, 4), 16)}, ${Number.parseInt(value.slice(4, 6), 16)}, ${opacity})`;
 }
 
+function renderPrivacyAnnotationInteraction(interaction) {
+  if (!interaction || interaction.kind === 'create' || ![BLUR_ANNOTATION_TYPE, PIXELATE_ANNOTATION_TYPE, REDACT_ANNOTATION_TYPE].includes(interaction.initialRect?.type)) return false;
+  // The effect shell and its nested selection are captured at pointerdown. A UI
+  // reconciliation between pointer events rebuilds the layer, so re-resolve by
+  // annotation id instead of trusting disconnected nodes. An existing paired
+  // privacy selection is the authoritative signal for this renderer: inferring
+  // it from transient tool/selection state could select the generic
+  // effect-only path and leave the stable grips at their committed geometry
+  // until pointerup.
+  const captured = interaction.privacyPresentation;
+  const { effect, selection } = captured?.effect?.isConnected && captured.selection?.isConnected ? captured : findPrivacyPresentation(interaction.id);
+  if (!effect?.isConnected || !selection?.isConnected) return false;
+  const selected = selectedAnnotation();
+  const committed = selected?.id === interaction.id ? selected : interaction.initialRect;
+  // The selection is a stable local child of the effect shell, so updating the
+  // effect's live rectangle moves its border and all eight grips together;
+  // only the raster canvas child is replaced on each pointermove.
+  updatePrivacyEffectPresentation(effect, { ...committed, ...interaction.currentRect }, visibleSourceRect(), currentZoom());
+  selection.classList.add('is-interacting');
+  return true;
+}
+
 function renderAnnotationInteraction() {
   const interaction = annotationInteraction;
   if (!interaction) return;
-  if ([BLUR_ANNOTATION_TYPE, PIXELATE_ANNOTATION_TYPE, REDACT_ANNOTATION_TYPE].includes(annotationDraft?.type ?? selectedAnnotation()?.type)) {
-    renderAnnotations();
-    return;
-  }
+  if (renderPrivacyAnnotationInteraction(interaction)) return;
+  const selected = selectedAnnotation();
   const visible = visibleSourceRect();
   const zoom = currentZoom();
   if (interaction.kind === 'create') {
@@ -1155,6 +1202,9 @@ function startSelectInteraction(event) {
       : { kind: 'move', id, start: point, initialRect: annotation, currentRect: annotation, pointerId: event.pointerId };
   captureEditorPointer(event.pointerId);
   updateEditorUi();
+  if ([BLUR_ANNOTATION_TYPE, PIXELATE_ANNOTATION_TYPE, REDACT_ANNOTATION_TYPE].includes(annotation.type)) {
+    annotationInteraction.privacyPresentation = findPrivacyPresentation(id);
+  }
 }
 
 function continueAnnotationInteraction(event) {
@@ -1188,7 +1238,12 @@ function continueAnnotationInteraction(event) {
   } else {
     annotationInteraction.currentRect = resizeSourceRect(annotationInteraction.initialRect, annotationInteraction.handle, point, visible, MIN_RECTANGLE_SIZE, { round: false });
   }
-  renderAnnotationInteraction(); // Only the active DOM overlay changes; source image is never rerasterized while dragging.
+  // The live privacy canvas and its nested selection are updated in lockstep
+  // here, immediately after deriving the draft from the immutable pointer-down
+  // rect. Only the active DOM overlay changes; the source image is never
+  // rerasterized outside the draft rect while dragging.
+  if (renderPrivacyAnnotationInteraction(annotationInteraction)) return;
+  renderAnnotationInteraction();
 }
 
 function endAnnotationInteraction(event, cancelled) {
@@ -1197,6 +1252,7 @@ function endAnnotationInteraction(event, cancelled) {
   if (els.editorOverlay.hasPointerCapture(event.pointerId)) els.editorOverlay.releasePointerCapture(event.pointerId);
   const interaction = annotationInteraction;
   annotationInteraction = null;
+  els.annotationLayer.querySelector('.annotation-privacy-selection.is-interacting')?.classList.remove('is-interacting');
   if (cancelled) { annotationDraft = null; renderAnnotations(); return; }
   if (interaction.kind === 'text-create') {
     const tiny = annotationDraft.width < MIN_TEXT_BOX_WIDTH || annotationDraft.height < 12;

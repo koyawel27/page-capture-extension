@@ -32,10 +32,12 @@ flowchart LR
 | Module | Context | Responsibility |
 |---|---|---|
 | `src/popup/popup.{html,js,css}` | popup | User-facing capture commands; fast inline validation of the active tab URL; progress display while open |
-| `src/background/service-worker.js` | service worker | Message routing only (`CAPTURE_START`, `GET_STATUS`, `GET_CAPTURE`) |
+| `src/background/service-worker.js` | service worker | Message routing, including MV3-safe Capture Area completion/cancellation |
 | `src/background/capture-job.js` | service worker | Capture orchestration: validation, injection, scroll/capture loop, pacing, state restore, error taxonomy, preview hand-off |
 | `src/background/capture-store.js` | service worker | Capture artifact buffer: memory Map + `chrome.storage.session` mirror (survives worker restarts), TTL/capacity bounds, release-on-preview-close (D020) |
 | `src/background/stitcher.js` | service worker | Pixel work: decode segment PNGs, derive scale, stitch on `OffscreenCanvas`, encode PNG data URL |
+| `src/background/area-selection-store.js` | service worker | One small expiring `chrome.storage.session` Capture Area token/geometry record; never image data |
+| `src/shared/area-capture.js` | shared | Pure viewport-CSS selection normalization and cleaned-content bitmap mapping |
 | `src/content/capture-bridge.js` | content script (injected on demand) | Measure page; preserve/restore scroll state; force instant scrolling; scroll-and-settle with actual-position reporting |
 | `src/preview/preview.{html,js,css}` | extension page | Render capture; zoom/fit/100%; fixed toolbar, Shapes and Privacy menus, contextual properties, Crop, Rectangle/Ellipse/Line/Arrow, Highlight, Marker, Text, Blur/Pixelate/Redact overlays; PNG download; clipboard copy; notices |
 | `src/preview/editor-document.js` | extension page + Node tests | Immutable semantic document in original image pixels (`cropRect`, styled annotations); canonical palette/style validation; never owns bitmap data |
@@ -162,3 +164,28 @@ mirror (D020) — a restarted worker rehydrates the artifact from session storag
 the next claim (verified by automated e2e that kills the worker via CDP). If the
 artifact is expired, released, or was too large for the session quota, the preview
 shows a bounded "capture unavailable" error.
+
+## Capture Area (Stage 9; owner-accepted in real Google Chrome, M-34 2026-08-22)
+
+Capture Area is a visible-viewport capture operation, not the editor's Crop tool.
+The popup asks the service worker to inject a fixed, pointer-owning selection overlay;
+the popup then closes. The bridge records viewport/content/scroll geometry, prevents
+page interaction and scrolling, and follows explicit `drawing → adjusting → confirming`
+states. Initial pointer-up enters adjustment; move/eight-handle resize stay in viewport
+CSS pixels, Enter or Capture confirms, and Escape cancels. Only confirmation removes
+the overlay and awaits two animation frames before it sends completion. The service worker stores only an
+expiring token, tab id, URL, and geometry in `chrome.storage.session`, so completion
+can wake a new MV3 worker without retaining a human-interaction promise or pixels.
+
+The selected CSS rectangle is normalized and clamped to the content viewport. After
+the active originating tab is revalidated, one `captureVisibleTab` bitmap is decoded
+and cropped directly to the selected source rectangle. Mapping uses the actual bitmap
+dimensions and the existing root-scrollbar plan: floor left/top, ceil right/bottom
+(with tiny floating-point-noise tolerance), then clamp to the content rect. Thus a
+left or right classic gutter cannot enter the selected PNG. The selected PNG is handed
+to the ordinary capture store/preview flow; source coordinate `(0,0)` is its selected
+top-left, and later editor Crop can only further crop that source.
+
+During Blur/Pixelate interaction, the local privacy raster may be replaced but its
+editor-only selected outline/handles are retained in a separate elevated DOM layer;
+that decoration is never part of flattened Download/Copy output.

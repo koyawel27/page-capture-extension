@@ -24,7 +24,8 @@ Only after Phase A is validated in real Chrome.
 - [x] Stage 5: Text annotations with source anchors, native inline editing, document-only history, Crop clipping, and shared flattened export (owner-validated in real Chrome; HiDPI remains separate)
 - [x] Stage 6: Shapes menu plus fixed contextual style properties; canonical document styles, session-only per-tool defaults, style Undo/Redo, and shared preview/export rendering (owner-validated in real Chrome; HiDPI remains separate)
 - [x] Stage 7: Straight Line and Ellipse Shapes subtypes with source-pixel geometry, shared interaction/history/Crop/export, independent styles/defaults, and dynamic menu controls (owner-validated in real Chrome; HiDPI remains separate)
-- [x] Stage 8: Blur, Pixelate, and opaque Black/White Redact privacy rectangles with local-raster preview, source-pixel interaction/history/Crop, and shared flattened export (owner-accepted in real Chrome; HiDPI remains separate)
+- [x] Stage 8: Blur, Pixelate, and opaque Black/White Redact privacy rectangles with local-raster preview, source-pixel interaction/history/Crop, and shared flattened export (owner-accepted in real Chrome, including the live-resize refinement; HiDPI remains separate)
+- [x] Stage 9: Capture Area visible-viewport selection, direct selected-source PNG handoff, MV3-safe session token, and scrollbar-aware geometry (owner-accepted in real Google Chrome, M-34 full checklist 2026-08-22; visible-viewport-only by design; HiDPI remains separate)
 - Freehand and additional annotation tools
 - JPEG export (quality setting), PNG export, PDF export
 - Architecture note: overlay-based command list rendered onto an export canvas; the

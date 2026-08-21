@@ -21,6 +21,13 @@ export function buildTestExtension() {
   cpSync(join(HERE, 'runner.html'), join(OUT_DIR, 'src', 'e2e', 'runner.html'));
   cpSync(join(HERE, 'runner.js'), join(OUT_DIR, 'src', 'e2e', 'runner.js'));
 
+  // Extension resources can retain a compiled module for the same stable test
+  // extension id across repeated local runs. The shipping HTML stays untouched;
+  // only the copied test page gets a fresh preview module URL.
+  const previewHtml = join(OUT_DIR, 'src', 'preview', 'preview.html');
+  const previewVersion = Date.now();
+  writeFileSync(previewHtml, readFileSync(previewHtml, 'utf8').replace('src="preview.js"', `src="preview.js?e2e=${previewVersion}"`));
+
   const manifest = JSON.parse(readFileSync(join(ROOT, 'manifest.json'), 'utf8'));
   manifest.name = 'PageCapture E2E (test build)';
   // captureVisibleTab accepts only activeTab (user gesture) or <all_urls> — narrow

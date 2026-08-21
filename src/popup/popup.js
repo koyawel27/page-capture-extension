@@ -6,6 +6,7 @@ import { analyzePageUrl } from '../shared/pages.js';
 
 const btnFull = document.getElementById('btn-fullpage');
 const btnVisible = document.getElementById('btn-visible');
+const btnArea = document.getElementById('btn-area');
 const statusEl = document.getElementById('status');
 
 function showStatus(text, { error = false } = {}) {
@@ -17,6 +18,7 @@ function showStatus(text, { error = false } = {}) {
 function setBusy(busy) {
   btnFull.disabled = busy;
   btnVisible.disabled = busy;
+  btnArea.disabled = busy;
 }
 
 async function getActiveTab() {
@@ -41,7 +43,7 @@ chrome.runtime.onMessage.addListener((msg) => {
 
 async function startCapture(mode, tab) {
   setBusy(true);
-  showStatus(mode === MODE.FULLPAGE ? 'Starting full-page capture…' : 'Capturing visible area…');
+  showStatus(mode === MODE.FULLPAGE ? 'Starting full-page capture…' : mode === MODE.AREA ? 'Choose an area on the page…' : 'Capturing visible area…');
   try {
     // Wait briefly for the ack so startup errors surface inline; if the job takes
     // longer, the service worker keeps running after the popup closes.
@@ -58,7 +60,7 @@ async function startCapture(mode, tab) {
       setBusy(false);
       return;
     }
-    window.close();
+    window.close(); // Capture Area now belongs to the injected page overlay.
   } catch (err) {
     showStatus('Extension error. Please reopen the popup and retry.', { error: true });
     console.error('[PageCapture popup] start failed:', err);
@@ -111,6 +113,7 @@ async function init() {
 
   btnFull.addEventListener('click', () => startCapture(MODE.FULLPAGE, tab));
   btnVisible.addEventListener('click', () => startCapture(MODE.VISIBLE, tab));
+  btnArea.addEventListener('click', () => startCapture(MODE.AREA, tab));
 }
 
 init();

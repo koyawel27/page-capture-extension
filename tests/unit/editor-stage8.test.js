@@ -21,7 +21,7 @@ import {
 } from '../../src/preview/editor-document.js';
 import { createToolDefaults, toolDefaultFor, withToolDefault } from '../../src/preview/editor-tool-defaults.js';
 import { createDocumentHistory, commitDocument, currentDocument, undoDocument, redoDocument } from '../../src/preview/editor-history.js';
-import { moveSourceRect, resizeSourceRect, annotationBounds } from '../../src/preview/editor-geometry.js';
+import { moveSourceRect, resizeSourceRect, finalizeSourceRect, annotationBounds } from '../../src/preview/editor-geometry.js';
 import { renderEditorExport } from '../../src/preview/editor-export.js';
 import { partitionAnnotationsForRender } from '../../src/preview/editor-render-order.js';
 import { renderPrivacyPixels } from '../../src/preview/editor-privacy-renderer.js';
@@ -55,6 +55,32 @@ test('Stage 8 privacy regions use generic full-2D move, resize, source mapping, 
   assert.deepEqual(resized, { x: 300, y: 24500, width: 380, height: 280 });
   const cropped = withCropRect(withAddedAnnotation(document, redact), { x: 200, y: 24000, width: 800, height: 1000 });
   assert.deepEqual(cropped.annotations[0], redact);
+});
+
+test('Stage 8 privacy live resize keeps an immutable fractional draft separate until one final commit', () => {
+  const document = withAddedAnnotation(initial(), createBlurAnnotation({ id: 'blur', x: 400, y: 1200, width: 300, height: 200 }, initial()));
+  const committed = document.annotations[0];
+  const crop = { x: 200, y: 1000, width: 900, height: 800 };
+  const firstMove = resizeSourceRect(committed, 'bottom-right', { x: 731.25, y: 1424.5 }, crop, MIN_RECTANGLE_SIZE, { round: false });
+  const finalMove = resizeSourceRect(committed, 'bottom-right', { x: 760.5, y: 1515.25 }, crop, MIN_RECTANGLE_SIZE, { round: false });
+  const accumulated = resizeSourceRect(firstMove, 'bottom-right', { x: 760.5, y: 1515.25 }, crop, MIN_RECTANGLE_SIZE, { round: false });
+  assert.notDeepEqual(firstMove, committed);
+  assert.deepEqual(finalMove, accumulated, 'each pointermove derives from the immutable pointerdown rect, so accumulation cannot drift');
+  assert.deepEqual(document.annotations[0], committed, 'pointer moves do not mutate committed privacy geometry');
+
+  for (const handle of ['top-left', 'top', 'top-right', 'right', 'bottom-right', 'bottom', 'bottom-left', 'left']) {
+    const draft = resizeSourceRect(committed, handle, { x: -500, y: 40000 }, crop, MIN_RECTANGLE_SIZE, { round: false });
+    assert.ok(draft.width >= MIN_RECTANGLE_SIZE && draft.height >= MIN_RECTANGLE_SIZE, `${handle} preserves the minimum size`);
+    assert.ok(draft.x >= crop.x && draft.y >= crop.y && draft.x + draft.width <= crop.x + crop.width && draft.y + draft.height <= crop.y + crop.height, `${handle} remains crop-bounded`);
+  }
+
+  let history = createDocumentHistory(document);
+  assert.deepEqual(currentDocument(history), document, 'Escape discards the draft by making no history commit');
+  const finalized = finalizeSourceRect({ ...committed, ...finalMove }, bounds);
+  history = commitDocument(history, withUpdatedAnnotation(document, committed.id, finalized));
+  assert.equal(history.entries.length, 2, 'pointerup creates one history entry');
+  assert.deepEqual(currentDocument(undoDocument(history)).annotations[0], committed);
+  assert.deepEqual(currentDocument(redoDocument(undoDocument(history))).annotations[0], currentDocument(history).annotations[0]);
 });
 
 test('Stage 8 privacy defaults are session-only and selected-object styles remain semantic', () => {

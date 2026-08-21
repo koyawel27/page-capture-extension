@@ -10,6 +10,11 @@
 const params = new URLSearchParams(location.search);
 const BASE = params.get('base'); // e.g. http://127.0.0.1:PORT/fixture/
 const REPORT_URL = params.get('report'); // e.g. http://127.0.0.1:PORT/report
+const FOCUS = params.get('focus'); // e.g. privacy — test-only focused regression run
+const PARTS = Number(params.get('parts') || 0); // >1: run one contiguous chunk of the full suite
+const PART = Number(params.get('part') || 0); // 1-based part index within PARTS
+const PROGRESS_URL = REPORT_URL.replace(/\/report$/, '/progress');
+const runnerStart = Date.now();
 
 const BAND_COLORS = ['#e11d48', '#f59e0b', '#10b981', '#3b82f6', '#8b5cf6', '#ec4899', '#14b8a6', '#f97316'];
 const COLOR_TOL = 26; // per-channel tolerance for text antialiasing edges
@@ -24,10 +29,24 @@ function log(...args) {
 }
 
 const results = [];
+// Fire-and-forget harness beacon: lets the CLI harness time scenarios and
+// locate a stall before the final report exists (test build only).
+function beacon(label, extra = {}) {
+  fetch(PROGRESS_URL, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ label, elapsedMs: Date.now() - runnerStart, ...extra }),
+  }).catch(() => {});
+}
 function record(name, pass, detail = '', extra = {}) {
   results.push({ name, pass, detail, ...extra });
   log(`${pass ? 'PASS' : 'FAIL'} ${name}${detail ? ' — ' + detail : ''}`);
+  beacon('RESULT', { index: results.length, pass, name });
 }
+
+// Heartbeat proves the runner renderer is still executing JS while a scenario
+// is stalled inside a promise that never settles (test build only).
+const heartbeat = setInterval(() => beacon('heartbeat'), 15000);
 
 // ---------------------------------------------------------------- harness helpers
 
@@ -89,6 +108,19 @@ function armJobDoneWaiter(timeoutMs = 180000) {
   };
 }
 
+function waitForNextJobDone(timeoutMs = 20000) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => { chrome.runtime.onMessage.removeListener(listener); resolve({ timeout: true }); }, timeoutMs);
+    function listener(msg) {
+      if (msg?.type !== 'JOB_DONE') return;
+      clearTimeout(timer);
+      chrome.runtime.onMessage.removeListener(listener);
+      resolve(msg);
+    }
+    chrome.runtime.onMessage.addListener(listener);
+  });
+}
+
 async function requestCapture(mode, tabId) {
   // Headless Edge can report a newly created tab as active before the
   // background worker observes that focus transition. Re-assert focus at the
@@ -105,12 +137,14 @@ async function requestCapture(mode, tabId) {
   }
   const waiter = armJobDoneWaiter();
   let ack;
+  beacon('capture: sending CAPTURE_START');
   try {
     ack = await chrome.runtime.sendMessage({ type: 'CAPTURE_START', mode, tabId });
   } catch (err) {
     waiter.cancel();
     return { ok: false, code: 'SEND_FAILED', message: String(err?.message ?? err) };
   }
+  beacon('capture: ack received');
   if (!ack?.ok) {
     waiter.cancel();
     return { ok: false, code: ack?.code, message: ack?.message };
@@ -122,6 +156,7 @@ async function requestCapture(mode, tabId) {
 }
 
 async function openFixture(path) {
+  beacon('fixture: opening');
   const tab = await chrome.tabs.create({ url: BASE + path, active: true });
   // Headless Chromium may ignore active:true on creation — force and verify.
   try {
@@ -143,6 +178,7 @@ async function openFixture(path) {
     await sleep(150);
   }
   await sleep(400); // initial paint + fonts
+  beacon('fixture: opened');
   return tab;
 }
 
@@ -238,8 +274,10 @@ async function closeExtensionTabs() {
 }
 
 async function cleanupTab(tab) {
+  beacon('cleanup enter');
   await chrome.tabs.remove(tab.id).catch(() => {});
   await closeExtensionTabs();
+  beacon('cleanup done');
 }
 
 // ---------------------------------------------------------------- tests
@@ -369,6 +407,108 @@ async function testVisibleCapture() {
   } finally {
     if (tab) await cleanupTab(tab);
   }
+}
+
+async function dispatchAreaDrag(tabId, start, end) {
+  await chrome.scripting.executeScript({
+    target: { tabId }, args: [start, end],
+    func: (from, to) => {
+      const overlay = document.querySelector('[data-pagecapture-area-overlay="true"]');
+      if (!overlay) throw new Error('Capture Area overlay missing');
+      const fire = (type, point) => overlay.dispatchEvent(new PointerEvent(type, {
+        bubbles: true, cancelable: true, pointerId: 91, button: 0,
+        buttons: type === 'pointerup' ? 0 : 1, clientX: point.x, clientY: point.y,
+      }));
+      fire('pointerdown', from); fire('pointermove', to); fire('pointerup', to);
+    },
+  });
+}
+
+async function confirmArea(tabId) {
+  await chrome.scripting.executeScript({ target: { tabId }, func: () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })) });
+}
+
+async function beginAreaCapture(tabId) {
+  await closeExtensionTabs();
+  await chrome.tabs.update(tabId, { active: true });
+  return chrome.runtime.sendMessage({ type: 'CAPTURE_START', mode: 'area', tabId });
+}
+
+async function testAreaCapture() {
+  const name = 'area: draw, adjust, Enter-confirm uses final pixels with no overlay leak';
+  let tab;
+  try {
+    tab = await openFixture('short.html');
+    const info = await pageInfo(tab.id);
+    const ack = await beginAreaCapture(tab.id);
+    if (!ack?.ok) { record(name, false, `selection did not start: ${ack?.code}`); return; }
+    const start = { x: 120, y: 130 }; const end = { x: 520, y: 370 };
+    await dispatchAreaDrag(tab.id, start, end);
+    const [{ result: beforeConfirm }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => ({ overlay: Boolean(document.querySelector('[data-pagecapture-area-overlay="true"]')), button: Boolean([...document.querySelectorAll('button')].find((item) => item.textContent === 'Capture' && getComputedStyle(item).display !== 'none')), handles: document.querySelectorAll('[data-area-handle]').length }) });
+    const noCaptureYet = await chrome.runtime.sendMessage({ type: 'GET_STATUS' });
+    const [{ result: adjusted }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => {
+      const overlay = document.querySelector('[data-pagecapture-area-overlay="true"]');
+      const fire = (type, point, pointerId) => overlay.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId, button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: point.x, clientY: point.y }));
+      fire('pointerdown', { x: 320, y: 250 }, 92); fire('pointermove', { x: 370, y: 275 }, 92); fire('pointerup', { x: 370, y: 275 }, 92);
+      fire('pointerdown', { x: 570, y: 395 }, 93); fire('pointermove', { x: 650, y: 440 }, 93); fire('pointerup', { x: 650, y: 440 }, 93);
+      const box = overlay.querySelector('[data-area-handle="bottom-right"]')?.parentElement;
+      return box ? { x: Number.parseFloat(box.style.left), y: Number.parseFloat(box.style.top), width: Number.parseFloat(box.style.width), height: Number.parseFloat(box.style.height) } : null;
+    } });
+    const donePromise = waitForNextJobDone();
+    await confirmArea(tab.id);
+    const done = await donePromise;
+    if (!done.ok) { record(name, false, `capture failed: ${done.code}`); return; }
+    const cap = await claim(done.captureId); const canvas = await toCanvas(cap.dataUrl);
+    const problems = [];
+    if (!beforeConfirm.overlay || !beforeConfirm.button || beforeConfirm.handles !== 8 || noCaptureYet?.busy) problems.push(`adjustment UI/state invalid ${JSON.stringify({ beforeConfirm, busy: noCaptureYet?.busy })}`);
+    if (!adjusted || Math.abs(adjusted.x - 170) > 1 || Math.abs(adjusted.y - 155) > 1 || Math.abs(adjusted.width - 480) > 1 || Math.abs(adjusted.height - 285) > 1) problems.push(`final adjusted rect wrong ${JSON.stringify(adjusted)}`);
+    if (Math.abs(canvas.width - Math.round(480 * info.dpr)) > 3) problems.push(`width ${canvas.width} not near final adjusted CSS width at DPR ${info.dpr}`);
+    if (Math.abs(canvas.height - Math.round(285 * info.dpr)) > 3) problems.push(`height ${canvas.height} not near final adjusted CSS height at DPR ${info.dpr}`);
+    if (!assertColor(canvas, Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), '#1d4ed8')) problems.push(`selected center wrong rgb(${pixel(canvas, Math.floor(canvas.width / 2), Math.floor(canvas.height / 2))})`);
+    const [{ result: overlayPresent }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => Boolean(document.querySelector('[data-pagecapture-area-overlay="true"]')) });
+    if (overlayPresent) problems.push('selection overlay remained in page');
+    if (cap.meta.mode !== 'area' || cap.meta.segments !== 1) problems.push(`meta mode/segments ${cap.meta.mode}/${cap.meta.segments}`);
+    record(name, problems.length === 0, problems.join('; '), { size: `${canvas.width}x${canvas.height}` });
+  } catch (err) { record(name, false, `exception: ${err?.message ?? err}`); }
+  finally { if (tab) await cleanupTab(tab); }
+}
+
+async function testAreaReverseDrag() {
+  const name = 'area: reverse drag normalizes to the same source region';
+  let tab;
+  try {
+    tab = await openFixture('short.html');
+    const ack = await beginAreaCapture(tab.id);
+    if (!ack?.ok) { record(name, false, `selection did not start: ${ack?.code}`); return; }
+    await dispatchAreaDrag(tab.id, { x: 520, y: 370 }, { x: 120, y: 130 });
+    const donePromise = waitForNextJobDone();
+    await confirmArea(tab.id);
+    const done = await donePromise;
+    if (!done.ok) { record(name, false, `capture failed: ${done.code}`); return; }
+    const cap = await claim(done.captureId); const canvas = await toCanvas(cap.dataUrl);
+    const pass = canvas.width > 300 && canvas.height > 180 && assertColor(canvas, Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), '#1d4ed8') && cap.meta.mode === 'area';
+    record(name, pass, pass ? '' : `size=${canvas.width}x${canvas.height}, mode=${cap.meta.mode}`);
+  } catch (err) { record(name, false, `exception: ${err?.message ?? err}`); }
+  finally { if (tab) await cleanupTab(tab); }
+}
+
+async function testAreaEscape() {
+  const name = 'area: Escape cleans overlay and creates no capture';
+  let tab;
+  try {
+    tab = await openFixture('short.html');
+    const ack = await beginAreaCapture(tab.id);
+    if (!ack?.ok) { record(name, false, `selection did not start: ${ack?.code}`); return; }
+    await dispatchAreaDrag(tab.id, { x: 120, y: 130 }, { x: 520, y: 370 });
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) });
+    await sleep(250);
+    const [{ result: overlay }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => Boolean(document.querySelector('[data-pagecapture-area-overlay="true"]')) });
+    const pending = await chrome.storage.session.get('area-selection:pending');
+    const status = await chrome.runtime.sendMessage({ type: 'GET_STATUS' });
+    const pass = !overlay && !pending['area-selection:pending'] && status?.busy === false;
+    record(name, pass, pass ? '' : `overlay=${overlay} pending=${Boolean(pending['area-selection:pending'])} busy=${status?.busy}`);
+  } catch (err) { record(name, false, `exception: ${err?.message ?? err}`); }
+  finally { if (tab) await cleanupTab(tab); }
 }
 
 async function testLazyContent() {
@@ -1633,6 +1773,37 @@ async function testStage8PrivacyAnnotations() {
     if (!blur?.querySelector('canvas.privacy-raster') || overlay.dataset.tool !== 'select') problems.push('Blur did not render as a local privacy raster and return to Select');
     const blurHandles = doc.querySelectorAll('.annotation-privacy-selection [data-annotation-handle]').length;
     if (blurHandles !== 8) problems.push(`selected Blur did not expose eight resize handles (${blurHandles})`);
+    const blurHandle = doc.querySelector('.annotation-privacy-selection [data-annotation-handle="bottom-right"]');
+    if (blurHandle) {
+      const selection = doc.querySelector('.annotation-privacy-selection');
+      const before = selection.getBoundingClientRect();
+      const handleBefore = blurHandle.getBoundingClientRect();
+      const end = { x: handleBefore.left + 22, y: handleBefore.top + 15 };
+      pointer(blurHandle, 'pointerdown', { x: handleBefore.left + 5, y: handleBefore.top + 5 }, 147);
+      const effect = doc.querySelector('.annotation-blur:not(.is-draft)');
+      const raster = effect?.querySelector('canvas.privacy-raster');
+      // pointerdown re-renders the layer once; this node must survive every pointermove.
+      const selectionAfterDown = doc.querySelector('.annotation-privacy-selection');
+      pointer(overlay, 'pointermove', { x: handleBefore.left + 14, y: handleBefore.top + 10 }, 147);
+      const blurFirstMoveHandles = doc.querySelectorAll('.annotation-privacy-selection [data-annotation-handle]').length;
+      pointer(overlay, 'pointermove', end, 147);
+      const liveSelection = doc.querySelector('.annotation-privacy-selection');
+      const liveEffect = doc.querySelector('.annotation-blur:not(.is-draft)');
+      const liveHandle = liveSelection?.querySelector('[data-annotation-handle="bottom-right"]');
+      const selectionBounds = liveSelection?.getBoundingClientRect();
+      const effectBounds = liveEffect?.getBoundingClientRect();
+      const handleBounds = liveHandle?.getBoundingClientRect();
+      if (liveEffect?.querySelector('canvas.privacy-raster') === raster) problems.push('Blur live resize did not refresh its local raster');
+      if (liveSelection !== selectionAfterDown || !selectionAfterDown.isConnected) problems.push('Blur live resize destroyed the stable selection node instead of updating it');
+      if (blurFirstMoveHandles !== 8 || liveSelection?.querySelectorAll('[data-annotation-handle]').length !== 8) problems.push('Blur live resize did not keep all eight selection handles present');
+      const blurMetrics = { before: { width: before.width, height: before.height }, selection: selectionBounds && { left: selectionBounds.left, top: selectionBounds.top, width: selectionBounds.width, height: selectionBounds.height }, effect: effectBounds && { left: effectBounds.left, top: effectBounds.top, width: effectBounds.width, height: effectBounds.height }, handle: handleBounds && { left: handleBounds.left, top: handleBounds.top } };
+      if (!selectionBounds || !effectBounds || !handleBounds || selectionBounds.width <= before.width + 4 || selectionBounds.height <= before.height + 3 || handleBounds.left <= handleBefore.left + 4 || handleBounds.top <= handleBefore.top + 3) problems.push(`Blur live resize geometry remained stale before pointerup ${JSON.stringify(blurMetrics)}`);
+      if (!selectionBounds || !effectBounds || Math.abs(selectionBounds.left - effectBounds.left) > 1 || Math.abs(selectionBounds.top - effectBounds.top) > 1 || Math.abs(selectionBounds.width - effectBounds.width) > 1 || Math.abs(selectionBounds.height - effectBounds.height) > 1) problems.push(`Blur live raster and selection geometry diverged ${JSON.stringify(blurMetrics)}`);
+      pointer(overlay, 'pointerup', end, 147);
+      await sleep(20);
+      const committed = doc.querySelector('.annotation-privacy-selection')?.getBoundingClientRect();
+      if (!committed || !selectionBounds || Math.abs(committed.width - selectionBounds.width) > 2 || Math.abs(committed.height - selectionBounds.height) > 2) problems.push('Blur pointerup did not commit the presented live resize');
+    } else problems.push('Blur resize handle missing');
 
     privacy.click();
     doc.getElementById('btn-pixelate').click();
@@ -1644,6 +1815,35 @@ async function testStage8PrivacyAnnotations() {
     await sleep(40);
     const pixelate = doc.querySelector('.annotation-pixelate:not(.is-draft)');
     if (!pixelate?.querySelector('canvas.privacy-raster') || pixelate.querySelector('canvas')?.style.imageRendering !== 'pixelated') problems.push('Pixelate did not render as a nearest-neighbor local raster');
+    const pixelateHandle = doc.querySelector('.annotation-privacy-selection [data-annotation-handle="bottom-right"]');
+    if (pixelateHandle) {
+      const selection = doc.querySelector('.annotation-privacy-selection');
+      const before = selection.getBoundingClientRect();
+      const handleBefore = pixelateHandle.getBoundingClientRect();
+      const end = { x: handleBefore.left + 20, y: handleBefore.top + 14 };
+      pointer(pixelateHandle, 'pointerdown', { x: handleBefore.left + 5, y: handleBefore.top + 5 }, 148);
+      const effect = doc.querySelector('.annotation-pixelate:not(.is-draft)');
+      const raster = effect?.querySelector('canvas.privacy-raster');
+      // pointerdown re-renders the layer once; this node must survive every pointermove.
+      const selectionAfterDown = doc.querySelector('.annotation-privacy-selection');
+      pointer(overlay, 'pointermove', end, 148);
+      const liveSelection = doc.querySelector('.annotation-privacy-selection');
+      const liveEffect = doc.querySelector('.annotation-pixelate:not(.is-draft)');
+      const liveHandle = liveSelection?.querySelector('[data-annotation-handle="bottom-right"]');
+      const selectionBounds = liveSelection?.getBoundingClientRect();
+      const effectBounds = liveEffect?.getBoundingClientRect();
+      const handleBounds = liveHandle?.getBoundingClientRect();
+      if (liveEffect?.querySelector('canvas.privacy-raster') === raster) problems.push('Pixelate live resize did not refresh its local raster');
+      if (liveSelection !== selectionAfterDown || !selectionAfterDown.isConnected) problems.push('Pixelate live resize destroyed the stable selection node instead of updating it');
+      if (liveSelection?.querySelectorAll('[data-annotation-handle]').length !== 8) problems.push('Pixelate live resize did not keep all eight selection handles present');
+      const pixelateMetrics = { before: { width: before.width, height: before.height }, selection: selectionBounds && { left: selectionBounds.left, top: selectionBounds.top, width: selectionBounds.width, height: selectionBounds.height }, effect: effectBounds && { left: effectBounds.left, top: effectBounds.top, width: effectBounds.width, height: effectBounds.height }, handle: handleBounds && { left: handleBounds.left, top: handleBounds.top } };
+      if (!selectionBounds || !effectBounds || !handleBounds || selectionBounds.width <= before.width + 4 || selectionBounds.height <= before.height + 3 || handleBounds.left <= handleBefore.left + 4 || handleBounds.top <= handleBefore.top + 3) problems.push(`Pixelate live resize geometry remained stale before pointerup ${JSON.stringify(pixelateMetrics)}`);
+      if (!selectionBounds || !effectBounds || Math.abs(selectionBounds.left - effectBounds.left) > 1 || Math.abs(selectionBounds.top - effectBounds.top) > 1 || Math.abs(selectionBounds.width - effectBounds.width) > 1 || Math.abs(selectionBounds.height - effectBounds.height) > 1) problems.push(`Pixelate live raster and selection geometry diverged ${JSON.stringify(pixelateMetrics)}`);
+      pointer(overlay, 'pointerup', end, 148);
+      await sleep(20);
+      const committed = doc.querySelector('.annotation-privacy-selection')?.getBoundingClientRect();
+      if (!committed || !selectionBounds || Math.abs(committed.width - selectionBounds.width) > 2 || Math.abs(committed.height - selectionBounds.height) > 2) problems.push('Pixelate pointerup did not commit the presented live resize');
+    } else problems.push('Pixelate resize handle missing');
 
     privacy.click();
     doc.getElementById('btn-redact').click();
@@ -2119,54 +2319,89 @@ async function testServiceWorkerRestartHandoff() {
 // ---------------------------------------------------------------- main
 
 async function main() {
-  log('runner starting; base =', BASE);
-  await testVisibleCapture();
-  await testVisibleScrollbarCleanup();
-  await runBandTest('fullpage: short page (single segment)', 'short.html', { verifyBands: false, expectSegments: 1 });
-  await runBandTest('fullpage: exactly one viewport tall', 'one-viewport.html', { verifyBands: false, expectSegments: 1 });
-  await runBandTest('fullpage: scrollbar crop survives final partial segment', 'slightly-taller.html', {
-    verifyBands: false,
-    expectSegments: 2,
-    rightEdgeColor: '#065f46',
-  });
-  await runBandTest('fullpage: medium 4000px', 'medium.html', { bandCount: 8, headerHeight: 64 });
-  await runBandTest('fullpage: tall 10500px (acceptance)', 'tall-10000.html', { bandCount: 21, headerHeight: 64 });
-  await runBandTest('fullpage: page grows mid-capture', 'dynamic-height.html', { bandCount: 10, headerHeight: 64 });
-  await runBandTest('fullpage: CSS smooth scrolling overridden', 'smooth-scroll.html', { bandCount: 10, headerHeight: 64 });
-  await runBandTest('fullpage: sticky header (repetition tolerated)', 'sticky-header.html', {
-    verifyBands: false,
-    headerHeight: 64,
-  });
-  await runBandTest('fullpage: fixed footer + floating button', 'fixed-overlay.html', { verifyBands: false });
-  await runBandTest('fullpage: horizontal overflow (partial support)', 'horizontal-overflow.html', {
-    verifyBands: false,
-    expectTruncated: null, // either outcome allowed; must not corrupt
-    lenientHeight: true,
-  });
-  await testLazyContent();
-  await testRestrictedPage();
-  await testConcurrentRejected();
-  await testWindowResizeAborts();
-  await testPreviewHandoff();
-  await testCropEditor();
-  await testRectangleEditor();
-  await testTallRectangleEditorScroll();
-  await testStage4MixedAnnotations();
-  await testStage6ToolPopovers();
-  await testStage7ShapesAndInteractions();
-  await testStage7TallShapes();
-  await testStage8PrivacyAnnotations();
-  await testStage8TallPrivacy();
-  await testTextEditorCoreWorkflow();
-  await testTextEditorKeyboardAndCrop();
-  await testTallTextEditorScroll();
-  await testPreviewStaleId();
-  await testServiceWorkerRestartHandoff();
+  log('runner starting; base =', BASE, 'focus =', FOCUS || 'all', 'part =', PART ? `${PART}/${PARTS}` : '-');
+  // Every scenario runs through step() so the CLI harness sees starts as well
+  // as results — a stall between a START beacon and its RESULT pinpoints the
+  // hung scenario before the final report exists.
+  const step = async (label, fn) => {
+    beacon(`START ${label}`);
+    try {
+      await fn();
+    } catch (err) {
+      beacon(`CRASH ${label}: ${err?.message ?? err}`);
+      throw err;
+    }
+  };
+  const band = (name, path, opts) => [name, () => runBandTest(name, path, opts)];
+  const FULL_SCENARIOS = [
+    ['visible', testVisibleCapture],
+    ['area core', testAreaCapture],
+    ['area reverse', testAreaReverseDrag],
+    ['area escape', testAreaEscape],
+    ['scrollbar cleanup', testVisibleScrollbarCleanup],
+    band('fullpage: short page (single segment)', 'short.html', { verifyBands: false, expectSegments: 1 }),
+    band('fullpage: exactly one viewport tall', 'one-viewport.html', { verifyBands: false, expectSegments: 1 }),
+    band('fullpage: scrollbar crop survives final partial segment', 'slightly-taller.html', {
+      verifyBands: false,
+      expectSegments: 2,
+      rightEdgeColor: '#065f46',
+    }),
+    band('fullpage: medium 4000px', 'medium.html', { bandCount: 8, headerHeight: 64 }),
+    band('fullpage: tall 10500px (acceptance)', 'tall-10000.html', { bandCount: 21, headerHeight: 64 }),
+    band('fullpage: page grows mid-capture', 'dynamic-height.html', { bandCount: 10, headerHeight: 64 }),
+    band('fullpage: CSS smooth scrolling overridden', 'smooth-scroll.html', { bandCount: 10, headerHeight: 64 }),
+    band('fullpage: sticky header (repetition tolerated)', 'sticky-header.html', {
+      verifyBands: false,
+      headerHeight: 64,
+    }),
+    band('fullpage: fixed footer + floating button', 'fixed-overlay.html', { verifyBands: false }),
+    band('fullpage: horizontal overflow (partial support)', 'horizontal-overflow.html', {
+      verifyBands: false,
+      expectTruncated: null, // either outcome allowed; must not corrupt
+      lenientHeight: true,
+    }),
+    ['lazy content', testLazyContent],
+    ['restricted page', testRestrictedPage],
+    ['concurrent rejected', testConcurrentRejected],
+    ['window resize abort', testWindowResizeAborts],
+    ['preview handoff', testPreviewHandoff],
+    ['crop editor', testCropEditor],
+    ['rectangle editor', testRectangleEditor],
+    ['tall rectangle scroll', testTallRectangleEditorScroll],
+    ['stage4 mixed', testStage4MixedAnnotations],
+    ['stage6 popovers', testStage6ToolPopovers],
+    ['stage7 shapes', testStage7ShapesAndInteractions],
+    ['stage7 tall shapes', testStage7TallShapes],
+    ['stage8 privacy', testStage8PrivacyAnnotations],
+    ['stage8 tall privacy', testStage8TallPrivacy],
+    ['stage5 text core', testTextEditorCoreWorkflow],
+    ['stage5 text keyboard', testTextEditorKeyboardAndCrop],
+    ['stage5 tall text', testTallTextEditorScroll],
+    ['preview stale id', testPreviewStaleId],
+    ['service-worker restart', testServiceWorkerRestartHandoff],
+  ];
+  let scenarios = FULL_SCENARIOS;
+  if (FOCUS === 'privacy') {
+    scenarios = FULL_SCENARIOS.filter(([label]) => label === 'stage8 privacy' || label === 'stage8 tall privacy');
+  } else if (FOCUS === 'rect') {
+    // Diagnostic isolation: run the scenario that stalls in the full suite.
+    scenarios = FULL_SCENARIOS.filter(([label]) => label === 'rectangle editor' || label === 'tall rectangle scroll');
+  } else if (PARTS > 1) {
+    // The CLI harness splits the suite across fresh browser sessions: a hidden
+    // runner page's timers get intensively throttled after a couple of minutes,
+    // so each part must stay short. Parts are contiguous chunks of the full,
+    // unchanged scenario list — every scenario still executes exactly once.
+    const size = Math.ceil(FULL_SCENARIOS.length / PARTS);
+    scenarios = FULL_SCENARIOS.slice((PART - 1) * size, PART * size);
+    log(`part ${PART}/${PARTS}: scenarios ${scenarios.map(([label]) => label).join(', ')}`);
+  }
+  for (const [label, fn] of scenarios) await step(label, fn);
 
   const summary = {
     pass: results.filter((r) => r.pass).length,
     fail: results.filter((r) => !r.pass).length,
   };
+  clearInterval(heartbeat);
   log(`SUMMARY ${summary.pass} passed, ${summary.fail} failed`);
   await postReport(summary);
 }
