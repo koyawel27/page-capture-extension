@@ -99,9 +99,12 @@ applicable.
 7. **Animations/videos may differ between segments.** CSS animations keep running;
    each segment shows its own moment in time. Videos show a captured frame (or
    black, depending on DRM/compositing). Pausing is Phase C.
-8. **Tab switch race:** the foreground check runs immediately before each capture,
-   but switching tabs in the milliseconds between check and capture could splice a
-   foreign frame. Not observed; inherently racy.
+8. **Active-tab API boundary:** the originating tab is re-fetched and verified active
+   immediately before every real `captureVisibleTab` call, including a retry after
+   pacing or quota backoff. The headless E2E mid-capture tab-switch regression aborts
+   `TAB_NOT_ACTIVE` rather than stitching the decoy tab. Chrome does not provide an
+   atomic tab-id-specific `captureVisibleTab` API, so a switch in the irreducible gap
+   between that check and the browser capture remains an API-level residual risk.
 9. **Mid-capture page shrink:** the loop keeps the largest observed page height,
    so a page that shrinks may be over-marked truncated. Never produces gaps.
 10. **No explicit cancel button** in V1. Switching tabs, resizing the window, or
@@ -158,5 +161,6 @@ applicable.
 - CSS smooth-scrolling pages (forced instant scrolling + style restoration)
 - Scroll position restoration and inline-style cleanup after every capture
 - Window resize mid-capture → clean abort with restore
+- Mid-capture tab switch → `TAB_NOT_ACTIVE`, without stitching the decoy tab
 - Concurrent captures rejected
 - Restricted pages rejected

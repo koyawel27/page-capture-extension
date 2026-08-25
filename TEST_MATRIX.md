@@ -7,16 +7,17 @@ Verification levels used throughout (per spec §29 — never claim more than was
   driving the real extension pipeline over loopback-served fixtures
 - **Manual** — requires a human in a real browser; instructions below
 
-Current full run: **112/112 UT** and **31/31 E2E** on headless Edge/Chromium 151,
-Windows, DPR 1. The E2E harness uses `--headless=new --disable-gpu --no-sandbox`
+Current full run: **139/139 UT** and **35/35 E2E** on headless Edge/Chromium 151,
+Windows, DPR 1 (2026-08-25). The E2E harness uses `--headless=new --disable-gpu --no-sandbox`
 in this managed Windows runtime so Edge reaches DevTools/CDP reliably; this remains
 automated evidence. The prior Stage 5 Text core continuous-move failure was a
 harness state-synchronization issue: selecting an unselected Text reflows the compact
 toolbar and changes Fit zoom, so the corrected test settles selection before the
 drag. No shipping interaction change was needed. Owner real-Chrome validation now
 also accepts Stage 5 Text Box, the refined Stage 6 Editor UI + Style Foundation,
-Stage 7 Line + Ellipse, and Stage 8 Privacy Tools. Physical HiDPI/DPR > 1 remains
-explicitly unverified.
+Stage 7 Line + Ellipse, and Stage 8 Privacy Tools. **Stage 10 Capture & Editor
+Hardening is owner-accepted in real Google Chrome (M-36, 2026-08-25).**
+Physical HiDPI/DPR > 1 remains explicitly unverified.
 
 **Owner manual validation (real Google Chrome, 2026-08-17): PASSED** — extension
 loads unpacked (M-01), popup renders (M-02), the previously affected real webpage
@@ -138,6 +139,7 @@ unverified.
 | Editor Stage 7 | Straight Line source endpoints, minimum-length validation, move and start/end endpoint editing; Ellipse source-pixel bounds, reverse creation, eight-handle resize, and bounds; independent styles/defaults; mixed history, Crop clipping, tall source mapping, and shared export boundary | pass |
 | Editor Stage 8 | Blur/Pixelate/Redact source rectangles and canonical styles; generic move/resize/Crop/history/defaults; privacy-before-normal render order; deterministic local Blur/Pixelate transforms; opaque Black/White Redact pixel replacement; shared export boundary | pass |
 | Capture Area geometry/session | draw/adjust/confirm states, four-direction normalization, move/eight-handle bounds/minimum area, final-adjusted bitmap mapping, fractional and DPR-like scales, scrollbar paths, expiry and stale-token consumption | pass (automated; physical HiDPI remains unverified) |
+| Stage 10 hardening | synchronous capture-start reservation/release, service-worker stale-badge cleanup, preview close-to-release tracking without eviction, content-bridge/shared geometry parity, and 1/1.25/1.5/2 fractional-scale bitmap mapping | pass (automated; owner-accepted in real Google Chrome, M-36 2026-08-25) |
 
 ## Automated end-to-end (E2E)
 
@@ -177,7 +179,8 @@ sentinel = 500 px cycle; `tests/fixtures/`).
 | 29 | **Stage 7 tall Line/Ellipse source alignment**: full-page capture → 100% → scroll editor → create/move/endpoint-edit Line and create/resize Ellipse | Line endpoints and Ellipse bounds stay aligned to original source pixels after scrolling and interactions | pass |
 | 30 | **Stage 8 Privacy core**: Privacy → Blur/Pixelate/Redact; style/default controls; create/select/move/eight-handle resize; live Blur/Pixelate handles; Crop → Reset; Undo/Redo; normal annotation above privacy; flattened export pixel | local privacy rasters and opaque Redact compose below normal annotations; during live resize (mid-pointermove) the border, all eight handles, and a freshly sampled raster follow the draft while the committed document stays unchanged and one commit lands at pointerup; Crop does not rebase; exported Redact pixel is opaque replacement with no source pixel | pass (owner live-resize retest M-35 PASS, real Google Chrome 2026-08-22) |
 | 31 | **Stage 8 tall privacy alignment**: full-page capture → 100% → scroll editor → create/move/resize Pixelate | privacy region remains source-aligned through scroll and the shared interaction path | pass |
-| 32 | **Capture Area draw/adjust/confirm/reverse/Escape**: temporary overlay → initial drag → move/resize → Enter or reverse → Enter; Escape during adjustment | initial pointer-up does not capture; final adjusted rect drives PNG; Capture UI/handles never leak; Escape leaves no pending session/capture | pass (fresh complete suite 34/34, 2026-08-22, six fresh-browser parts) |
+| 32 | **Capture Area draw/adjust/confirm/reverse/Escape**: temporary overlay → initial drag → move/resize → Enter or reverse → Enter; reopen popup during adjustment; Escape during adjustment | initial pointer-up does not capture; `GET_STATUS` reports busy `area-selection`; final adjusted rect drives PNG; Capture UI/handles never leak; Escape clears the pending session and returns status to idle | pass (fresh complete suite 35/35, 2026-08-25, six fresh-browser parts) |
+| 33 | **Stage 10 active-tab guard**: switch to a decoy tab after the first full-page segment | the next per-attempt foreground revalidation aborts `TAB_NOT_ACTIVE` rather than stitching decoy pixels | pass (fresh complete suite 35/35, 2026-08-25, six fresh-browser parts) |
 
 Report artifact: `tests/e2e/.artifacts/e2e-report.json` (written by each run).
 
@@ -223,6 +226,7 @@ PageCapture toolbar button, choose **Capture full page**, and observe.
 | M-33 | Stage 8 Privacy owner review | normal and tall screenshots: Privacy → Blur/Pixelate/Redact; reverse create, move, eight-handle resize; Light/Medium/Strong and Small/Medium/Large defaults/selected styles; Black/White Redact; Crop/Reset; Undo/Redo; mixed sharp annotations; Download/Copy | Blur/Pixelate use visibly local effects; Redact is opaque in the final export; normal annotations stay sharp/on top; source geometry remains stable, crop is non-destructive, and editor UI never exports | **PASS (owner, real Google Chrome, latest owner report)** | ✅ |
 | M-34 | Stage 9 Capture Area owner review | normal/reverse selection on a scrollable real page; Escape; 80%/100%/125%; classic scrollbar; selection then Rectangle/Text/Redact/Crop/Undo/Redo/Copy/Download | selected image only, no dim/border leak, no scrollbar gutter, correct source dimensions, Escape leaves page interactive, editor source starts at selected top-left | **PASS (owner, real Google Chrome, 2026-08-22)** — full checklist covered: initial draw, draw → adjust → explicit confirm, move, all eight handles, Enter and Capture-button confirmation, Escape, reverse drag, 80%/100%/125% browser zoom, scrolled page, native/root scrollbar edges, editor handoff, Crop, Undo/Redo, Copy, Download. Browser zoom is not physical-HiDPI evidence: DPR > 1 remains unverified | ✅ |
 | M-35 | Stage 8 privacy live-resize owner retest | normal screenshot: select Blur, resize from representative handles; repeat with Pixelate; watch during the drag, not only after release | resize follows the cursor continuously; bounding box and all eight handles track the live draft; raster refreshes live; no snap/teleport on pointer release; Capture Area still works | **PASS (owner, real Google Chrome, 2026-08-22)** | ✅ |
+| M-36 | Stage 10 Capture & Editor Hardening owner review | start a long capture then switch tabs; start Capture Area, reopen the popup, then Escape; confirm Capture Area again; close and F5-reload a preview inside its handoff lifetime; open a `file://` page with file access disabled | switched capture reports a clear error and restores the page; popup names the active selection and returns idle after Escape; valid selection still hands off correctly; preview reload works until its TTL/store bound; only the disabled local-file page is gated with the enablement message | **PASS (owner, real Google Chrome, 2026-08-25)** — all five checks covered: mid-capture tab switch aborts safely with no decoy-tab pixels stitched; reopening the popup during an active Capture Area session shows the area-selection/busy state; Escape cancels the selection and a reopened popup shows normal idle state; a valid Capture Area selection still hands off to the editor correctly; preview F5/reload works within its normal handoff lifetime; only the file:// page with extension file access disabled is gated while normal https:// pages remain capturable. Browser zoom evidence only: physical HiDPI/DPR > 1 remains unverified | ✅ |
 
 ### What to send back after manual testing
 

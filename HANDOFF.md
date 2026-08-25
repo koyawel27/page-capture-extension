@@ -1,14 +1,14 @@
 # HANDOFF
 
 Read this first. Written so a fresh engineering session (human or AI) can continue
-without any prior conversation. Last updated: 2026-08-22. Stage 8 is committed and
-owner-accepted, including the owner-validated (2026-08-22) Blur/Pixelate live-resize
-refinement (M-35); Stage 9 Capture Area is owner-accepted in real Google Chrome
-(M-34 full checklist, 2026-08-22) and remains intentionally uncommitted, awaiting
-the owner's commit decision.
+without any prior conversation. Last updated: 2026-08-25. Stages 1–9 are
+owner-accepted (M-34/M-35, real Google Chrome), and **Stage 10 Capture & Editor
+Hardening** is also owner-accepted (M-36, real Google Chrome, 2026-08-25); the
+Stage 9 commit and the follow-on Stage 10 changes remain intentionally
+uncommitted (no commit has been made).
 
 **Phase A status: owner-accepted for the normal capture workflow.** Current full
-unit result: **123/123**. The latest complete E2E result is **34/34** (2026-08-22,
+unit result: **139/139**. The latest complete E2E result is **35/35** (2026-08-25,
 six fresh-browser parts) in headless Microsoft Edge/Chromium 151 on Windows, DPR 1.
 The prior Stage 5 Text core
 continuous-move failure was a test-harness state-synchronization issue: selecting
@@ -242,8 +242,8 @@ size on claim → bounded error card, never partial output.
 ## Commands
 
 ```bash
-node --test "tests/unit/*.test.js"   # unit tests (123) — run from repo root
-node tools/e2e/run-e2e.js --parts=6  # full E2E suite (34 scenarios; parts avoid hidden-runner timer throttling) — needs Edge or Chrome installed
+node --test "tests/unit/*.test.js"   # unit tests (139) — run from repo root
+node tools/e2e/run-e2e.js --parts=6  # full E2E suite (35 scenarios; parts avoid hidden-runner timer throttling) — needs Edge or Chrome installed
 node tools/e2e/run-e2e.js --focus=privacy  # focused privacy live-resize regression
 node tools/generate-icons.js         # regenerate icons/ (rarely needed)
 ```
@@ -416,9 +416,59 @@ unchanged committed document. **Owner retested this in real Google Chrome on
 continuously, bounding box and all eight handles track the live draft, and there
 is no snap/teleport on pointer release.
 
+### Stage 10 — Capture & Editor Hardening (implemented; owner-accepted M-36, real Google Chrome, 2026-08-25; changes intentionally uncommitted)
+
+A bounded hardening pass closing the read-only current-state audit's findings.
+No new features; no interaction redesign. All changes remain intentionally
+uncommitted (no commit has been made); owner validation is complete (M-36 in
+`TEST_MATRIX.md`).
+
+- **Wrong-tab capture race closed** (`capture-job.js`): `capturePaced` now
+  re-fetches and revalidates the originating tab's active state immediately
+  before EVERY `captureVisibleTab` attempt — including retries after pacing or
+  quota backoff — instead of relying on an earlier assertion. A PNG-IHDR
+  dimension probe acts as secondary defense per full-page segment; on mismatch
+  one bridge ping distinguishes a real window resize (`WINDOW_RESIZED`) from
+  foreign pixels (`TAB_NOT_ACTIVE`). New E2E: switching tabs mid-capture aborts
+  with `TAB_NOT_ACTIVE` rather than stitching another tab's pixels.
+- **Synchronous capture reservation** (`capture-job.js`): the job slot is
+  reserved before the first `await` (phase `starting` → `running`), so two
+  interleaved starts cannot both proceed; every failure path releases the
+  reservation (unit-tested: no permanent stuck-busy state).
+- **Badge lifecycle** (`service-worker.js`): worker startup clears any busy
+  badge stranded by a mid-job termination.
+- **Capture Area status UX**: `GET_STATUS` reports `{busy: true, mode:
+  'area-selection'}` while a selection session is pending (the storage-backed
+  pending record, not worker memory, is the source of truth — the Stage 9
+  token architecture is unchanged). The popup then disables competing captures
+  with wording that describes the active selection instead of a generic
+  "capture running" error. E2E asserts the new status during adjustment and
+  `busy:false` again after Escape.
+- **Preview artifact ownership** (`preview-tracking.js`): the preview-tab →
+  capture map now lives exactly as long as each preview tab; the arbitrary
+  8-entry eviction (which silently disabled close-to-release for old tabs) is
+  gone. Artifact lifetime stays governed solely by the store's TTL/capacity
+  bounds, so an open preview never loses F5/session recovery to a tracking cap.
+- **Small UX corrections**: Undo/Redo accessible names are no longer
+  "Undo crop"/"Redo crop"; the manifest description now includes Capture Area;
+  the popup disables capture for `file://` tabs only when
+  `chrome.extension.isAllowedFileSchemeAccess()` is actually false (normal
+  http/https untouched; no permission change).
+- **New tests**: bridge/module geometry parity (the classic content script is
+  executed against identical fixtures — normalize/move/resize/clamp/min-size/
+  reverse/fractional), preview-tracking lifecycle, capture-start reservation,
+  and systematic fractional scale × gutter fixtures (1/1.25/1.5/2) for the
+  area bitmap planner. Pure geometry only — physical HiDPI/DPR > 1 remains
+  unverified.
+
+Fresh automation totals: 139/139 unit, 35/35 complete E2E (six fresh-browser
+parts, the recommended complete-suite method), 24/24 focused Stage 10, syntax
+and `git diff --check` clean. Owner checks: M-36 PASSED in real Google Chrome
+(2026-08-25). Physical HiDPI/DPR > 1 remains unverified.
+
 ## Files to read first (in order)
 
-1. `HANDOFF.md` (this file) → `PROJECT_BRIEF.md` → `DECISIONS.md` (D001–D034)
+1. `HANDOFF.md` (this file) → `PROJECT_BRIEF.md` → `DECISIONS.md` (D001–D035)
 2. `CAPTURE_ENGINE_SPEC.md` → `src/background/capture-job.js`
 3. `src/content/capture-bridge.js` → `src/background/stitcher.js`
 4. `src/background/capture-store.js` → `src/preview/preview.js` → `src/preview/editor-document.js` → `src/preview/editor-geometry.js`

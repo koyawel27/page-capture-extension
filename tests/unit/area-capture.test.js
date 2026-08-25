@@ -84,3 +84,79 @@ test('final Capture Area bitmap mapping is based on the adjusted rectangle, not 
   const mapped = planAreaBitmapRect({ selection: adjusted, metrics: normal, bitmapWidth: 1250, bitmapHeight: 750 });
   assert.deepEqual(mapped, { sourceX: 187, sourceY: 156, width: 626, height: 376, contentCropped: false });
 });
+
+// Stage 10 fractional-scale regression: systematic scale × gutter fixtures.
+// These are pure geometry checks; they do NOT validate physical HiDPI.
+
+test('fractional CSS selections map deterministically at scales 1, 1.25, 1.5, and 2', () => {
+  const selection = { x: 100.3, y: 50.2, width: 200.4, height: 100.5 };
+  const expected = {
+    1: { sourceX: 100, sourceY: 50, width: 201, height: 101, contentCropped: false },
+    1.25: { sourceX: 125, sourceY: 62, width: 251, height: 127, contentCropped: false },
+    1.5: { sourceX: 150, sourceY: 75, width: 302, height: 152, contentCropped: false },
+    2: { sourceX: 200, sourceY: 100, width: 402, height: 202, contentCropped: false },
+  };
+  for (const scale of [1, 1.25, 1.5, 2]) {
+    assert.deepEqual(
+      planAreaBitmapRect({ selection, metrics: normal, bitmapWidth: Math.round(1000 * scale), bitmapHeight: Math.round(600 * scale) }),
+      expected[scale],
+      `scale ${scale}`,
+    );
+  }
+});
+
+test('full-content selections exclude left and right gutters identically at every scale', () => {
+  const gutterCases = [
+    { name: 'right gutter', metrics: { ...normal, contentViewportWidth: 984, contentViewportLeft: 0 } },
+    { name: 'left gutter', metrics: { ...normal, contentViewportWidth: 984, contentViewportLeft: 16 } },
+  ];
+  for (const { name, metrics } of gutterCases) {
+    for (const scale of [1, 1.25, 1.5, 2]) {
+      const bitmapWidth = Math.round(1000 * scale);
+      const bitmapHeight = Math.round(600 * scale);
+      const rect = planAreaBitmapRect({
+        selection: { x: metrics.contentViewportLeft, y: 0, width: 984, height: 600 },
+        metrics,
+        bitmapWidth,
+        bitmapHeight,
+      });
+      const expectedSourceX = Math.round((metrics.contentViewportLeft / 1000) * bitmapWidth);
+      const expectedWidth = Math.round((984 / 1000) * bitmapWidth);
+      assert.deepEqual(
+        { sourceX: rect.sourceX, sourceY: rect.sourceY, width: rect.width, height: rect.height },
+        { sourceX: expectedSourceX, sourceY: 0, width: expectedWidth, height: bitmapHeight },
+        `${name} at scale ${scale}`,
+      );
+      assert.equal(rect.contentCropped, true, `${name} at scale ${scale} should mark the gutter crop`);
+    }
+  }
+});
+
+test('exact proportional far edges do not expand by floating-point noise at fractional scales', () => {
+  const metrics = { ...normal, contentViewportWidth: 984 };
+  // 656/984 * 1476 = 984 exactly in decimal, but 656/984 evaluates to
+  // 0.6666666666666666, so the naive product is 983.9999999999999: the 1e-9
+  // pre-ceil tolerance must keep the far edge at 984, not 985.
+  const rect = planAreaBitmapRect({ selection: { x: 0, y: 0, width: 656, height: 300 }, metrics, bitmapWidth: 1500, bitmapHeight: 900 });
+  assert.deepEqual({ sourceX: rect.sourceX, width: rect.width }, { sourceX: 0, width: 984 });
+});
+
+test('mapped selections always stay inside the content bitmap rect at fractional scales', () => {
+  for (const scale of [1, 1.25, 1.5, 2]) {
+    for (const metrics of [normal, { ...normal, contentViewportWidth: 984 }, { ...normal, contentViewportWidth: 984, contentViewportLeft: 16 }]) {
+      const bitmapWidth = Math.round(1000 * scale);
+      const bitmapHeight = Math.round(600 * scale);
+      for (const selection of [
+        { x: 10.25, y: 20.2, width: 100.1, height: 50.05 },
+        { x: 900.75, y: 500.5, width: 83.25, height: 99.5 },
+        { x: 16.5, y: 0.25, width: 967.25, height: 599.75 },
+      ]) {
+        const rect = planAreaBitmapRect({ selection: normalizeAreaSelection({ x: selection.x, y: selection.y }, { x: selection.x + selection.width, y: selection.y + selection.height }, metrics), metrics, bitmapWidth, bitmapHeight });
+        assert.ok(rect.width >= 1 && rect.height >= 1, `degenerate rect at scale ${scale}`);
+        assert.ok(rect.sourceX >= 0 && rect.sourceY >= 0, `negative origin at scale ${scale}`);
+        assert.ok(rect.sourceX + rect.width <= bitmapWidth, `horizontal overflow at scale ${scale}: ${JSON.stringify(rect)}`);
+        assert.ok(rect.sourceY + rect.height <= bitmapHeight, `vertical overflow at scale ${scale}: ${JSON.stringify(rect)}`);
+      }
+    }
+  }
+});

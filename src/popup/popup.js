@@ -93,18 +93,32 @@ async function init() {
     return;
   }
   if (analysis.needsFileAccess) {
-    showStatus('Local file: requires "Allow access to file URLs" in chrome://extensions.');
+    // Only gate when this tab is a file:// URL AND the extension really lacks
+    // file-scheme access; normal http/https capture stays untouched.
+    let allowed = false;
+    try {
+      allowed = await chrome.extension.isAllowedFileSchemeAccess();
+    } catch {
+      /* API unavailable: keep the capture attempt (it fails with a clear injection error) */
+    }
+    if (!allowed) {
+      setBusy(true);
+      showStatus('Local files require "Allow access to file URLs" in chrome://extensions.', { error: true });
+      return;
+    }
   }
 
   try {
     const status = await send({ type: MSG.GET_STATUS });
     if (status?.busy) {
       setBusy(true);
-      showStatus(
-        status.mode === MODE.FULLPAGE
-          ? `Capturing… segment ${status.segmentsDone}/${status.segmentsEstimated}`
-          : 'A capture is in progress…',
-      );
+      if (status.mode === 'area-selection') {
+        showStatus('An area selection is active on the page. Press Enter there to capture, or Esc to cancel it.');
+      } else if (status.mode === MODE.FULLPAGE) {
+        showStatus(`Capturing… segment ${status.segmentsDone}/${status.segmentsEstimated}`);
+      } else {
+        showStatus('A capture is in progress…');
+      }
       return;
     }
   } catch {

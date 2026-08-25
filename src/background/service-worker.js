@@ -9,8 +9,19 @@ import { getPendingAreaSelection, putPendingAreaSelection, clearPendingAreaSelec
 import { selectionGeometryMatches } from '../shared/area-capture.js';
 import { analyzePageUrl } from '../shared/pages.js';
 
-// Runs on every worker (re)start: drop artifacts past their TTL (D020).
+// GET_STATUS pseudo-mode for an active Capture Area selection. Deliberately NOT
+// a MODE value: isMode() must never accept it as a CAPTURE_START mode.
+const AREA_SELECTION_STATUS_MODE = 'area-selection';
+
+// Runs on every worker (re)start: drop artifacts past their TTL (D020) and
+// clear any busy badge stranded by a mid-job worker termination (the job's
+// finally cannot run after a kill). Harmless when no badge is present.
 purgeExpired().catch((err) => console.warn('[PageCapture:handoff] startup purge failed:', err));
+try {
+  chrome.action.setBadgeText({ text: '' });
+} catch (err) {
+  console.warn('[PageCapture] startup badge clear failed:', err);
+}
 
 function errorPayload(err) {
   const ce = CaptureError.is(err) ? err : null;
@@ -40,8 +51,24 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }
 
     case MSG.GET_STATUS: {
-      sendResponse(getJobStatus());
-      return false;
+      // A live Capture Area selection owns the capture slot even though no
+      // screenshot job exists yet, so the popup must not offer competing
+      // captures. The pending record itself (not worker memory) is the source
+      // of truth, keeping the Stage 9 token/session architecture unchanged.
+      (async () => {
+        try {
+          const status = getJobStatus(); // synchronous snapshot
+          if (status.busy) {
+            sendResponse(status);
+            return;
+          }
+          const pending = await getPendingAreaSelection().catch(() => null);
+          sendResponse(pending ? { busy: true, mode: AREA_SELECTION_STATUS_MODE } : status);
+        } catch {
+          sendResponse({ busy: false });
+        }
+      })();
+      return true; // async response
     }
 
     case MSG.GET_CAPTURE: {

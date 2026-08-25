@@ -32,9 +32,10 @@ flowchart LR
 | Module | Context | Responsibility |
 |---|---|---|
 | `src/popup/popup.{html,js,css}` | popup | User-facing capture commands; fast inline validation of the active tab URL; progress display while open |
-| `src/background/service-worker.js` | service worker | Message routing, including MV3-safe Capture Area completion/cancellation |
-| `src/background/capture-job.js` | service worker | Capture orchestration: validation, injection, scroll/capture loop, pacing, state restore, error taxonomy, preview hand-off |
+| `src/background/service-worker.js` | service worker | Message routing, including MV3-safe Capture Area completion/cancellation, storage-backed selection status, and stale-badge cleanup on startup |
+| `src/background/capture-job.js` | service worker | Capture orchestration: synchronous job reservation, per-attempt active-tab checks, injection, scroll/capture loop, pacing, state restore, error taxonomy, preview hand-off |
 | `src/background/capture-store.js` | service worker | Capture artifact buffer: memory Map + `chrome.storage.session` mirror (survives worker restarts), TTL/capacity bounds, release-on-preview-close (D020) |
+| `src/background/preview-tracking.js` | service worker | Preview-tab-to-capture ownership for exact close-to-release cleanup; no arbitrary tracking eviction |
 | `src/background/stitcher.js` | service worker | Pixel work: decode segment PNGs, derive scale, stitch on `OffscreenCanvas`, encode PNG data URL |
 | `src/background/area-selection-store.js` | service worker | One small expiring `chrome.storage.session` Capture Area token/geometry record; never image data |
 | `src/shared/area-capture.js` | shared | Pure viewport-CSS selection normalization and cleaned-content bitmap mapping |
@@ -64,8 +65,9 @@ The content bridge is deliberately self-contained (content scripts injected via
 1. Popup resolves the active tab, checks the page policy inline, sends
    `CAPTURE_START {mode:'fullpage', tabId}`, closes. (activeTab was granted when
    the user opened the popup.)
-2. Service worker `startCaptureJob` re-validates (URL policy, no concurrent job),
-   creates a job, sets the toolbar badge, and runs the job asynchronously.
+2. Service worker `startCaptureJob` synchronously reserves one `starting` slot
+   before its first await, then re-validates URL policy and starts the job. A
+   rejected start releases the reservation; a running job sets the toolbar badge.
 3. Job injects `capture-bridge.js` into the tab and pings it.
 4. `PC_PREPARE`: bridge saves `{scrollX, scrollY, inline scroll-behavior of
    html/body}` and forces `scroll-behavior: auto !important`; returns page metrics
@@ -78,8 +80,9 @@ The content bridge is deliberately self-contained (content scripts injected via
    - page height growth is adopted (lazy load / infinite scroll) up to 50 segments;
    - no forward progress (custom scroll containers) → stop, mark `scroll-limited`
      truncation;
-   - verify the tab is still the foreground tab; capture via
-     `tabs.captureVisibleTab` (paced ≥ 600 ms; quota errors retried with backoff).
+   - immediately before every real `tabs.captureVisibleTab` call, including a
+     retry after pacing or quota backoff, re-fetch and verify the originating
+     foreground tab; capture is paced ≥ 600 ms and quota errors retry with backoff.
 6. `PC_RESTORE`: bridge scrolls back to the saved position and restores inline
    styles (this happens before stitching, so the user gets their page back ASAP).
 7. Stitcher decodes segments, derives `scale = firstSegmentHeight / viewportCssHeight`
@@ -87,8 +90,9 @@ The content bridge is deliberately self-contained (content scripts injected via
    (canvas clipping handles the final partial segment), encodes PNG.
 8. Artifact goes to the capture store (`capture-store.js`, D020): service-worker
    memory + a `chrome.storage.session` mirror so the handoff survives MV3 worker
-   termination. Bounded: ≤ 3 captures, 10-minute TTL, released when the preview
-   tab closes, purged at worker startup.
+   termination. Bounded: ≤ 3 captures and a 10-minute TTL. Preview-tab tracking
+   holds close-to-release ownership until that tab closes; store TTL/capacity
+   remains the artifact-lifetime authority and startup purges expired artifacts.
 9. Preview tab opens; preview claims the artifact via `GET_CAPTURE` with bounded
    retries and a 12 s watchdog (D021) — a failed/missing claim becomes an error
    card, never an infinite "Loading…"; `JOB_DONE` is broadcast.
@@ -158,8 +162,9 @@ the duration of a capture.
 ## Service-worker lifetime
 
 MV3 workers are idle-killed after ~30 s. During a capture, messaging and API calls
-occur at least once per second, keeping the worker alive in practice. Capture
-artifacts additionally survive worker termination via the `chrome.storage.session`
+occur at least once per second, keeping the worker alive in practice. A new worker
+also clears any badge stranded by a terminated job. Capture artifacts additionally
+survive worker termination via the `chrome.storage.session`
 mirror (D020) — a restarted worker rehydrates the artifact from session storage on
 the next claim (verified by automated e2e that kills the worker via CDP). If the
 artifact is expired, released, or was too large for the session quota, the preview
@@ -176,6 +181,9 @@ CSS pixels, Enter or Capture confirms, and Escape cancels. Only confirmation rem
 the overlay and awaits two animation frames before it sends completion. The service worker stores only an
 expiring token, tab id, URL, and geometry in `chrome.storage.session`, so completion
 can wake a new MV3 worker without retaining a human-interaction promise or pixels.
+While that record is pending, `GET_STATUS` reports a busy `area-selection` pseudo-mode,
+so a reopened popup describes the active selection and disables competing captures;
+Escape clears the record and returns the popup to idle.
 
 The selected CSS rectangle is normalized and clamped to the content viewport. After
 the active originating tab is revalidated, one `captureVisibleTab` bitmap is decoded

@@ -8,8 +8,8 @@ review it. Code: `src/background/capture-job.js` (orchestration),
 ## Lifecycle
 
 ```
-full page: validate → inject bridge → PC_PREPARE (save state, metrics)
-        → [ scroll → settle → guard-checks → captureVisibleTab ] × N
+full page: reserve → validate → inject bridge → PC_PREPARE (save state, metrics)
+        → [ scroll → settle → guard-checks → active-tab revalidate → captureVisibleTab ] × N
         → PC_RESTORE → stitch → cache → open preview → JOB_DONE
 
 visible area: validate → inject bridge → PC_PING (read-only metrics)
@@ -89,7 +89,9 @@ is what prevents "captured the previous position" defects.
 
 ## Guard checks (per segment, before capture)
 
-- tab still exists and is active in its window (`TAB_NOT_ACTIVE` / `PAGE_UNLOADED`)
+- the originating tab is freshly re-fetched and active in its window immediately
+  before every real `captureVisibleTab` call, including retries after pacing or
+  quota backoff (`TAB_NOT_ACTIVE` / `PAGE_UNLOADED`)
 - viewport dimensions unchanged within 1 px (`WINDOW_RESIZED` — mismatched segment
   sizes cannot be stitched)
 - pacing: ≥ 600 ms since the last successful capture (Chrome quota: 2 calls/s),
@@ -171,8 +173,10 @@ restore attempt. A cancel affordance is Phase C work.
   segments ≈ a few MB total).
 - The stitch canvas is the dominant allocation (1176 × 10564 ≈ 50 MB at the e2e
   viewport); the area guard bounds it at ~1 GB worst case before the check rejects.
-- The final artifact (data URL) lives in SW memory until the preview claims it;
-  only the latest capture is retained.
+- The final artifact (data URL) is retained in the bounded capture store: at most
+  three captures, a 10-minute TTL, and a `chrome.storage.session` mirror when it
+  fits. A preview tab retains its close-to-release ownership until that tab closes;
+  store TTL/capacity remains the lifetime authority.
 
 ## Known limitations
 
@@ -190,7 +194,9 @@ or resize through eight handles, Enter/Capture confirms, and Escape cancels with
 capture. Wheel/touch/key scrolling, scroll events, resize,
 navigation, stale tokens, and inactive originating tabs cancel rather than guessing an
 offset. The overlay is removed before two `requestAnimationFrame` opportunities, then
-the completion message wakes the worker.
+the completion message wakes the worker. The pending session record also makes
+`GET_STATUS` report busy `area-selection` until confirmation or Escape, even after an
+MV3 worker restart.
 
 At confirmation the worker captures exactly once, derives the existing root-content bitmap rect, and
 maps the CSS selection into it. Left/top use floor and right/bottom use ceil (with an

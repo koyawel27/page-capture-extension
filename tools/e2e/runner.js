@@ -460,7 +460,7 @@ async function testAreaCapture() {
     if (!done.ok) { record(name, false, `capture failed: ${done.code}`); return; }
     const cap = await claim(done.captureId); const canvas = await toCanvas(cap.dataUrl);
     const problems = [];
-    if (!beforeConfirm.overlay || !beforeConfirm.button || beforeConfirm.handles !== 8 || noCaptureYet?.busy) problems.push(`adjustment UI/state invalid ${JSON.stringify({ beforeConfirm, busy: noCaptureYet?.busy })}`);
+    if (!beforeConfirm.overlay || !beforeConfirm.button || beforeConfirm.handles !== 8 || noCaptureYet?.busy !== true || noCaptureYet?.mode !== 'area-selection') problems.push(`adjustment UI/state invalid ${JSON.stringify({ beforeConfirm, status: noCaptureYet })}`);
     if (!adjusted || Math.abs(adjusted.x - 170) > 1 || Math.abs(adjusted.y - 155) > 1 || Math.abs(adjusted.width - 480) > 1 || Math.abs(adjusted.height - 285) > 1) problems.push(`final adjusted rect wrong ${JSON.stringify(adjusted)}`);
     if (Math.abs(canvas.width - Math.round(480 * info.dpr)) > 3) problems.push(`width ${canvas.width} not near final adjusted CSS width at DPR ${info.dpr}`);
     if (Math.abs(canvas.height - Math.round(285 * info.dpr)) > 3) problems.push(`height ${canvas.height} not near final adjusted CSS height at DPR ${info.dpr}`);
@@ -593,7 +593,24 @@ async function testWindowResizeAborts() {
     // Resize while the job is mid-flight; the guard should abort the job cleanly.
     // Anchor at (0,0): headless virtual screens reject off-screen window bounds.
     const win = await chrome.windows.getCurrent();
-    await sleep(1500);
+    // Trigger the resize right after a completed segment so it lands during the
+    // NEXT segment's scroll settle: the viewport-mismatch guard then reports
+    // WINDOW_RESIZED before the per-attempt foreground revalidation in
+    // capturePaced can observe the resize's transient tab churn. Both guards
+    // abort safely; this scenario pins the viewport one (the tab-switch
+    // scenario pins the other).
+    const deadline = Date.now() + 10000;
+    let reachedSegment = false;
+    while (Date.now() < deadline && !reachedSegment) {
+      const status = await chrome.runtime.sendMessage({ type: 'GET_STATUS' });
+      if (status?.busy && status.segmentsDone >= 1) reachedSegment = true;
+      else if (!status?.busy) break;
+      await sleep(50);
+    }
+    if (!reachedSegment) {
+      record(name, false, 'capture finished before the resize window');
+      return;
+    }
     await chrome.windows.update(win.id, { left: 0, top: 0, width: 900, height: 650 });
     const done = await waitForJobDone(ack.jobId);
     const pass = done.ok === false && done.code === 'WINDOW_RESIZED';
@@ -602,6 +619,47 @@ async function testWindowResizeAborts() {
   } catch (err) {
     record(name, false, `exception: ${err?.message ?? err}`);
   } finally {
+    if (tab) await cleanupTab(tab);
+  }
+}
+
+async function testTabSwitchAbortsCapture() {
+  const name = 'tab switch mid-capture aborts with TAB_NOT_ACTIVE instead of foreign pixels';
+  let tab;
+  let decoy;
+  try {
+    tab = await openFixture('medium.html');
+    decoy = await chrome.tabs.create({ url: BASE + 'short.html', active: false });
+    const ack = await chrome.runtime.sendMessage({ type: 'CAPTURE_START', mode: 'fullpage', tabId: tab.id });
+    if (!ack?.ok) {
+      record(name, false, 'first capture did not start');
+      return;
+    }
+    // Activate another tab after the first segment so the per-attempt
+    // foreground revalidation must abort rather than capture the decoy.
+    const deadline = Date.now() + 10000;
+    let switched = false;
+    while (Date.now() < deadline && !switched) {
+      const status = await chrome.runtime.sendMessage({ type: 'GET_STATUS' });
+      if (status?.busy && status.segmentsDone >= 1) {
+        await chrome.tabs.update(decoy.id, { active: true });
+        switched = true;
+      } else if (!status?.busy) {
+        break;
+      }
+      await sleep(100);
+    }
+    if (!switched) {
+      record(name, false, 'could not reach a mid-capture switch window');
+      return;
+    }
+    const done = await waitForJobDone(ack.jobId);
+    const pass = done.ok === false && done.code === 'TAB_NOT_ACTIVE';
+    record(name, pass, `code=${done.code}`);
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}`);
+  } finally {
+    if (decoy) await cleanupTab(decoy);
     if (tab) await cleanupTab(tab);
   }
 }
@@ -2364,6 +2422,7 @@ async function main() {
     ['restricted page', testRestrictedPage],
     ['concurrent rejected', testConcurrentRejected],
     ['window resize abort', testWindowResizeAborts],
+    ['tab switch abort', testTabSwitchAbortsCapture],
     ['preview handoff', testPreviewHandoff],
     ['crop editor', testCropEditor],
     ['rectangle editor', testRectangleEditor],

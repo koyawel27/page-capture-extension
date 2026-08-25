@@ -354,3 +354,22 @@ Append-only; never edit or delete an entry (supersede with a new entry instead).
   only the selected output canvas, never a full cleaned intermediate. Alternative:
   retain a worker promise, hide scrollbars with page CSS, or treat Area as editor Crop
   (rejected: MV3 fragility, reflow risk, and incorrect source semantics).
+
+- **D035 — Stage 10 hardening contracts: per-attempt foreground revalidation, synchronous
+  capture reservation, pending-record-backed area status, and tab-lifetime preview ownership.**
+  `captureVisibleTab` is only ever called after a fresh `tabs.get` confirms the originating
+  tab is still active — pacing or quota-backoff delays never reuse an earlier assertion —
+  because the API would otherwise silently return whichever tab became foreground. A PNG
+  header size probe per full-page segment is secondary only: on mismatch, one bridge ping
+  distinguishes a genuine window resize (WINDOW_RESIZED) from foreign pixels
+  (TAB_NOT_ACTIVE); dimensions never prove tab identity. The single job slot is reserved
+  synchronously before `startCaptureJob`'s first await (starting → running) so interleaved
+  starts cannot double-run, with every failure path releasing the reservation. GET_STATUS
+  derives "area-selection busy" from the same expiring storage record that guards
+  completion — never from worker memory — so popup guidance survives worker restarts.
+  Preview-tab tracking lives exactly as long as each preview tab and releases its capture
+  on tab close; the capture store's TTL/capacity bounds remain the sole artifact-lifetime
+  authority, so no arbitrary tracking eviction can strip a live preview's F5 recovery.
+  Alternatives: dimension-only checks, a boolean busy flag set after validation,
+  worker-memory selection state, or release-on-tracking-eviction (all rejected: weaker
+  identity guarantees, double-start window, stale status, or premature artifact loss).

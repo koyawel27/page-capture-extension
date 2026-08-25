@@ -26,6 +26,7 @@ Only after Phase A is validated in real Chrome.
 - [x] Stage 7: Straight Line and Ellipse Shapes subtypes with source-pixel geometry, shared interaction/history/Crop/export, independent styles/defaults, and dynamic menu controls (owner-validated in real Chrome; HiDPI remains separate)
 - [x] Stage 8: Blur, Pixelate, and opaque Black/White Redact privacy rectangles with local-raster preview, source-pixel interaction/history/Crop, and shared flattened export (owner-accepted in real Chrome, including the live-resize refinement; HiDPI remains separate)
 - [x] Stage 9: Capture Area visible-viewport selection, direct selected-source PNG handoff, MV3-safe session token, and scrollbar-aware geometry (owner-accepted in real Google Chrome, M-34 full checklist 2026-08-22; visible-viewport-only by design; HiDPI remains separate)
+- [x] Stage 10: Capture & Editor Hardening — wrong-tab capture guard, synchronous capture reservation, area-session status UX, preview artifact lifetime tracking, and file:// access gating (owner-accepted in real Google Chrome, M-36 2026-08-25; hardening only, no feature redesign; HiDPI remains separate)
 - Freehand and additional annotation tools
 - JPEG export (quality setting), PNG export, PDF export
 - Architecture note: overlay-based command list rendered onto an export canvas; the
