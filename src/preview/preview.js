@@ -23,8 +23,11 @@ const MAX_ZOOM = 8;
 const MIN_CROP_SIZE = 8;
 // Focus Zoom secondary visuals: the source indicator and connector share the
 // annotation's border color at reduced alpha so they associate without
-// competing with the screenshot or the callout.
+// competing with the screenshot or the callout. The source ring additionally
+// carries a very faint inner veil (matching the live preview's contrast halo)
+// so the dashed stroke stays visible over white/light screenshot content.
 const FOCUS_SOURCE_RING_ALPHA = 0.45;
+const FOCUS_SOURCE_RING_INNER_VEIL_ALPHA = 0.12;
 const FOCUS_CONNECTOR_ALPHA = 0.55;
 
 const els = {
@@ -168,8 +171,7 @@ function setActiveTool(tool) {
   annotationInteraction = null;
   annotationDraft = null;
   if (tool !== TOOL.SELECT && tool !== TOOL.CROP && toolDefaultFor(toolDefaults, tool) && selectedAnnotation()?.type !== tool) setSelection(null);
-  setShapesMenuOpen(false);
-  setPrivacyMenuOpen(false);
+  closeToolbarTransientUI({ exceptPopoverTool: tool });
   editorViewState = withActiveTool(editorViewState, tool);
   updateEditorUi();
 }
@@ -248,19 +250,26 @@ function wireExportControls() {
 function wireEditorControls() {
   els.select.addEventListener('click', () => setActiveTool(TOOL.SELECT));
   els.shapes.addEventListener('click', () => setShapesMenuOpen(!shapesMenuOpen));
+  // Menu keyboard contract: ArrowDown/ArrowUp on the closed trigger open the
+  // menu and focus its first/last item; Enter/Space activate (native button
+  // behavior); Escape closes and restores trigger focus. Tab is NOT trapped.
   els.shapes.addEventListener('keydown', (event) => {
-    if (event.key === 'ArrowDown') { event.preventDefault(); setShapesMenuOpen(true); els.rectangle.focus(); }
-    if (event.key === 'Escape') setShapesMenuOpen(false);
+    if (event.key === 'ArrowDown') { event.preventDefault(); openMenuAndFocus(els.shapesMenu, shapesMenuItems(), 'first'); }
+    else if (event.key === 'ArrowUp') { event.preventDefault(); openMenuAndFocus(els.shapesMenu, shapesMenuItems(), 'last'); }
+    else if (event.key === 'Escape') setShapesMenuOpen(false);
   });
   els.shapesMenu.addEventListener('keydown', (event) => {
+    if (handleMenuArrowKeys(event, shapesMenuItems())) return;
     if (event.key === 'Escape') { event.preventDefault(); setShapesMenuOpen(false); els.shapes.focus(); }
   });
   els.privacy.addEventListener('click', () => setPrivacyMenuOpen(!privacyMenuOpen));
   els.privacy.addEventListener('keydown', (event) => {
-    if (event.key === 'ArrowDown') { event.preventDefault(); setPrivacyMenuOpen(true); els.blur.focus(); }
-    if (event.key === 'Escape') setPrivacyMenuOpen(false);
+    if (event.key === 'ArrowDown') { event.preventDefault(); openMenuAndFocus(els.privacyMenu, privacyMenuItems(), 'first'); }
+    else if (event.key === 'ArrowUp') { event.preventDefault(); openMenuAndFocus(els.privacyMenu, privacyMenuItems(), 'last'); }
+    else if (event.key === 'Escape') setPrivacyMenuOpen(false);
   });
   els.privacyMenu.addEventListener('keydown', (event) => {
+    if (handleMenuArrowKeys(event, privacyMenuItems())) return;
     if (event.key === 'Escape') { event.preventDefault(); setPrivacyMenuOpen(false); els.privacy.focus(); }
   });
   els.rectangle.addEventListener('click', () => { lastShapeTool = TOOL.RECTANGLE; setActiveTool(TOOL.RECTANGLE); setOptionsPopoverOpen(true, TOOL.RECTANGLE); });
@@ -288,8 +297,8 @@ function wireEditorControls() {
   els.editorOverlay.addEventListener('dblclick', startTextEditFromDoubleClick);
   document.addEventListener('pointerdown', commitTextOnOutsidePointer, true);
   document.addEventListener('pointerdown', (event) => {
-    if (shapesMenuOpen && !event.target.closest('.shapes-menu-wrap')) setShapesMenuOpen(false);
-    if (privacyMenuOpen && !event.target.closest('.privacy-menu-wrap')) setPrivacyMenuOpen(false);
+    if (shapesMenuOpen && !event.target.closest('.shapes-menu-wrap') && event.target !== els.shapes) setShapesMenuOpen(false);
+    if (privacyMenuOpen && !event.target.closest('.privacy-anchor-wrap') && event.target !== els.privacy) setPrivacyMenuOpen(false);
     if (optionsPopoverOpen && !event.target.closest('#options-popover') && !event.target.closest('#btn-highlight, #btn-marker, #btn-text, #btn-focus, #btn-shapes, #btn-privacy')) setOptionsPopoverOpen(false);
   }, true);
   window.addEventListener('resize', positionOptionsPopover);
@@ -298,16 +307,94 @@ function wireEditorControls() {
   els.textEditor.addEventListener('blur', commitTextOnBlur);
 }
 
+/**
+ * The one toolbar transient-UI rule (M-38): at most ONE panel — Shapes menu,
+ * Privacy menu, or the tool options popover — may be open at a time. Every
+ * opener funnels through here so no cross-category combination (e.g. Privacy
+ * menu + Highlight options) can ever overlap.
+ */
+function closeToolbarTransientUI({ exceptPopoverTool = null, exceptMenu = null } = {}) {
+  if (exceptMenu !== 'shapes') setShapesMenuOpen(false);
+  if (exceptMenu !== 'privacy') setPrivacyMenuOpen(false);
+  if (!exceptPopoverTool || popoverTool !== exceptPopoverTool) setOptionsPopoverOpen(false);
+}
+
 function setShapesMenuOpen(open) {
   shapesMenuOpen = Boolean(open) && !cropModeActive();
-  if (shapesMenuOpen) setPrivacyMenuOpen(false);
+  if (shapesMenuOpen) {
+    // Opening Shapes excludes every other toolbar panel.
+    privacyMenuOpen = false;
+    els.privacyMenu.hidden = true;
+    els.privacy.setAttribute('aria-expanded', 'false');
+    setOptionsPopoverOpen(false);
+  }
   els.shapesMenu.hidden = !shapesMenuOpen;
   els.shapes.setAttribute('aria-expanded', String(shapesMenuOpen));
 }
 
+function shapesMenuItems() { return [els.rectangle, els.ellipse, els.line, els.arrow]; }
+
+function privacyMenuItems() { return [els.blur, els.pixelate, els.redact]; }
+
+function focusMenuItem(items, index) {
+  const item = items[Math.max(0, Math.min(index, items.length - 1))];
+  if (item) item.focus();
+}
+
+/** Open a dropdown menu and move DOM focus to its first or last enabled item. */
+function openMenuAndFocus(menu, items, position) {
+  const isShapes = menu === els.shapesMenu;
+  if (isShapes) setShapesMenuOpen(true); else setPrivacyMenuOpen(true);
+  const enabled = items.filter((item) => !item.disabled);
+  if (!enabled.length) return;
+  const target = position === 'last' ? enabled.length - 1 : 0;
+  // Focus synchronously: the hidden→shown layout flip must be complete before
+  // .focus() so the browser can actually move DOM focus into the menu (an
+  // rAF deferral raced the harness and real clicks alike).
+  focusMenuItem(enabled, target);
+}
+
+/**
+ * Roving-arrow navigation inside an open dropdown menu: ArrowDown/ArrowUp
+ * move with wrap-around, Home/End jump to the ends. Other keys fall through
+ * to the browser (notably Tab, which keeps normal toolbar flow — no trap).
+ */
+function handleMenuArrowKeys(event, items) {
+  const enabled = items.filter((item) => !item.disabled);
+  if (!enabled.length) return false;
+  const currentIndex = enabled.indexOf(document.activeElement);
+  if (event.key === 'ArrowDown') {
+    event.preventDefault();
+    focusMenuItem(enabled, currentIndex < 0 ? 0 : (currentIndex + 1) % enabled.length);
+    return true;
+  }
+  if (event.key === 'ArrowUp') {
+    event.preventDefault();
+    focusMenuItem(enabled, currentIndex < 0 ? enabled.length - 1 : (currentIndex - 1 + enabled.length) % enabled.length);
+    return true;
+  }
+  if (event.key === 'Home') {
+    event.preventDefault();
+    focusMenuItem(enabled, 0);
+    return true;
+  }
+  if (event.key === 'End') {
+    event.preventDefault();
+    focusMenuItem(enabled, enabled.length - 1);
+    return true;
+  }
+  return false;
+}
+
 function setPrivacyMenuOpen(open) {
   privacyMenuOpen = Boolean(open) && !cropModeActive();
-  if (privacyMenuOpen) setShapesMenuOpen(false);
+  if (privacyMenuOpen) {
+    // Opening Privacy excludes every other toolbar panel.
+    shapesMenuOpen = false;
+    els.shapesMenu.hidden = true;
+    els.shapes.setAttribute('aria-expanded', 'false');
+    setOptionsPopoverOpen(false);
+  }
   els.privacyMenu.hidden = !privacyMenuOpen;
   els.privacy.setAttribute('aria-expanded', String(privacyMenuOpen));
 }
@@ -315,6 +402,11 @@ function setPrivacyMenuOpen(open) {
 function setOptionsPopoverOpen(open, tool = popoverTool) {
   popoverTool = tool;
   optionsPopoverOpen = Boolean(open) && Boolean(propertyTarget()) && !cropModeActive();
+  if (optionsPopoverOpen) {
+    // Opening a tool-options popover excludes both dropdown menus (M-38: the
+    // Privacy menu used to survive Highlight opening and overlap it).
+    closeToolbarTransientUI({ exceptPopoverTool: tool });
+  }
   els.optionsPopover.hidden = !optionsPopoverOpen;
   for (const button of [els.shapes, els.privacy, els.highlight, els.marker, els.text]) button.setAttribute('aria-expanded', String(optionsPopoverOpen && toolMatchesButton(tool, button)));
   if (optionsPopoverOpen) {
@@ -1897,15 +1989,32 @@ function drawFocusZoomAnnotation(context, annotation, offsetX, offsetY) {
     context.stroke();
     context.restore();
   }
-  // Subtle secondary source indicator: thin dashed ring in the shared border
-  // color so viewers can still locate the magnified region.
+  // Secondary source indicator: thin dashed ring in the shared border color
+  // with the same restrained contrast backing as the live preview (a faint
+  // dark veil just inside and outside the dashed stroke) so it stays visible
+  // on white or dark screenshot content while remaining clearly subordinate
+  // to the solid callout rim.
   context.save();
+  const ringLineWidth = Math.max(1, annotation.style.strokeWidth * 0.5);
+  const ringCenterX = lens.x - offsetX + lens.width / 2;
+  const ringCenterY = lens.y - offsetY + lens.height / 2;
+  const ringRadius = Math.max(0.5, (lens.width - annotation.style.strokeWidth * 0.5) / 2);
+  // Contrast backing first: two hairline solid veils hugging the dashed stroke.
+  context.globalAlpha = FOCUS_SOURCE_RING_INNER_VEIL_ALPHA;
+  context.strokeStyle = '#1f2430';
+  context.lineWidth = 1;
+  for (const veilRadius of [ringRadius + ringLineWidth, Math.max(0.5, ringRadius - ringLineWidth)]) {
+    context.beginPath();
+    context.arc(ringCenterX, ringCenterY, veilRadius, 0, Math.PI * 2);
+    context.stroke();
+  }
+  // The dashed border-color stroke on top, exactly as before.
   context.globalAlpha = FOCUS_SOURCE_RING_ALPHA;
   context.strokeStyle = annotation.style.borderColor;
   context.setLineDash([4, 4]);
-  context.lineWidth = Math.max(1, annotation.style.strokeWidth * 0.5);
+  context.lineWidth = ringLineWidth;
   context.beginPath();
-  context.arc(lens.x - offsetX + lens.width / 2, lens.y - offsetY + lens.height / 2, Math.max(0.5, (lens.width - annotation.style.strokeWidth * 0.5) / 2), 0, Math.PI * 2);
+  context.arc(ringCenterX, ringCenterY, ringRadius, 0, Math.PI * 2);
   context.stroke();
   context.restore();
   context.save();

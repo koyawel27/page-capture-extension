@@ -23,21 +23,25 @@
 
       <div class="toolbar-group editor-controls" aria-label="Editor controls">
         <button id="btn-select" class="btn" title="Select and edit annotations">Select</button>
-        <div class="shapes-menu-wrap">
-          <button id="btn-shapes" class="btn" title="Choose a shape tool" aria-haspopup="menu" aria-expanded="false" aria-controls="shapes-menu">Shapes <span aria-hidden="true">▾</span></button>
-          <div id="shapes-menu" class="shapes-menu" role="menu" aria-label="Shapes" hidden>
-            <button id="btn-rectangle" class="btn" role="menuitemradio" aria-checked="true" title="Draw a rectangle">Rectangle</button>
-            <button id="btn-ellipse" class="btn" role="menuitemradio" aria-checked="false" title="Draw an ellipse">Ellipse</button>
-            <button id="btn-line" class="btn" role="menuitemradio" aria-checked="false" title="Draw a straight line">Line</button>
-            <button id="btn-arrow" class="btn" role="menuitemradio" aria-checked="false" title="Draw an arrow">Arrow</button>
+        <div class="shapes-anchor-wrap">
+          <button id="btn-shapes" class="btn" title="Choose a shape tool" aria-haspopup="menu" aria-expanded="false" aria-controls="shapes-menu" aria-label="Shapes menu">Shapes <span aria-hidden="true">▾</span></button>
+          <div class="shapes-menu-wrap">
+            <div id="shapes-menu" class="shapes-menu" role="menu" aria-label="Shapes" hidden>
+              <button id="btn-rectangle" class="btn" role="menuitemradio" aria-checked="true" title="Draw a rectangle">Rectangle</button>
+              <button id="btn-ellipse" class="btn" role="menuitemradio" aria-checked="false" title="Draw an ellipse">Ellipse</button>
+              <button id="btn-line" class="btn" role="menuitemradio" aria-checked="false" title="Draw a straight line">Line</button>
+              <button id="btn-arrow" class="btn" role="menuitemradio" aria-checked="false" title="Draw an arrow">Arrow</button>
+            </div>
           </div>
         </div>
-        <div class="privacy-menu-wrap">
-          <button id="btn-privacy" class="btn" title="Choose a privacy tool" aria-haspopup="menu" aria-expanded="false" aria-controls="privacy-menu">Privacy <span aria-hidden="true">▾</span></button>
-          <div id="privacy-menu" class="privacy-menu" role="menu" aria-label="Privacy" hidden>
-            <button id="btn-blur" class="btn" role="menuitemradio" aria-checked="true" title="Visually blur an area">Blur</button>
-            <button id="btn-pixelate" class="btn" role="menuitemradio" aria-checked="false" title="Visually pixelate an area">Pixelate</button>
-            <button id="btn-redact" class="btn" role="menuitemradio" aria-checked="false" title="Cover an area with an opaque color in the exported image">Redact</button>
+        <div class="privacy-anchor-wrap">
+          <button id="btn-privacy" class="btn" title="Choose a privacy tool" aria-haspopup="menu" aria-expanded="false" aria-controls="privacy-menu" aria-label="Privacy menu">Privacy <span aria-hidden="true">▾</span></button>
+          <div class="privacy-menu-wrap">
+            <div id="privacy-menu" class="privacy-menu" role="menu" aria-label="Privacy" hidden>
+              <button id="btn-blur" class="btn" role="menuitemradio" aria-checked="true" title="Visually blur an area">Blur</button>
+              <button id="btn-pixelate" class="btn" role="menuitemradio" aria-checked="false" title="Visually pixelate an area">Pixelate</button>
+              <button id="btn-redact" class="btn" role="menuitemradio" aria-checked="false" title="Cover an area with an opaque color in the exported image">Redact</button>
+            </div>
           </div>
         </div>
         <button id="btn-highlight" class="btn" title="Highlight options" aria-haspopup="dialog" aria-expanded="false">Highlight ▾</button>

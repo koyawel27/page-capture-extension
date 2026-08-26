@@ -252,3 +252,12 @@ position never repaints; the rAF flush composes once per frame (latest
 draft) and explicitly paints the stable canvas; creation paints immediately.
 A dedicated E2E reads the live canvas bitmap to prove an opaque interior and
 genuine 2x magnification (sentinel stripe ≈ double its unmagnified share).
+
+Phase B closure polish: the source indicator keeps its dashed, thinner-than-rim
+hierarchy but gains a restrained contrast backing so it stays visible on white
+or dark screenshots — live preview uses a hairline surface-colored halo plus a
+faint dark veil around the stroke (`box-shadow`, opacity 0.85); the flattened
+export draws two hairline dark veils hugging the same dashed stroke. The
+connector and all interaction/performance contracts are unchanged, and an E2E
+on a pure-white fixture proves live visibility, export visibility, and
+subordination to the callout rim.

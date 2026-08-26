@@ -27,9 +27,11 @@ Only after Phase A is validated in real Chrome.
 - [x] Stage 8: Blur, Pixelate, and opaque Black/White Redact privacy rectangles with local-raster preview, source-pixel interaction/history/Crop, and shared flattened export (owner-accepted in real Chrome, including the live-resize refinement; HiDPI remains separate)
 - [x] Stage 9: Capture Area visible-viewport selection, direct selected-source PNG handoff, MV3-safe session token, and scrollbar-aware geometry (owner-accepted in real Google Chrome, M-34 full checklist 2026-08-22; visible-viewport-only by design; HiDPI remains separate)
 - [x] Stage 10: Capture & Editor Hardening — wrong-tab capture guard, synchronous capture reservation, area-session status UX, preview artifact lifetime tracking, and file:// access gating (owner-accepted in real Google Chrome, M-36 2026-08-25; hardening only, no feature redesign; HiDPI remains separate)
-- [x] Stage 11: Focus Zoom — circular magnifier annotation with privacy-safe sampling, stable-shell interaction refinement, and live magnified preview fix (owner-accepted in real Google Chrome, M-37 PASS: all gestures smooth, live preview correct, Download/Copy verified; deferred non-blocking polish: source-ring visibility on light backgrounds, to be addressed in the consolidated minor UI/visual pass; HiDPI remains separate)
-- Freehand and additional annotation tools
-- JPEG export (quality setting), PNG export, PDF export
+- [x] Stage 11: Focus Zoom — circular magnifier annotation with privacy-safe sampling, stable-shell interaction refinement, and live magnified preview fix (owner-accepted in real Google Chrome, M-37 PASS: all gestures smooth, live preview correct, Download/Copy verified; HiDPI remains separate)
+- [x] Phase B Closure & Editor Hardening: source-ring contrast treatment (light/dark backgrounds), keyboard focus-ring visibility, menu accessible names, manual-matrix truth-up, and scope closure per D039 (**PASS (owner, real Google Chrome, 2026-08-26, M-38)** — Phase B closed). Next preferred milestone: Guide Creator Planning & Locked Decisions (not started)
+- Freehand and additional annotation tools: DEFERRED by owner decision (D039) — not a defect; revisit only on real user need
+- JPEG export (quality setting): moved to a later Export Expansion effort (D039)
+- PDF export: moved to the Guide Creator / document-export context (D039)
 - Architecture note: overlay-based command list rendered onto an export canvas; the
   editor must not mutate the original capture bitmap
 

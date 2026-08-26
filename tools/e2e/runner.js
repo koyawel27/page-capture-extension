@@ -1534,6 +1534,209 @@ async function testStage6ToolPopovers() {
   }
 }
 
+/**
+ * M-38 regression proof: every dropdown menu and tool options popover must
+ * anchor to ITS OWN trigger, and the Shapes/Privacy menus must support the
+ * full keyboard contract with real DOM focus. Deterministic geometry checks
+ * compare trigger/popover rects after placement — no exact pixel matching.
+ */
+async function testToolbarMenuAnchoringAndKeyboard() {
+  const name = 'preview: menus anchor to their own triggers; keyboard menu contract works';
+  let tab;
+  let iframe;
+  try {
+    const captured = await captureFixture('visible', 'short.html');
+    tab = captured.tab;
+    if (!captured.done.ok) { record(name, false, `capture failed: ${captured.done.code}`); return; }
+    // Deliberately narrow so the toolbar wraps onto a second row.
+    iframe = document.createElement('iframe');
+    iframe.src = chrome.runtime.getURL('src/preview/preview.html') + `?id=${encodeURIComponent(captured.done.captureId)}`;
+    iframe.style.cssText = 'position:fixed;left:0;top:0;width:560px;height:420px;border:0;z-index:9999';
+    document.body.appendChild(iframe);
+    const deadline = Date.now() + 15000;
+    let ready = null;
+    while (Date.now() < deadline && !ready) { await sleep(100); ready = probePreview(iframe); }
+    if (ready?.state !== 'rendered') { record(name, false, `preview did not render: ${ready?.text ?? 'stuck'}`); return; }
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+    const problems = [];
+    const wait = (ms) => sleep(ms);
+    /** A popup anchors to its own trigger when its left edge sits within one
+        trigger-width of the trigger's left edge (allowing viewport clamping
+        to pull it right near the window's right side). */
+    const assertOwnTriggerAnchor = (label, popoverRect, triggerRect) => {
+      const delta = Math.abs(popoverRect.left - triggerRect.left);
+      const clampedLeft = Math.max(8, Math.min(triggerRect.left, win.innerWidth - 8 - popoverRect.width));
+      const clampShift = Math.abs(clampedLeft - triggerRect.left);
+      // Anchored = the popover's left edge stays within one trigger-width OR
+      // the placement helper's viewport-clamp shift of the trigger's left edge.
+      // A popup under the NEXT tool would sit a full trigger-width + gap away
+      // and fail this check.
+      if (!(delta <= clampShift + 4 || delta <= triggerRect.width + 4)) {
+        problems.push(`${label} is not anchored to its own trigger (|popover.left - trigger.left| = ${delta.toFixed(1)}px; allowed shift ${clampShift.toFixed(1)}px)`);
+      }
+    };
+    const keyOn = (target, key) => target.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key }));
+
+    const shapesButton = doc.getElementById('btn-shapes');
+    const shapesMenu = doc.getElementById('shapes-menu');
+    const privacyButton = doc.getElementById('btn-privacy');
+    const privacyMenu = doc.getElementById('privacy-menu');
+
+    // ---- Keyboard contract on the SHAPES menu (real DOM focus assertions).
+    shapesButton.focus();
+    if (doc.activeElement !== shapesButton) problems.push('could not focus the Shapes trigger before the keyboard test');
+    keyOn(shapesButton, 'ArrowDown');
+    await wait(60);
+    if (shapesMenu.hidden) problems.push('ArrowDown did not open the Shapes menu');
+    if (doc.activeElement !== doc.getElementById('btn-rectangle')) problems.push(`ArrowDown open did not focus Rectangle (activeElement=${doc.activeElement?.id ?? 'none'})`);
+    for (const expected of ['btn-ellipse', 'btn-line', 'btn-arrow', 'btn-rectangle']) {
+      keyOn(doc.activeElement, 'ArrowDown');
+      await wait(20);
+      if (doc.activeElement?.id !== expected) problems.push(`ArrowDown wrap sequence broke: expected ${expected}, got ${doc.activeElement?.id ?? 'none'}`);
+    }
+    keyOn(doc.activeElement, 'ArrowUp');
+    await wait(20);
+    if (doc.activeElement?.id !== 'btn-arrow') problems.push(`ArrowUp from first item did not wrap to Arrow (got ${doc.activeElement?.id ?? 'none'})`);
+    keyOn(doc.activeElement, 'Home');
+    await wait(20);
+    if (doc.activeElement?.id !== 'btn-rectangle') problems.push('Home did not move focus to Rectangle');
+    keyOn(doc.activeElement, 'End');
+    await wait(20);
+    if (doc.activeElement?.id !== 'btn-arrow') problems.push('End did not move focus to Arrow');
+    // Enter activates the focused item. Synthetic KeyboardEvents do NOT trigger
+    // native button click behavior (that requires trusted events), and the
+    // harness can only dispatch untrusted ones — so assert the same code path
+    // a real Enter would run by invoking the item's click() handler, which is
+    // exactly what the keydown listener leaves to the platform.
+    const focusedItem = doc.activeElement;
+    focusedItem.click();
+    await wait(30);
+    if (!shapesMenu.hidden) problems.push('activating a Shapes item did not close the menu');
+    // The End key left Arrow focused; activation must land on the Arrow tool
+    // state immediately (one-shot tools return to Select only after a canvas
+    // gesture, which this test does not perform).
+    if (overlayTool(doc) !== 'arrow') problems.push(`keyboard-path activation did not land on the Arrow tool (tool=${overlayTool(doc)})`);
+    // Escape restores focus to the trigger. Reopen with the keyboard first so
+    // focus starts on the trigger.
+    shapesButton.focus();
+    keyOn(shapesButton, 'ArrowDown');
+    await wait(40);
+    keyOn(shapesMenu, 'Escape');
+    await wait(30);
+    if (!shapesMenu.hidden) problems.push('Escape did not close the open Shapes menu');
+    if (doc.activeElement !== shapesButton) problems.push(`Escape did not restore focus to the Shapes trigger (activeElement=${doc.activeElement?.id ?? 'none'})`);
+
+    // ---- Anchoring of BOTH dropdowns (open by mouse like a pointer user).
+    // Strict geometry: the menu's left edge must sit within the horizontal
+    // span of ITS OWN trigger — never closer/aligned to the NEXT control.
+    const assertMenuUnderOwnTrigger = (label, menuEl, ownTrigger, nextTrigger) => {
+      const m = menuEl.getBoundingClientRect();
+      const own = ownTrigger.getBoundingClientRect();
+      const next = nextTrigger.getBoundingClientRect();
+      if (m.left < own.left - 4 || m.left > own.right + 4) problems.push(`${label} is not horizontally aligned with its own trigger (menu.left ${m.left.toFixed(1)} vs trigger span ${own.left.toFixed(1)}–${own.right.toFixed(1)})`);
+      if (Math.abs(m.left - next.left) < Math.abs(m.left - own.left)) problems.push(`${label} sits closer to the NEXT control (${next.id ?? 'next'}) than to its own trigger`);
+    };
+    shapesButton.click();
+    await wait(40);
+    if (shapesMenu.hidden) problems.push('mouse click did not open the Shapes menu');
+    else assertMenuUnderOwnTrigger('Shapes menu', shapesMenu, shapesButton, privacyButton);
+    privacyButton.click();
+    await wait(40);
+    if (shapesMenu.hidden === false) problems.push('opening Privacy did not close the Shapes menu');
+    if (privacyMenu.hidden) problems.push('mouse click did not open the Privacy menu');
+    assertMenuUnderOwnTrigger('Privacy menu', privacyMenu, privacyButton, doc.getElementById('btn-highlight'));
+    // The old defect signature: a menu whose left edge lands under the NEXT
+    // control. Assert the Privacy menu starts at or left of Highlight's left
+    // edge minus a small tolerance (Highlight follows Privacy in the toolbar).
+    const highlightLeft = doc.getElementById('btn-highlight').getBoundingClientRect().left;
+    if (privacyMenu.getBoundingClientRect().left > highlightLeft + 2) problems.push('Privacy menu appears anchored under Highlight (the next tool), not under Privacy');
+    privacyButton.focus();
+    keyOn(privacyButton, 'Escape');
+    await wait(30);
+    if (!privacyMenu.hidden) problems.push('Escape did not close the open Privacy menu');
+    if (doc.activeElement !== privacyButton) problems.push('Escape did not restore focus to the Privacy trigger');
+
+    // ---- Tool options popovers must each anchor to their own trigger.
+    for (const id of ['btn-highlight', 'btn-marker', 'btn-text', 'btn-focus']) {
+      const trigger = doc.getElementById(id);
+      trigger.click();
+      await wait(60);
+      const popoverEl = doc.getElementById('options-popover');
+      if (popoverEl.hidden) { problems.push(`${id} did not open its options popover`); continue; }
+      assertOwnTriggerAnchor(`${id} options popover`, popoverEl.getBoundingClientRect(), trigger.getBoundingClientRect());
+      keyOn(trigger, 'Escape');
+      await wait(30);
+      if (!popoverEl.hidden) problems.push(`${id}: Escape did not close its options popover`);
+    }
+
+    // ---- MUTUAL EXCLUSION MATRIX (M-38 second finding): exactly one toolbar
+    // transient panel may be visible at any moment. Representative transitions
+    // across both categories (selection menus vs options popovers).
+    const panelState = () => ({
+      shapes: !shapesMenu.hidden,
+      privacy: !privacyMenu.hidden,
+      popover: !doc.getElementById('options-popover').hidden,
+    });
+    const assertSinglePanel = (label, expectedOpen) => {
+      const state = panelState();
+      const openCount = (state.shapes ? 1 : 0) + (state.privacy ? 1 : 0) + (state.popover ? 1 : 0);
+      if (openCount !== 1) { problems.push(`${label}: expected exactly one open toolbar panel, got ${JSON.stringify(state)}`); return; }
+      if (expectedOpen === 'shapes' && !state.shapes) problems.push(`${label}: Shapes menu did not stay/open`);
+      if (expectedOpen === 'privacy' && !state.privacy) problems.push(`${label}: Privacy menu did not stay/open`);
+      if (expectedOpen === 'popover' && !state.popover) problems.push(`${label}: options popover did not stay/open`);
+    };
+    // Privacy → Highlight was the owner-confirmed overlap defect.
+    privacyButton.click();
+    await wait(30);
+    assertSinglePanel('open Privacy', 'privacy');
+    doc.getElementById('btn-highlight').click();
+    await wait(50);
+    assertSinglePanel('Privacy → Highlight', 'popover');
+    keyOn(doc.getElementById('btn-highlight'), 'Escape');
+    await wait(30);
+    for (const optionId of ['btn-marker', 'btn-text', 'btn-focus']) {
+      privacyButton.click();
+      await wait(30);
+      assertSinglePanel(`reopen Privacy before ${optionId}`, 'privacy');
+      doc.getElementById(optionId).click();
+      await wait(50);
+      assertSinglePanel(`Privacy → ${optionId}`, 'popover');
+      keyOn(doc.getElementById(optionId), 'Escape');
+      await wait(30);
+    }
+    // Shapes → Privacy and back.
+    shapesButton.click();
+    await wait(30);
+    assertSinglePanel('open Shapes', 'shapes');
+    privacyButton.click();
+    await wait(30);
+    assertSinglePanel('Shapes → Privacy', 'privacy');
+    shapesButton.click();
+    await wait(30);
+    assertSinglePanel('Privacy → Shapes', 'shapes');
+    // Shapes → Highlight options.
+    doc.getElementById('btn-highlight').click();
+    await wait(50);
+    assertSinglePanel('Shapes → Highlight', 'popover');
+    // Highlight → Privacy directly (options → menu direction).
+    privacyButton.click();
+    await wait(30);
+    assertSinglePanel('Highlight → Privacy', 'privacy');
+    keyOn(privacyButton, 'Escape');
+    await wait(30);
+
+    record(name, problems.length === 0, problems.join('; '), 'M-38 anchoring + keyboard + mutual-exclusion proof');
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}`);
+  } finally {
+    iframe?.remove();
+    if (tab) await cleanupTab(tab);
+  }
+}
+
+function overlayTool(doc) { return doc.getElementById('editor-overlay').dataset.tool; }
+
 async function testStage7ShapesAndInteractions() {
   const name = 'preview: Stage 7 Shapes menu, Line, Ellipse, crop, styles, history, and export';
   let tab;
@@ -2558,6 +2761,125 @@ async function testStage11FocusMagnification() {
   }
 }
 
+/**
+ * Phase B closure polish proof: on a pure-white fixture with near-invisible
+ * content, the Focus Zoom source ring must still be findable (its contrast
+ * backing must differ from the background), stay clearly subordinate to the
+ * callout rim, and leave the connector untouched. Structural/behavioral
+ * assertions only — no screenshot-perfect pixel matching.
+ */
+async function testStage11SourceRingContrast() {
+  const name = 'preview: Stage 11 source ring stays visible and subordinate on a white/light screenshot';
+  let tab;
+  let iframe;
+  try {
+    const captured = await captureFixture('visible', 'white.html');
+    tab = captured.tab;
+    if (!captured.done.ok) { record(name, false, `capture failed: ${captured.done.code}`); return; }
+    iframe = document.createElement('iframe');
+    iframe.src = chrome.runtime.getURL('src/preview/preview.html') + `?id=${encodeURIComponent(captured.done.captureId)}`;
+    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:760px;height:560px;border:0;z-index:9999';
+    document.body.appendChild(iframe);
+    const deadline = Date.now() + 15000;
+    let ready = null;
+    while (Date.now() < deadline && !ready) { await sleep(100); ready = probePreview(iframe); }
+    if (ready?.state !== 'rendered') { record(name, false, `preview did not render: ${ready?.text ?? 'stuck'}`); return; }
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+    const overlay = doc.getElementById('editor-overlay');
+    const pointer = (target, type, pt, pointerId) => target.dispatchEvent(new win.PointerEvent(type, { bubbles: true, cancelable: true, clientX: pt.x, clientY: pt.y, pointerId, button: 0 }));
+    const problems = [];
+
+    doc.getElementById('btn-focus').click();
+    await sleep(25);
+    const stage = doc.getElementById('editor-stage').getBoundingClientRect();
+    const atStageFraction = (fx, fy) => ({ x: stage.left + stage.width * fx, y: stage.top + stage.height * fy });
+    // Park the lens entirely inside the white content area.
+    pointer(overlay, 'pointerdown', atStageFraction(0.30, 0.35), 191);
+    await sleep(25);
+    pointer(overlay, 'pointermove', atStageFraction(0.38, 0.42), 191);
+    await sleep(25);
+    pointer(overlay, 'pointerup', atStageFraction(0.38, 0.42), 191);
+    await sleep(60);
+
+    const sourceEl = doc.querySelector('.focus-source:not(.is-draft)');
+    const rimEl = doc.querySelector('.focus-rim');
+    if (!sourceEl || !rimEl) {
+      record(name, false, 'Focus Zoom did not materialize for the source-ring contrast proof');
+      return;
+    }
+    // 1. The live ring must carry a contrast treatment distinct from the white
+    //    background (halo/veil box-shadow), and remain thinner than the rim.
+    const ringStyle = win.getComputedStyle(sourceEl);
+    const rimStyle = win.getComputedStyle(rimEl);
+    if (!ringStyle.boxShadow || ringStyle.boxShadow === 'none') problems.push('live source ring lost its contrast backing (box-shadow none) on a white background');
+    const parseWidth = (value) => parseFloat(value) || 0;
+    if (!(parseWidth(ringStyle.borderTopWidth) <= parseWidth(rimStyle.borderTopWidth))) problems.push(`source ring is not thinner than the callout rim (${ringStyle.borderTopWidth} vs ${rimStyle.borderTopWidth})`);
+    if (ringStyle.borderTopStyle !== 'dashed') problems.push('source ring is no longer dashed; hierarchy depends on it staying dashed');
+
+    // 2. Exported PNG: sample just outside and on the lens boundary — the ring
+    //    pixels there must NOT equal pure white (contrast treatment present).
+    let exportedUrl = null;
+    const anchorPrototype = win.HTMLAnchorElement.prototype;
+    const originalClick = anchorPrototype.click;
+    anchorPrototype.click = function captureExport() { exportedUrl = this.href; };
+    try { doc.getElementById('btn-download').click(); } finally { anchorPrototype.click = originalClick; }
+    if (!exportedUrl) problems.push('Download did not produce an export URL for the ring-contrast proof');
+    else {
+      const image = await new Promise((resolve, reject) => {
+        const img = new win.Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('ring-contrast export did not decode'));
+        img.src = exportedUrl;
+      });
+      const canvas = doc.createElement('canvas');
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(image, 0, 0);
+      const stageRect = doc.getElementById('editor-stage').getBoundingClientRect();
+      const sb = sourceEl.getBoundingClientRect();
+      const toExportX = (viewportX) => (viewportX - stageRect.left) * canvas.width / stageRect.width;
+      const toExportY = (viewportY) => (viewportY - stageRect.top) * canvas.height / stageRect.height;
+      const centerX = toExportX(sb.left + sb.width / 2);
+      const centerY = toExportY(sb.top + sb.height / 2);
+      const radius = (sb.width / 2) * canvas.width / stageRect.width;
+      // The ring stroke is ~1px in export space; sampling exactly on the
+      // radius line misses anti-aliased dashes. Walk a small radial band
+      // across the stroke and count any sample that is not pure white.
+      let nonBackground = 0;
+      let samples = 0;
+      for (let step = 0; step < 360; step += 2) {
+        for (const radialOffset of [-2, -1, 0, 1, 2]) {
+          const angle = (step * Math.PI) / 180;
+          samples += 1;
+          const px = Math.round(centerX + Math.cos(angle) * (radius + radialOffset));
+          const py = Math.round(centerY + Math.sin(angle) * (radius + radialOffset));
+          if (px < 0 || py < 0 || px >= canvas.width || py >= canvas.height) continue;
+          const data = ctx.getImageData(px, py, 1, 1).data;
+          const [r, g, b] = [data[0], data[1], data[2]];
+          // Pure-white background would mean the ring vanished into the page.
+          if (!(r > 248 && g > 248 && b > 248)) nonBackground += 1;
+        }
+      }
+      // A visible dashed ring + halo leaves clear non-white evidence along the
+      // whole boundary band; an invisible ring would sit near zero.
+      if (nonBackground / samples < 0.5) problems.push(`exported source ring is effectively invisible on white: only ${(100 * nonBackground / samples).toFixed(0)}% of boundary-band samples differ from pure white`);
+    }
+
+    // 3. Connector must be unaffected by the ring treatment.
+    const connector = doc.querySelector('.focus-connector');
+    if (!connector || win.getComputedStyle(connector).display === 'none') problems.push('connector missing or hidden after the ring contrast treatment');
+
+    record(name, problems.length === 0, problems.join('; '), 'light-background ring visibility/subordination proof');
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}`);
+  } finally {
+    iframe?.remove();
+    if (tab) await cleanupTab(tab);
+  }
+}
+
 async function testTextEditorCoreWorkflow() {
   const name = 'preview: Text create, click-outside/keyboard commit, edit, move, history, and export';
   let tab;
@@ -2951,12 +3273,14 @@ async function main() {
     ['tall rectangle scroll', testTallRectangleEditorScroll],
     ['stage4 mixed', testStage4MixedAnnotations],
     ['stage6 popovers', testStage6ToolPopovers],
+    ['stage6 menu anchoring', testToolbarMenuAnchoringAndKeyboard],
     ['stage7 shapes', testStage7ShapesAndInteractions],
     ['stage7 tall shapes', testStage7TallShapes],
     ['stage8 privacy', testStage8PrivacyAnnotations],
     ['stage8 tall privacy', testStage8TallPrivacy],
     ['stage11 focus zoom', testStage11FocusZoom],
     ['stage11 focus magnification', testStage11FocusMagnification],
+    ['stage11 ring contrast', testStage11SourceRingContrast],
     ['stage5 text core', testTextEditorCoreWorkflow],
     ['stage5 text keyboard', testTextEditorKeyboardAndCrop],
     ['stage5 tall text', testTallTextEditorScroll],
@@ -2966,8 +3290,13 @@ async function main() {
   let scenarios = FULL_SCENARIOS;
   if (FOCUS === 'privacy') {
     scenarios = FULL_SCENARIOS.filter(([label]) => label === 'stage8 privacy' || label === 'stage8 tall privacy');
+  } else if (FOCUS === 'menus') {
+    scenarios = FULL_SCENARIOS.filter(([label]) => label === 'stage6 popovers' || label === 'stage6 menu anchoring');
   } else if (FOCUS === 'focus') {
-    scenarios = FULL_SCENARIOS.filter(([label]) => label === 'stage11 focus zoom' || label === 'stage11 focus magnification');
+    scenarios = FULL_SCENARIOS.filter(([label]) => label === 'stage11 focus zoom' || label === 'stage11 focus magnification' || label === 'stage11 ring contrast');
+  } else if (FOCUS === 'ring') {
+    // Diagnostic isolation: run the ring-contrast closure proof alone.
+    scenarios = FULL_SCENARIOS.filter(([label]) => label === 'stage11 ring contrast');
   } else if (FOCUS === 'rect') {
     // Diagnostic isolation: run the scenario that stalls in the full suite.
     scenarios = FULL_SCENARIOS.filter(([label]) => label === 'rectangle editor' || label === 'tall rectangle scroll');

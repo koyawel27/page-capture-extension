@@ -440,3 +440,18 @@ Append-only; never edit or delete an entry (supersede with a new entry instead).
   per-event sampler work via rounded draft lenses), keeping one combined
   cache key (the proven defect), and CSS background pass-through as a lens
   (never privacy-safe).
+
+- **D039 — Phase B closes with PNG Download + Clipboard Copy; Freehand stays
+  deferred, JPEG moves to Export Expansion, PDF moves to the Guide Creator /
+  document-export context.** This supersedes the scope assumption in D016 (which
+  anticipated JPEG/PDF as "Phase B export concerns"); D016 itself remains valid
+  history and is not rewritten. Owner decision at Phase B closure (2026-08-26):
+  the capture → edit/protect → PNG/Copy workflow is functionally complete and
+  owner-accepted through Stage 11, so closure should not add low-value export
+  formats merely to satisfy old roadmap wording. PNG remains lossless and
+  correct for UI/QA evidence (D016's original motivation); a JPEG quality
+  option can be reconsidered later behind the existing `editor-export.js`
+  boundary in an explicit Export Expansion effort; PDF has clearer value as a
+  multi-page guide/document format and is deferred until Guide Creator exists.
+  Freehand / EDI-018 remains deliberately postponed as it already was. No
+  permission, capture, or persistence changes are part of this decision.

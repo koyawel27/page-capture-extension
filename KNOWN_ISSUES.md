@@ -137,21 +137,30 @@ applicable.
     only their local preview/export region; Redact is the opaque replacement tool
     for flattened output. Because the editor keeps the original source immutable,
     Redact remains reversible inside the editor until Download/Copy.
-19. **Focus Zoom's source-region dashed ring has low contrast on white/light
-    screenshot backgrounds** (owner feedback, M-37 acceptance, 2026-08-26). It is
-    intentionally styled secondary so it never competes with the magnified
-    callout; the owner accepted Stage 11 with this noted. Improving its
-    visibility is DEFERRED to the consolidated minor UI/visual polish pass — do
-    not fix piecemeal before then. Non-blocking by owner decision.
+19. **Focus Zoom's source-region dashed ring had low contrast on white/light
+    screenshot backgrounds** (owner feedback, M-37 acceptance, 2026-08-26).
+    RESOLVED during Phase B Closure & Editor Hardening: the ring keeps its
+    dashed, thinner-than-rim form but now carries a restrained contrast
+    backing — a hairline light/dark halo just outside the stroke and a faint
+    dark veil just inside (live preview via box-shadow; export via two
+    hairline canvas veils), with live opacity raised 0.55 → 0.85. An E2E
+    proof on a pure-white fixture (`white.html`) verifies visibility,
+    subordination to the callout rim, and an untouched connector.
+    **RESOLVED CONFIRMED: PASS (owner, real Google Chrome, M-38, 2026-08-26)** —
+    ring visible on light backgrounds, still subordinate to the callout.
 
 ## Not-yet-tested (owner/manual gaps)
 
 - HiDPI / DPR 1.5 / 2 in a real browser (the crop's fractional-scale math is
-  unit-tested; visual validation is still pending)
-- file:// pages (require the "Allow access to file URLs" setting)
+  unit-tested; visual validation is still pending). Owner decision 2026-08-26:
+  desirable, explicitly NOT a Phase B closure blocker; run when suitable
+  hardware exists (M-10, M-38 item E)
+- file:// pages with "Allow access to file URLs" ENABLED (the disabled-gating
+  half was owner-validated in M-36; the enabled capture itself needs an owner
+  spot-check, M-09)
 - WebGL/canvas-heavy pages, DRM video, cross-origin iframe pixels (captureVisibleTab
   captures composited output, so these *should* be fine; unverified)
-- SPA route changes during capture
+- SPA route changes during capture (M-12)
 - **Capture Area scope.** Owner-validated in real Google Chrome (M-34 PASS,
   2026-08-22) across the full checklist, including reverse drag, Escape,
   80%/100%/125% browser zoom, native/root scrollbar edges, and selected-source

@@ -1,12 +1,12 @@
 # HANDOFF
 
 Read this first. Written so a fresh engineering session (human or AI) can continue
-without any prior conversation. Last updated: 2026-08-26. Stages 1–10 are
-owner-accepted in real Google Chrome (M-34/M-35/M-36), and **Stage 11 Focus
-Zoom** is also owner-accepted (M-37 PASS: all gestures smooth, live magnified
-preview correct, Download/Copy verified); the Stage 9, Stage 10, and Stage 11
-changes were intentionally uncommitted through owner review and are committed
-at Stage 11 closure — see the git log for each stage's commit.
+without any prior conversation. Last updated: 2026-08-26 (Phase B Closure &
+Editor Hardening). Stages 1–11 are owner-accepted in real Google Chrome
+(M-34/M-35/M-36/M-37); the **Phase B Closure & Editor Hardening** milestone is
+**PASS (owner, real Google Chrome, M-38, 2026-08-26)** — see its section below.
+**Phase B is functionally complete / closed.** Next preferred milestone:
+Guide Creator Planning & Locked Decisions (not started).
 
 **Phase A status: owner-accepted for the normal capture workflow.** Current full
 unit result: **139/139**. The latest complete E2E result is **35/35** (2026-08-25,
@@ -584,6 +584,76 @@ isolation and in later clean runs) — noted for honesty, not worked around.
 Final closure run results are recorded in `TEST_MATRIX.md`; owner checks:
 M-37 PASSED in real Google Chrome (see M-37 in `TEST_MATRIX.md` for the full
 acceptance checklist).
+
+### Phase B Closure & Editor Hardening (PASS — owner-accepted in real Google Chrome, M-38, 2026-08-26)
+
+Formal closure of the Phase B screenshot editor, not a feature stage. The
+complete accepted workflow is: Capture (Full Page / Visible Area / Capture
+Area) → Edit/Explain (Crop, Rectangle, Ellipse, Line, Arrow, Highlight,
+Marker, Text Box, Focus Zoom, selection/move/resize, Undo/Redo/Delete) →
+Protect (Blur/Pixelate/Redact) → Export (PNG Download + Clipboard Copy).
+Scope decisions are recorded in D039: Freehand stays deferred; JPEG moves to a
+later Export Expansion effort; PDF moves to the Guide Creator /
+document-export context. None of these are defects — they are deliberate
+postponements.
+
+Changes in this milestone:
+
+- **Source-ring contrast treatment** (the one deferred Stage 11 polish item):
+  the dashed source indicator keeps its size/hierarchy but is now clearly
+  visible on white and dark content — live preview adds a hairline surface-
+  colored halo outside plus a faint dark veil inside the stroke and raises
+  opacity 0.55 → 0.85; flattened export draws two hairline veils hugging the
+  same dashed stroke. New E2E "stage11 ring contrast" captures a pure-white
+  fixture (`tests/fixtures/white.html`), asserts the live ring stays dashed/
+  backed/thinner-than-rim, proves the exported boundary band is non-white,
+  and confirms the connector is untouched.
+- **Keyboard accessibility**: every toolbar/menu/swatch button now shows a
+  consistent visible focus ring via `:focus-visible` (pointer users see no
+  change); the Shapes and Privacy menu triggers gained explicit
+  `aria-haspopup="menu"` + accessible names. Unit-tested by reading the real
+  HTML/CSS.
+- **M-38 owner-finding fixes (first review failed menu anchoring + keyboard;
+  retest confirmed Privacy fixed but Shapes still mis-anchored and a Privacy +
+  Highlight overlap)**: root cause of the anchoring defect was structural —
+  the absolutely-positioned menus need a containing block that CONTAINS their
+  own trigger. Both dropdowns now use one shared pattern: a
+  `.shapes-anchor-wrap` / `.privacy-anchor-wrap` (position:relative) holding
+  the trigger button AND its menu, with the inner menu wrapper static. A full
+  keyboard menu contract ships alongside: ArrowDown/ArrowUp on a closed trigger
+  open the menu focusing its first/last enabled item; open menus rove focus
+  with wrap-around plus Home/End; Escape closes and restores trigger focus;
+  Tab keeps normal flow (no trap). The second finding was a transient-UI rule:
+  the Privacy menu survived Highlight's options opening and the panels
+  overlapped. All toolbar openers now funnel through one
+  `closeToolbarTransientUI` seam so at most ONE panel — Shapes menu, Privacy
+  menu, or options popover — is ever open; opening any category closes both
+  others (no z-index masking). New E2E "stage6 menu anchoring" proves on a
+  wrapped narrow toolbar that each dropdown anchors within its OWN trigger's
+  horizontal span (explicitly failing if it sits closer to the next control),
+  each options popover anchors to its own trigger, the whole keyboard contract
+  holds via document.activeElement, and a transition matrix (Privacy→Highlight/
+  Marker/Text/Focus Zoom, Shapes↔Privacy, Shapes→Highlight, Highlight→Privacy)
+  always leaves exactly one panel open.
+- **Manual-matrix truth-up**: historical rows M-07/M-08/M-13/M-14/M-15/M-17
+  reclassified with honest evidence notes (automated coverage or superseded),
+  M-09/M-12/M-16 remain explicit pending spot-checks, M-10 HiDPI remains an
+  open non-blocking accepted gap per owner decision.
+
+Status: **Phase B CLOSED.** M-38 = PASS (owner, real Google Chrome,
+2026-08-26): source-ring contrast on light and dark screenshots, toolbar
+wrapping at narrower widths with Shapes/Privacy dropdowns anchoring under
+their own triggers, full mouse + keyboard menu contract (ArrowDown/ArrowUp,
+Home/End, Escape focus restoration), tool option popovers anchored to their
+own triggers, one-toolbar-transient-panel-at-a-time (Privacy closes when
+Highlight/Marker/Text/Focus Zoom options open; Shapes closes when another
+transient tool panel opens), ordinary annotation / privacy-tool / Focus Zoom
+regression clean, Clipboard Copy + PNG Download verified. HiDPI item E was not
+run (no suitable hardware) and remains an explicitly documented non-blocking
+accepted gap. Automation evidence: 163/163 unit, 39/39 complete E2E. Nothing
+here changes capture, permissions, persistence, or any Stage 1–11 interaction
+contract. Next preferred milestone: Guide Creator Planning & Locked Decisions
+(NOT started).
 
 ## Files to read first (in order)
 

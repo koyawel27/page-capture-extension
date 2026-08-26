@@ -85,9 +85,17 @@ body {
   flex-wrap: wrap;
 }
 
-.shapes-menu-wrap,
-.privacy-menu-wrap {
+/* Each dropdown's containing block is the anchor wrapper that CONTAINS its
+   trigger button, so the absolute menu opens directly beneath that trigger —
+   never under the next toolbar control (M-38). */
+.shapes-anchor-wrap,
+.privacy-anchor-wrap {
   position: relative;
+}
+
+.shapes-anchor-wrap .shapes-menu-wrap,
+.privacy-anchor-wrap .privacy-menu-wrap {
+  position: static;
 }
 
 .shapes-menu,
@@ -236,6 +244,15 @@ body {
 .btn:disabled {
   opacity: 0.45;
   cursor: default;
+}
+
+/* Keyboard focus visibility: the UA default is suppressed by the border-radius
+   styling on some surfaces, so give every interactive control a consistent,
+   clearly visible focus ring that never appears for pointer users. */
+.btn:focus-visible,
+.color-swatch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .btn-primary {
@@ -396,13 +413,21 @@ body {
   pointer-events: auto;
 }
 
-/* Secondary source indicator: thin dashed ring in the shared border color at
-   reduced opacity — clearly subordinate to the callout rim. */
+/* Secondary source indicator: thin dashed ring in the shared border color with
+   a subtle light/dark contrast halo so it stays visible on white or dark
+   screenshot content while remaining clearly subordinate to the callout rim. */
 .annotation-focus.focus-source {
   border-radius: 50%;
   border: 1px dashed var(--annotation-stroke-color, #2563eb);
   border-width: max(1px, calc(var(--annotation-stroke-width, 4px) * 0.5));
-  opacity: 0.55;
+  /* Contrast backing: a hairline halo in the page surface color just outside
+     the dashed stroke separates the ring from same-colored screenshot pixels;
+     a faint dark veil inside it lifts the ring off pure-white backgrounds.
+     Both layers stay far quieter than the solid callout rim. */
+  box-shadow:
+    inset 0 0 0 1px rgba(31, 36, 48, 0.14),
+    0 0 0 1px var(--surface, #ffffff);
+  opacity: 0.85;
   cursor: move;
 }
 
