@@ -2036,6 +2036,528 @@ async function testStage8TallPrivacy() {
   }
 }
 
+async function testStage11FocusZoom() {
+  const name = 'preview: Stage 11 Focus Zoom create/move/resize, privacy-safe lens, and flattened export';
+  let tab;
+  let iframe;
+  try {
+    const captured = await captureFixture('visible', 'short.html');
+    tab = captured.tab;
+    if (!captured.done.ok) { record(name, false, `capture failed: ${captured.done.code}`); return; }
+    iframe = document.createElement('iframe');
+    iframe.src = chrome.runtime.getURL('src/preview/preview.html') + `?id=${encodeURIComponent(captured.done.captureId)}`;
+    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:760px;height:560px;border:0;z-index:9999';
+    document.body.appendChild(iframe);
+    const deadline = Date.now() + 15000;
+    let ready = null;
+    while (Date.now() < deadline && !ready) { await sleep(100); ready = probePreview(iframe); }
+    if (ready?.state !== 'rendered') { record(name, false, `preview did not render: ${ready?.text ?? 'stuck'}`); return; }
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+    const overlay = doc.getElementById('editor-overlay');
+    const runtimeErrors = [];
+    win.addEventListener('error', (event) => runtimeErrors.push(`${event?.message ?? String(event)} @ ${(event?.error?.stack ?? '').split('\n').slice(0, 3).join(' <= ')}`));
+    const pointer = (target, type, point, pointerId) => target.dispatchEvent(new win.PointerEvent(type, { bubbles: true, cancelable: true, clientX: point.x, clientY: point.y, pointerId, button: 0 }));
+    const drag = (target, start, end, pointerId) => { pointer(target, 'pointerdown', start, pointerId); pointer(overlay, 'pointermove', end, pointerId); pointer(overlay, 'pointerup', end, pointerId); };
+    const point = (x, y) => {
+      const stage = doc.getElementById('editor-stage').getBoundingClientRect();
+      return { x: stage.left + stage.width * x, y: stage.top + stage.height * y };
+    };
+    const problems = [];
+
+    // Creation: one-shot tool, popover options, auto-placed callout, selection.
+    doc.getElementById('btn-focus').click();
+    await sleep(25);
+    if (overlay.dataset.tool !== 'focus-zoom') problems.push('Focus Zoom tool did not activate');
+    const thickness = doc.querySelector('#options-popover select[aria-label="Border thickness"]');
+    if (!thickness) problems.push('Focus Zoom popover is missing border thickness control');
+    const dragStartViewport = point(0.20, 0.20);
+    const dragEndViewport = point(0.32, 0.30);
+    pointer(overlay, 'pointerdown', dragStartViewport, 161);
+    await sleep(30);
+    pointer(overlay, 'pointermove', dragEndViewport, 161);
+    await sleep(30);
+    pointer(overlay, 'pointerup', dragEndViewport, 161);
+    await sleep(60);
+    let sourceEl = doc.querySelector('.focus-source:not(.is-draft)');
+    let calloutEl = doc.querySelector('.focus-callout');
+    if (!sourceEl || !calloutEl) {
+      problems.push(`Focus Zoom drag did not create lens and callout; runtime=[${runtimeErrors.join(' | ')}]; layer=${doc.getElementById('annotation-layer').children.length} children: ${[...doc.getElementById('annotation-layer').children].map((child) => child.className).join(', ')}`);
+      record(name, false, problems.join('; '), 'creation failed');
+      return;
+    }
+    if (overlay.dataset.tool !== 'select') problems.push('Focus Zoom did not return to Select after creation (one-shot)');
+    if (calloutEl.dataset.annotationId !== sourceEl.dataset.annotationId) problems.push('lens and callout do not share one annotation id');
+    if (doc.querySelectorAll('.focus-callout [data-annotation-handle]').length !== 8) problems.push('selected callout does not expose eight resize handles');
+    if (doc.querySelectorAll('.focus-source.is-selected').length !== 1) problems.push('selected Focus Zoom does not emphasize the source indicator');
+
+    // Derived connector: visible, straight, circumference-to-circumference,
+    // and pointer-transparent (visual-only association).
+    const connector = doc.querySelector('.focus-connector');
+    const connectorLine = connector?.querySelector('line');
+    if (!connector || !connectorLine) problems.push('created Focus Zoom is missing its derived connector');
+    else {
+      if (win.getComputedStyle(connector).display === 'none') problems.push('separated lens/callout hid the connector');
+      const cx1 = Number(connectorLine.getAttribute('x1'));
+      const cy1 = Number(connectorLine.getAttribute('y1'));
+      const cx2 = Number(connectorLine.getAttribute('x2'));
+      const cy2 = Number(connectorLine.getAttribute('y2'));
+      if (!Number.isFinite(cx1) || !Number.isFinite(cy2) || (Math.abs(cx2 - cx1) < 1 && Math.abs(cy2 - cy1) < 1)) problems.push(`connector segment is degenerate (${cx1},${cy1}→${cx2},${cy2})`);
+      if (win.getComputedStyle(connector).pointerEvents !== 'none') problems.push('connector intercepts pointer events');
+    }
+    // One stable shell wraps connector + source + callout for the annotation.
+    const shell = sourceEl.closest('.focus-shell');
+    if (!shell || !shell.contains(calloutEl) || shell.dataset.focusAnnotationId !== sourceEl.dataset.annotationId) problems.push('Focus Zoom shell does not group its connector, source, and callout');
+
+    // LIVE MAGNIFICATION PROOF: read the actual callout canvas bitmap.
+    // The interior must be non-transparent AND genuinely magnified (not the
+    // underlying screenshot passing through a transparent circle).
+    {
+      const liveCanvas = doc.querySelector('.focus-callout .focus-canvas');
+      if (!liveCanvas || !(liveCanvas.width > 0)) problems.push('live callout canvas missing or zero-sized bitmap');
+      else {
+        if (!(win.__focusSamplerWork.focusCanvasPaints > 0)) problems.push('initial creation produced zero callout canvas paints; first paint must not require further interaction');
+        const probe = doc.createElement('canvas');
+        probe.width = liveCanvas.width;
+        probe.height = liveCanvas.height;
+        const pctx = probe.getContext('2d', { willReadFrequently: true });
+        pctx.drawImage(liveCanvas, 0, 0);
+        const img = pctx.getImageData(0, 0, probe.width, probe.height).data;
+        // Central 50% box: avoids anti-aliased circle edges entirely.
+        const x0 = Math.floor(probe.width * 0.25);
+        const x1 = Math.ceil(probe.width * 0.75);
+        const y0 = Math.floor(probe.height * 0.25);
+        const y1 = Math.ceil(probe.height * 0.75);
+        let samples = 0;
+        let transparentSamples = 0;
+        for (let py = y0; py < y1; py += 1) {
+          for (let px = x0; px < x1; px += 1) {
+            samples += 1;
+            if (img[(py * probe.width + px) * 4 + 3] === 0) transparentSamples += 1;
+          }
+        }
+        if (transparentSamples / samples > 0.01) problems.push(`live callout interior is ${(100 * transparentSamples / samples).toFixed(1)}% transparent; expected an opaque magnified raster`);
+        // Genuine-magnification proof runs after the lens is deliberately
+        // moved onto a banded sentinel below (stripe-thickness ratio), where
+        // the fixture provides real local contrast.
+      }
+    }
+    const sb = sourceEl.getBoundingClientRect();
+    const cb = calloutEl.getBoundingClientRect();
+    if (cb.left < sb.right - 2) problems.push(`callout was not auto-placed right of the lens (lens right ${sb.right.toFixed(0)}, callout left ${cb.left.toFixed(0)})`);
+    if (Math.abs(cb.width / sb.width - 2) > 0.15) problems.push(`default magnification is not ~2x (${(cb.width / sb.width).toFixed(2)})`);
+    if (Math.abs(cb.width - cb.height) > 1.5) problems.push('created callout is not circular (non-square bounds)');
+
+    // Live callout resize must track the pointer before release and stay square.
+    const handle = doc.querySelector('.focus-callout [data-annotation-handle="bottom-right"]');
+    if (!handle) problems.push('callout bottom-right handle missing');
+    else {
+      const widthBefore = doc.querySelector('.focus-callout').getBoundingClientRect().width;
+      const hb = handle.getBoundingClientRect();
+      pointer(handle, 'pointerdown', { x: hb.left + 5, y: hb.top + 5 }, 162);
+      win.__focusSamplerWork.focusSamplerCompositions = 0;
+      win.__focusSamplerWork.focusCanvasPaints = 0;
+      pointer(overlay, 'pointermove', { x: hb.left + 19, y: hb.top + 13 }, 162);
+      const liveCallout = doc.querySelector('.focus-callout');
+      if (!liveCallout) problems.push('live resize destroyed the callout node');
+      else {
+        const liveRect = liveCallout.getBoundingClientRect();
+        if (liveRect.width <= widthBefore + 6) problems.push(`live callout resize stayed stale (${liveRect.width.toFixed(0)} vs ${widthBefore.toFixed(0)})`);
+        if (Math.abs(liveRect.width - liveRect.height) > 1.5) problems.push('live resize distorted the circle');
+        await sleep(30);
+        // Resize MUST rescale the cached sample to the new bitmap without
+        // any privacy recomposition.
+        if (win.__focusSamplerWork.focusSamplerCompositions > 0) problems.push(`callout resize recomposed privacy pixels ${win.__focusSamplerWork.focusSamplerCompositions} time(s); expected zero`);
+        if (win.__focusSamplerWork.focusCanvasPaints < 1) problems.push('callout resize did not repaint/rescale the cached sample into the new bitmap size');
+        const liveBitmapAfter = doc.querySelector('.focus-canvas').width;
+        if (Math.round(liveRect.width) !== liveBitmapAfter) problems.push(`resize bitmap/CSS mismatch: bitmap ${liveBitmapAfter} vs CSS ${Math.round(liveRect.width)}`);
+      }
+      pointer(overlay, 'pointerup', { x: hb.left + 19, y: hb.top + 13 }, 162);
+      await sleep(35);
+    }
+
+    // Stable-node proof: during a callout move, the SAME shell, source, canvas,
+    // rim, connector, and handle nodes must survive every pointermove — no
+    // subtree recreation. The sampler is instrumented and must not run at all
+    // during the gesture (callout motion cannot change sampled pixels).
+    {
+      const sourceNode = doc.querySelector('.focus-source:not(.is-draft)');
+      const calloutNode = doc.querySelector('.focus-callout');
+      if (!sourceNode || !calloutNode) problems.push('Focus Zoom circles missing before the stable-node move proof');
+      else {
+      const rectBefore = calloutNode.getBoundingClientRect();
+      // Pointerdown legitimately rebuilds the annotation layer once (selection
+      // reconciliation); capture the stable-node references AND start counting
+      // AFTER it, so only true mid-gesture work is measured.
+      pointer(calloutNode, 'pointerdown', { x: rectBefore.left + rectBefore.width / 2, y: rectBefore.top + rectBefore.height / 2 }, 171);
+      win.__focusSamplerWork.focusSamplerCompositions = 0;
+      win.__focusSamplerWork.focusCanvasPaints = 0;
+        const sourceNode = doc.querySelector('.focus-source:not(.is-draft)');
+        const calloutNodeLive = doc.querySelector('.focus-callout');
+        const canvasNode = doc.querySelector('.focus-canvas');
+        const rimNode = doc.querySelector('.focus-rim');
+        const connectorNode = doc.querySelector('.focus-connector');
+        const gripNode = doc.querySelector('.focus-callout [data-annotation-handle]');
+        for (let index = 1; index <= 5; index += 1) {
+          pointer(overlay, 'pointermove', { x: rectBefore.left + rectBefore.width / 2 + index * 8, y: rectBefore.top + rectBefore.height / 2 }, 171);
+        }
+        if (!sourceNode || !calloutNodeLive) problems.push('Focus Zoom circles missing after pointerdown in the stable-node move proof');
+        const movedCalloutLive = doc.querySelector('.focus-callout');
+        const liveLeftDelta = movedCalloutLive.getBoundingClientRect().left - rectBefore.left;
+        if (movedCalloutLive !== calloutNodeLive) problems.push('callout move recreated the callout node mid-gesture');
+        if (doc.querySelector('.focus-source:not(.is-draft)') !== sourceNode || doc.querySelector('.focus-canvas') !== canvasNode || doc.querySelector('.focus-rim') !== rimNode || doc.querySelector('.focus-connector') !== connectorNode || doc.querySelector('.focus-callout [data-annotation-handle]') !== gripNode) problems.push('callout move recreated part of the Focus Zoom subtree mid-gesture');
+        await sleep(60);
+        if (win.__focusSamplerWork.focusSamplerCompositions > 0) problems.push(`callout move recomposed privacy pixels ${win.__focusSamplerWork.focusSamplerCompositions} time(s); expected zero`);
+        if (win.__focusSamplerWork.focusCanvasPaints > 0) problems.push(`pure callout move repainted the canvas ${win.__focusSamplerWork.focusCanvasPaints} time(s); expected zero (sample and size unchanged)`);
+        if (liveLeftDelta <= 4) problems.push(`callout move did not follow the pointer live (${liveLeftDelta.toFixed(1)}px)`);
+        pointer(overlay, 'pointerup', { x: rectBefore.left + rectBefore.width / 2 + 40, y: rectBefore.top + rectBefore.height / 2 }, 171);
+        await sleep(35);
+      }
+    }
+
+    // Moving the lens must not move the callout. The privacy-safe sampler is
+    // instrumented: it may warm once at pointerdown, then multiple pointermoves
+    // must collapse to at most one recomposition per animation frame — never
+    // one per event.
+    const movedSource = doc.querySelector('.focus-source:not(.is-draft)');
+    const movedCallout = doc.querySelector('.focus-callout');
+    if (!movedSource || !movedCallout) problems.push('Focus Zoom circles disappeared before the lens-move step');
+    else {
+      const sourceBefore = movedSource.getBoundingClientRect();
+      const calloutBeforeMove = movedCallout.getBoundingClientRect();
+      // Grab the lens-edge point farthest from the callout center so the
+      // gesture lands on the lens even where the two squares overlap.
+      const calloutCenter = { x: calloutBeforeMove.left + calloutBeforeMove.width / 2, y: calloutBeforeMove.top + calloutBeforeMove.height / 2 };
+      const lensCandidates = [
+        { x: sourceBefore.left + sourceBefore.width / 2, y: sourceBefore.top + 2 },
+        { x: sourceBefore.left + sourceBefore.width / 2, y: sourceBefore.bottom - 2 },
+        { x: sourceBefore.left + 2, y: sourceBefore.top + sourceBefore.height / 2 },
+        { x: sourceBefore.right - 2, y: sourceBefore.top + sourceBefore.height / 2 },
+      ];
+      const farthest = lensCandidates.reduce((best, candidate) => (Math.hypot(candidate.x - calloutCenter.x, candidate.y - calloutCenter.y) > Math.hypot(best.x - calloutCenter.x, best.y - calloutCenter.y) ? candidate : best));
+      if (farthest.x > calloutBeforeMove.left && farthest.x < calloutBeforeMove.right && farthest.y > calloutBeforeMove.top && farthest.y < calloutBeforeMove.bottom) {
+        problems.push('lens is fully covered by the callout square; move test skipped');
+      } else {
+        win.__focusSamplerWork.focusSamplerCompositions = 0;
+        pointer(movedSource, 'pointerdown', farthest, 163);
+        await sleep(40);
+        // Node references are captured after pointerdown (which legitimately
+        // rebuilds the layer once); they must survive every subsequent move.
+        const lensNodeLive = doc.querySelector('.focus-source:not(.is-draft)');
+        const canvasNodeLive = doc.querySelector('.focus-canvas');
+        const connectorNodeLive = doc.querySelector('.focus-connector');
+        const callsAfterWarm = win.__focusSamplerWork.focusSamplerCompositions;
+        win.__focusSamplerWork.focusCanvasPaints = 0;
+        for (let index = 1; index <= 6; index += 1) {
+          pointer(overlay, 'pointermove', { x: farthest.x + index * 4, y: farthest.y - index * 2 }, 163);
+        }
+        if (!lensNodeLive || doc.querySelector('.focus-source:not(.is-draft)') !== lensNodeLive) problems.push('source move recreated the lens node mid-gesture');
+        if (doc.querySelector('.focus-canvas') !== canvasNodeLive || doc.querySelector('.focus-connector') !== connectorNodeLive) problems.push('source move recreated the callout canvas or connector mid-gesture');
+        // Mid-drag: composition itself is rAF-deferred (correct for real
+        // browsers); the harness's hidden iframe never fires rAF, so canvas
+        // freshness is asserted after pointerup below where refresh is
+        // synchronous by contract. Here we only require zero RECREATION and
+        // bounded compositions.
+        const compositionsMidDrag = win.__focusSamplerWork.focusSamplerCompositions - callsAfterWarm;
+        if (compositionsMidDrag > 0) problems.push(`pointermoves composed ${compositionsMidDrag} time(s) mid-drag; composition must be rAF-deferred in the hidden-page harness`);
+        const sourceAfter = doc.querySelector('.focus-source:not(.is-draft)').getBoundingClientRect();
+        if (Math.abs(sourceAfter.left - sourceBefore.left - 24) > 3 || Math.abs(sourceAfter.top - sourceBefore.top + 12) > 3) problems.push(`source lens move did not follow the drag (dx=${(sourceAfter.left - sourceBefore.left).toFixed(1)}, dy=${(sourceAfter.top - sourceBefore.top).toFixed(1)}, expected ~(24,-12))`);
+        const calloutAfterMove = doc.querySelector('.focus-callout').getBoundingClientRect();
+        if (Math.abs(calloutAfterMove.left - calloutBeforeMove.left) > 2 || Math.abs(calloutAfterMove.top - calloutBeforeMove.top) > 2) problems.push('moving the lens also moved the callout');
+        const connectorDuringMove = doc.querySelector('.focus-connector');
+        if (!connectorDuringMove || win.getComputedStyle(connectorDuringMove).display === 'none') problems.push('connector vanished during/after the source move');
+        // After pointerup the refresh is synchronous: the committed geometry
+        // MUST be composed and painted onto the stable canvas now.
+        win.__focusSamplerWork.focusSamplerCompositions = 0;
+        win.__focusSamplerWork.focusCanvasPaints = 0;
+        pointer(overlay, 'pointerup', { x: farthest.x + 24, y: farthest.y - 12 }, 163);
+        await sleep(35);
+        if (win.__focusSamplerWork.focusCanvasPaints < 1) problems.push(`post-release refresh never repainted the callout canvas (compositions=${win.__focusSamplerWork.focusSamplerCompositions})`);
+      }
+    }
+
+    // GENUINE-MAGNIFICATION PROOF (stripe-thickness ratio) lives in the
+    // dedicated zoom-controlled scenario "stage11 focus magnification".
+    // Multiple Focus Zooms: each pair keeps its own derived connector inside
+    // one stable shell; moving lens B updates B live without disturbing A,
+    // and both connectors survive the gesture (association stays readable).
+    {
+      doc.getElementById('btn-focus').click();
+      await sleep(25);
+      const secondStart = point(0.62, 0.68);
+      const secondEnd = point(0.72, 0.76);
+      pointer(overlay, 'pointerdown', secondStart, 172);
+      await sleep(20);
+      pointer(overlay, 'pointermove', secondEnd, 172);
+      await sleep(20);
+      pointer(overlay, 'pointerup', secondEnd, 172);
+      await sleep(60);
+      let sources = [...doc.querySelectorAll('.focus-source:not(.is-draft)')];
+      const callouts = [...doc.querySelectorAll('.focus-callout')];
+      const connectors = [...doc.querySelectorAll('.focus-connector')];
+      if (sources.length !== 2 || callouts.length !== 2 || connectors.length !== 2) {
+        problems.push(`expected two complete Focus Zooms, found ${sources.length} lenses / ${callouts.length} callouts / ${connectors.length} connectors; runtime=[${runtimeErrors.join(' | ')}]; layer=[${[...doc.getElementById('annotation-layer').children].map((child) => `${child.className || child.tagName}`).join(', ')}]`);
+      } else {
+        const pairsById = new Map(sources.map((source) => [source.dataset.annotationId, {
+          source,
+          callout: source.closest('.focus-shell')?.querySelector('.focus-callout'),
+          connector: source.closest('.focus-shell')?.querySelector('.focus-connector'),
+        }]));
+        if (pairsById.size !== 2) problems.push('the two Focus Zooms do not have distinct annotation ids');
+        if (![...pairsById.values()].every((pair) => pair.callout && pair.connector)) problems.push('a second Focus Zoom is missing its callout or connector');
+        // Move lens B; A must stay put and both connectors must remain visible.
+        const firstId = sources[0].dataset.annotationId;
+        const secondId = sources[1].dataset.annotationId;
+        const firstSourceBefore = pairsById.get(firstId).source.getBoundingClientRect();
+        const secondRect = pairsById.get(secondId).source.getBoundingClientRect();
+        win.__focusSamplerWork.focusSamplerCompositions = 0;
+        // Move lens B AWAY from its callout (up-left): the connector must stay
+        // visible; moving into the overlap would legitimately hide it.
+        pointer(pairsById.get(secondId).source, 'pointerdown', { x: secondRect.left + 3, y: secondRect.top + 3 }, 173);
+        await sleep(30);
+        pointer(overlay, 'pointermove', { x: secondRect.left - 21, y: secondRect.top - 9 }, 173);
+        pointer(overlay, 'pointerup', { x: secondRect.left - 21, y: secondRect.top - 9 }, 173);
+        await sleep(60);
+        sources = [...doc.querySelectorAll('.focus-source:not(.is-draft)')];
+        const freshFirst = sources.find((item) => item.dataset.annotationId === firstId);
+        const freshSecond = sources.find((item) => item.dataset.annotationId === secondId);
+        if (!freshFirst || !freshSecond) problems.push('a lens disappeared after moving lens B');
+        else {
+          const secondAfter = freshSecond.getBoundingClientRect();
+          if (Math.abs(secondAfter.left - secondRect.left + 24) > 4) problems.push(`lens B move did not follow its drag (${(secondAfter.left - secondRect.left).toFixed(1)}px)`);
+          const firstAfter = freshFirst.getBoundingClientRect();
+          if (Math.abs(firstAfter.left - firstSourceBefore.left) > 1.5 || Math.abs(firstAfter.top - firstSourceBefore.top) > 1.5) problems.push('moving lens B disturbed lens A');
+          if ((win.__focusSamplerWork.focusSamplerCompositions) > 3) problems.push(`lens B move recomposed privacy pixels ${win.__focusSamplerWork.focusSamplerCompositions} time(s); expected warm plus at most one frame`);
+          for (const id of [firstId, secondId]) {
+            const shell = doc.querySelector(`.focus-shell[data-focus-annotation-id="${id}"]`);
+            if (!shell) problems.push(`shell for ${id} missing after lens B moved`);
+            else if (win.getComputedStyle(shell.querySelector('.focus-connector')).display === 'none') problems.push(`connector for ${id} vanished after lens B moved`);
+          }
+        }
+      }
+    }
+
+    // Privacy through the lens: Redact over the lens region, then export and
+    // prove the callout shows ONLY opaque redact pixels.
+    doc.getElementById('btn-privacy').click();
+    doc.getElementById('btn-redact').click();
+    await sleep(25);
+    const redactEl = doc.querySelector('.annotation-redact:not(.is-draft)');
+    drag(overlay, point(0.10, 0.08), point(0.55, 0.55), 164);
+    await sleep(40);
+    if (!doc.querySelector('.annotation-redact:not(.is-draft)')) problems.push('Redact was not created over the lens region');
+
+    let exportedUrl = null;
+    const anchorPrototype = win.HTMLAnchorElement.prototype;
+    const originalClick = anchorPrototype.click;
+    anchorPrototype.click = function captureExport() { exportedUrl = this.href; };
+    try { doc.getElementById('btn-download').click(); } finally { anchorPrototype.click = originalClick; }
+    if (!exportedUrl) problems.push('Download did not produce an export URL');
+    else {
+      const image = await new Promise((resolve, reject) => {
+        const img = new win.Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('Stage 11 export did not decode'));
+        img.src = exportedUrl;
+      });
+      const canvas = doc.createElement('canvas');
+      canvas.width = image.width;
+      canvas.height = image.height;
+      canvas.getContext('2d').drawImage(image, 0, 0);
+      const stage = doc.getElementById('editor-stage').getBoundingClientRect();
+      const cb = doc.querySelector('.focus-callout').getBoundingClientRect();
+      const toExport = (viewportX, viewportY) => ({ x: (viewportX - stage.left) * canvas.width / stage.width, y: (viewportY - stage.top) * canvas.height / stage.height });
+      const centerX = cb.left + cb.width / 2;
+      const centerY = cb.top + cb.height / 2;
+      const samplePoints = [
+        [centerX, centerY],
+        [centerX + cb.width * 0.22, centerY],
+        [centerX - cb.width * 0.22, centerY],
+        [centerX, centerY + cb.height * 0.22],
+        [centerX, centerY - cb.height * 0.22],
+      ];
+      for (const [vx, vy] of samplePoints) {
+        const { x: sx, y: sy } = toExport(vx, vy);
+        if (!assertColor(canvas, sx, sy, '#000000', 0)) problems.push(`magnified lens leaked non-redacted pixels in export near (${sx.toFixed(0)}, ${sy.toFixed(0)}): ${pixel(canvas, sx, sy)}`);
+      }
+    }
+
+    // History: Undo removes the Redact, Redo restores it.
+    doc.getElementById('btn-undo').click();
+    await sleep(30);
+    if (doc.querySelector('.annotation-redact:not(.is-draft)')) problems.push('Undo did not remove the Redact');
+    doc.getElementById('btn-redo').click();
+    await sleep(30);
+    if (!doc.querySelector('.annotation-redact:not(.is-draft)')) problems.push('Redo did not restore the Redact');
+
+    // Crop containing everything keeps the Focus Zoom intact and editable after
+    // re-selection (Apply intentionally drops the active selection).
+    doc.getElementById('btn-crop').click();
+    drag(overlay, point(0.03, 0.03), point(0.97, 0.97), 167);
+    doc.getElementById('btn-apply-crop').click();
+    await sleep(40);
+    const croppedCallout = doc.querySelector(`.focus-shell[data-focus-annotation-id="${sourceEl.dataset.annotationId}"] .focus-callout`);
+    if (!croppedCallout) {
+      problems.push('Applying an inclusive crop removed the Focus Zoom');
+    } else {
+      croppedCallout.dispatchEvent(new win.PointerEvent('pointerdown', { bubbles: true, cancelable: true, clientX: croppedCallout.getBoundingClientRect().left + 5, clientY: croppedCallout.getBoundingClientRect().top + 5, pointerId: 169, button: 0 }));
+      await sleep(30);
+      if (croppedCallout.querySelectorAll('[data-annotation-handle]').length !== 8) problems.push('fully-cropped Focus Zoom is not editable after re-selection');
+      doc.getElementById('btn-select').click();
+    }
+    doc.getElementById('btn-reset-crop').click();
+    await sleep(30);
+    if (!doc.querySelector('.focus-callout')) problems.push('Reset Crop lost the Focus Zoom');
+
+    // Delete removes both circles of the selected Focus Zoom (the original).
+    calloutEl = doc.querySelector(`.focus-shell[data-focus-annotation-id="${sourceEl.dataset.annotationId}"] .focus-callout`);
+    const deleteRect = calloutEl.getBoundingClientRect();
+    const deleteCenter = { x: deleteRect.left + deleteRect.width / 2, y: deleteRect.top + deleteRect.height / 2 };
+    pointer(calloutEl, 'pointerdown', deleteCenter, 168);
+    pointer(overlay, 'pointerup', deleteCenter, 168);
+    await sleep(30);
+    doc.getElementById('btn-delete-annotation').click();
+    await sleep(30);
+    if (doc.querySelector(`.focus-shell[data-focus-annotation-id="${sourceEl.dataset.annotationId}"]`) || doc.querySelector(`.focus-source[data-annotation-id="${sourceEl.dataset.annotationId}"]`)) problems.push('Delete did not remove the Focus Zoom circles');
+
+    record(name, problems.length === 0, problems.join('; '), 'focus-zoom lifecycle + privacy export proof');
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}`);
+  } finally {
+    iframe?.remove();
+    if (tab) await cleanupTab(tab);
+  }
+}
+
+/** Read one live callout canvas's bitmap pixels through a probe canvas. */
+function readFocusCanvasPixels(doc, canvas) {
+  const probe = doc.createElement('canvas');
+  probe.width = canvas.width;
+  probe.height = canvas.height;
+  const ctx = probe.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(canvas, 0, 0);
+  return { data: ctx.getImageData(0, 0, probe.width, probe.height).data, side: probe.width };
+}
+
+/**
+ * Dedicated zoom-controlled magnification proof: set an exact zoom so every
+ * source-pixel distance maps to a known viewport distance, park the lens
+ * center on the fixture sentinel line (4px black between colored bands), and
+ * measure the dark-stripe fraction inside the LIVE callout bitmap.
+ *   genuine 2x -> stripe fills ~10% of the callout square (2*4/80)
+ *   1x pass-through -> ~5%; transparent interior -> ~0%
+ */
+async function testStage11FocusMagnification() {
+  const name = 'preview: Stage 11 Focus Zoom live canvas shows genuinely magnified pixels (initial + after lens move)';
+  let tab;
+  let iframe;
+  try {
+    const captured = await captureFixture('visible', 'medium.html');
+    tab = captured.tab;
+    if (!captured.done.ok) { record(name, false, `capture failed: ${captured.done.code}`); return; }
+    iframe = document.createElement('iframe');
+    iframe.src = chrome.runtime.getURL('src/preview/preview.html') + `?id=${encodeURIComponent(captured.done.captureId)}`;
+    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:760px;height:560px;border:0;z-index:9999';
+    document.body.appendChild(iframe);
+    const deadline = Date.now() + 15000;
+    let ready = null;
+    while (Date.now() < deadline && !ready) { await sleep(100); ready = probePreview(iframe); }
+    if (ready?.state !== 'rendered') { record(name, false, `preview did not render: ${ready?.text ?? 'stuck'}`); return; }
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+    const overlay = doc.getElementById('editor-overlay');
+    const problems = [];
+    const pointer = (target, type, pt, pointerId) => target.dispatchEvent(new win.PointerEvent(type, { bubbles: true, cancelable: true, clientX: pt.x, clientY: pt.y, pointerId, button: 0 }));
+
+    // Exact custom zoom: stage width fits the visible width; compute the fit
+    // factor first, then pick a clean custom zoom of exactly half the fit so
+    // viewport math stays simple. All assertions below are ratios in bitmap
+    // pixels, which are zoom-independent by construction.
+    doc.getElementById('zoom-fit').click();
+    await sleep(40);
+    doc.getElementById('zoom-out').click();
+    await sleep(40);
+
+    // Create a Focus Zoom with a small drag near the upper-left content area.
+    const stage = doc.getElementById('editor-stage').getBoundingClientRect();
+    const atStageFraction = (fx, fy) => ({ x: stage.left + stage.width * fx, y: stage.top + stage.height * fy });
+    doc.getElementById('btn-focus').click();
+    await sleep(25);
+    pointer(overlay, 'pointerdown', atStageFraction(0.30, 0.42), 181);
+    await sleep(25);
+    pointer(overlay, 'pointermove', atStageFraction(0.36, 0.47), 181);
+    await sleep(25);
+    pointer(overlay, 'pointerup', atStageFraction(0.36, 0.47), 181);
+    await sleep(60);
+    const sourceEl = doc.querySelector('.focus-source:not(.is-draft)');
+    const calloutCanvas = doc.querySelector('.focus-callout .focus-canvas');
+    if (!sourceEl || !calloutCanvas || !(calloutCanvas.width > 0)) {
+      record(name, false, 'Focus Zoom or its canvas did not materialize for the magnification proof');
+      return;
+    }
+    // Initial paint must already be opaque.
+    const initial = readFocusCanvasPixels(doc, calloutCanvas);
+    let transparentRows = 0;
+    for (let py = Math.floor(initial.side * 0.25); py < initial.side * 0.75; py += 1) {
+      const i = (py * initial.side + Math.floor(initial.side / 2)) * 4;
+      if (initial.data[i + 3] === 0) transparentRows += 1;
+    }
+    if (transparentRows > 0) problems.push(`initial live callout has ${transparentRows} transparent center-column rows`);
+
+    // Park the lens center on the nearest fixture sentinel (64px header, then
+    // 496px bands + 4px sentinels: sentinel centers at 64 + i*500 + 498).
+    const shot = doc.getElementById('shot');
+    const viewZoom = shot.getBoundingClientRect().width / shot.naturalWidth;
+    const srcRect = sourceEl.getBoundingClientRect();
+    const lensCySource = (srcRect.top + srcRect.height / 2 - stage.top) / viewZoom;
+    const firstSentinel = 64 + 498;
+    const nearest = Math.max(0, Math.round((lensCySource - firstSentinel) / 500));
+    const sentinelY = firstSentinel + nearest * 500;
+    const grab = { x: srcRect.left + srcRect.width / 2, y: srcRect.top + srcRect.height / 2 };
+    const dyViewport = (sentinelY - lensCySource) * viewZoom;
+    pointer(sourceEl, 'pointerdown', grab, 182);
+    await sleep(30);
+    pointer(overlay, 'pointermove', { x: grab.x, y: grab.y + dyViewport }, 182);
+    await sleep(20);
+    pointer(overlay, 'pointerup', { x: grab.x, y: grab.y + dyViewport }, 182);
+    await sleep(50);
+
+    // Measure the dark-stripe fraction of the refreshed live callout.
+    // "Dark" = ALL channels low (the pure-black sentinel); luminance alone
+    // would misclassify saturated band colors like #e11d48 as dark.
+    const movedCanvas = doc.querySelector('.focus-callout .focus-canvas');
+    const moved = readFocusCanvasPixels(doc, movedCanvas);
+    let bestDark = 0;
+    let darkRun = 0;
+    let opaqueRows = 0;
+    for (let py = 0; py < moved.side; py += 1) {
+      const i = (py * moved.side + Math.floor(moved.side / 2)) * 4;
+      if (moved.data[i + 3] < 200) continue;
+      opaqueRows += 1;
+      const channelMax = Math.max(moved.data[i], moved.data[i + 1], moved.data[i + 2]);
+      if (channelMax < 60) {
+        darkRun += 1;
+        bestDark = Math.max(bestDark, darkRun);
+      } else darkRun = 0;
+    }
+    if (opaqueRows < moved.side * 0.5) problems.push(`live callout is mostly transparent (${opaqueRows}/${moved.side} opaque rows on the center column)`);
+    else {
+      const fraction = bestDark / moved.side;
+      // Lens is 84-120px wide depending on gesture; sentinel is 4px. True 2x
+      // puts the stripe at 2*4/lens px of the diameter (~6.7%-9.5%). Accept a
+      // generous band that still excludes 1x pass-through (~3.3-4.8%) and
+      // transparent (0%).
+      if (!(fraction >= 0.055 && fraction <= 0.16)) problems.push(`live magnified sentinel stripe is ${(fraction * 100).toFixed(1)}% of the callout bitmap; expected roughly double the unmagnified share (genuine 2x). Values near 0% mean transparent/unpainted`);
+    }
+    record(name, problems.length === 0, problems.join('; '), 'live-canvas magnification parity proof');
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}`);
+  } finally {
+    iframe?.remove();
+    if (tab) await cleanupTab(tab);
+  }
+}
+
 async function testTextEditorCoreWorkflow() {
   const name = 'preview: Text create, click-outside/keyboard commit, edit, move, history, and export';
   let tab;
@@ -2433,6 +2955,8 @@ async function main() {
     ['stage7 tall shapes', testStage7TallShapes],
     ['stage8 privacy', testStage8PrivacyAnnotations],
     ['stage8 tall privacy', testStage8TallPrivacy],
+    ['stage11 focus zoom', testStage11FocusZoom],
+    ['stage11 focus magnification', testStage11FocusMagnification],
     ['stage5 text core', testTextEditorCoreWorkflow],
     ['stage5 text keyboard', testTextEditorKeyboardAndCrop],
     ['stage5 tall text', testTallTextEditorScroll],
@@ -2442,6 +2966,8 @@ async function main() {
   let scenarios = FULL_SCENARIOS;
   if (FOCUS === 'privacy') {
     scenarios = FULL_SCENARIOS.filter(([label]) => label === 'stage8 privacy' || label === 'stage8 tall privacy');
+  } else if (FOCUS === 'focus') {
+    scenarios = FULL_SCENARIOS.filter(([label]) => label === 'stage11 focus zoom' || label === 'stage11 focus magnification');
   } else if (FOCUS === 'rect') {
     // Diagnostic isolation: run the scenario that stalls in the full suite.
     scenarios = FULL_SCENARIOS.filter(([label]) => label === 'rectangle editor' || label === 'tall rectangle scroll');

@@ -4,22 +4,28 @@
 import { MSG } from '../shared/messages.js';
 import { USER_MESSAGES, ERR } from '../shared/errors.js';
 import { buildPngFilename } from '../shared/naming.js';
-import { createEditorDocument, withCropRect, createRectangleAnnotation, createEllipseAnnotation, createLineAnnotation, createArrowAnnotation, createHighlightAnnotation, createMarkerAnnotation, createTextAnnotation, createBlurAnnotation, createPixelateAnnotation, createRedactAnnotation, nextMarkerNumber, withAddedAnnotation, withUpdatedAnnotation, withoutAnnotation, RECTANGLE_ANNOTATION_TYPE, ELLIPSE_ANNOTATION_TYPE, LINE_ANNOTATION_TYPE, ARROW_ANNOTATION_TYPE, HIGHLIGHT_ANNOTATION_TYPE, MARKER_ANNOTATION_TYPE, TEXT_ANNOTATION_TYPE, BLUR_ANNOTATION_TYPE, PIXELATE_ANNOTATION_TYPE, REDACT_ANNOTATION_TYPE, DEFAULT_TEXT_STYLE, ANNOTATION_COLORS, STROKE_WIDTHS, RECTANGLE_FILL_MODES, TEXT_FONT_FAMILIES, TEXT_FONT_SIZES, BLUR_STRENGTHS, PIXELATE_BLOCK_SIZES, REDACT_COLORS, MIN_RECTANGLE_SIZE, MIN_LINE_LENGTH, MIN_ARROW_LENGTH } from './editor-document.js';
+import { createEditorDocument, withCropRect, createRectangleAnnotation, createEllipseAnnotation, createLineAnnotation, createArrowAnnotation, createHighlightAnnotation, createMarkerAnnotation, createTextAnnotation, createBlurAnnotation, createPixelateAnnotation, createRedactAnnotation, createFocusZoomAnnotation, nextMarkerNumber, withAddedAnnotation, withUpdatedAnnotation, withoutAnnotation, RECTANGLE_ANNOTATION_TYPE, ELLIPSE_ANNOTATION_TYPE, LINE_ANNOTATION_TYPE, ARROW_ANNOTATION_TYPE, HIGHLIGHT_ANNOTATION_TYPE, MARKER_ANNOTATION_TYPE, TEXT_ANNOTATION_TYPE, BLUR_ANNOTATION_TYPE, PIXELATE_ANNOTATION_TYPE, REDACT_ANNOTATION_TYPE, FOCUS_ZOOM_ANNOTATION_TYPE, PRIVACY_ANNOTATION_TYPES, DEFAULT_TEXT_STYLE, ANNOTATION_COLORS, STROKE_WIDTHS, RECTANGLE_FILL_MODES, TEXT_FONT_FAMILIES, TEXT_FONT_SIZES, BLUR_STRENGTHS, PIXELATE_BLOCK_SIZES, REDACT_COLORS, MIN_RECTANGLE_SIZE, MIN_LINE_LENGTH, MIN_ARROW_LENGTH, MIN_FOCUS_SOURCE_SIZE, DEFAULT_FOCUS_SOURCE_SIZE, MIN_CALLOUT_DIAMETER, DEFAULT_FOCUS_MAGNIFICATION } from './editor-document.js';
 import { createDocumentHistory, currentDocument, commitDocument, undoDocument, redoDocument, canUndo, canRedo } from './editor-history.js';
 import { createEditorViewState, withCustomZoom, withFitZoom, withActiveTool, withSelectionId, ZOOM_MODE } from './editor-view-state.js';
-import { createImageViewportTransform, imageRectToViewport, sourcePointFromViewport, normalizeSourceRect, finalizeSourceRect, isSourceRectValid, moveSourceRect, resizeSourceRect, moveLine, moveLineEndpoint, finalizeLine, isLineValid, moveArrow, moveArrowEndpoint, finalizeArrow, isArrowValid, clampMarkerCenter, moveMarker, clampTextAnchor, moveText, resizeTextBox, finalizeTextBox, textBlockSize, annotationBounds, sourceRectsIntersect } from './editor-geometry.js';
+import { createImageViewportTransform, imageRectToViewport, sourcePointFromViewport, normalizeSourceRect, finalizeSourceRect, isSourceRectValid, moveSourceRect, resizeSourceRect, moveLine, moveLineEndpoint, finalizeLine, isLineValid, moveArrow, moveArrowEndpoint, finalizeArrow, isArrowValid, clampMarkerCenter, moveMarker, clampTextAnchor, moveText, resizeTextBox, finalizeTextBox, textBlockSize, annotationBounds, sourceRectsIntersect, moveFocusSource, moveFocusCallout, resizeFocusCallout, placeFocusZoomCallout, normalizeFocusSourceSquare, focusZoomCalloutDiameterForSourceSize, focusZoomConnectorSegment } from './editor-geometry.js';
 import { renderEditorExport } from './editor-export.js';
 import { createToolDefaults, toolDefaultFor, withToolDefault } from './editor-tool-defaults.js';
 import { DEFAULT_TEXT_BOX_WIDTH, DEFAULT_TEXT_BOX_HEIGHT, MIN_TEXT_BOX_WIDTH, textBoxLayout } from './editor-text-layout.js';
 import { placeToolPopover } from './editor-popover-position.js';
 import { partitionAnnotationsForRender } from './editor-render-order.js';
 import { renderPrivacyPixels } from './editor-privacy-renderer.js';
+import { composeFocusZoomRegionPixels, focusZoomBaseRect, focusRegionCacheKey } from './editor-focus-sampler.js';
 
-const TOOL = Object.freeze({ SELECT: 'select', RECTANGLE: 'rectangle', ELLIPSE: 'ellipse', LINE: 'line', ARROW: 'arrow', HIGHLIGHT: 'highlight', MARKER: 'marker', TEXT: 'text', BLUR: 'blur', PIXELATE: 'pixelate', REDACT: 'redact', CROP: 'crop' });
+const TOOL = Object.freeze({ SELECT: 'select', RECTANGLE: 'rectangle', ELLIPSE: 'ellipse', LINE: 'line', ARROW: 'arrow', HIGHLIGHT: 'highlight', MARKER: 'marker', TEXT: 'text', BLUR: 'blur', PIXELATE: 'pixelate', REDACT: 'redact', FOCUS_ZOOM: 'focus-zoom', CROP: 'crop' });
 const HANDLES = ['top-left', 'top', 'top-right', 'right', 'bottom-right', 'bottom', 'bottom-left', 'left'];
 const MIN_ZOOM = 0.05;
 const MAX_ZOOM = 8;
 const MIN_CROP_SIZE = 8;
+// Focus Zoom secondary visuals: the source indicator and connector share the
+// annotation's border color at reduced alpha so they associate without
+// competing with the screenshot or the callout.
+const FOCUS_SOURCE_RING_ALPHA = 0.45;
+const FOCUS_CONNECTOR_ALPHA = 0.55;
 
 const els = {
   viewport: document.getElementById('viewport'), editorStage: document.getElementById('editor-stage'), editorOverlay: document.getElementById('editor-overlay'), annotationLayer: document.getElementById('annotation-layer'), cropSelection: document.getElementById('crop-selection'), shot: document.getElementById('shot'),
@@ -27,6 +33,7 @@ const els = {
   zoomIn: document.getElementById('zoom-in'), zoomOut: document.getElementById('zoom-out'), zoomFit: document.getElementById('zoom-fit'), zoomFull: document.getElementById('zoom-full'), zoomLevel: document.getElementById('zoom-level'),
   select: document.getElementById('btn-select'), shapes: document.getElementById('btn-shapes'), shapesMenu: document.getElementById('shapes-menu'), rectangle: document.getElementById('btn-rectangle'), ellipse: document.getElementById('btn-ellipse'), line: document.getElementById('btn-line'), arrow: document.getElementById('btn-arrow'), privacy: document.getElementById('btn-privacy'), privacyMenu: document.getElementById('privacy-menu'), blur: document.getElementById('btn-blur'), pixelate: document.getElementById('btn-pixelate'), redact: document.getElementById('btn-redact'), highlight: document.getElementById('btn-highlight'), marker: document.getElementById('btn-marker'), text: document.getElementById('btn-text'), crop: document.getElementById('btn-crop'), undo: document.getElementById('btn-undo'), redo: document.getElementById('btn-redo'), deleteAnnotation: document.getElementById('btn-delete-annotation'), applyCrop: document.getElementById('btn-apply-crop'), cancelCrop: document.getElementById('btn-cancel-crop'), resetCrop: document.getElementById('btn-reset-crop'), textEditor: document.getElementById('text-editor'),
   optionsPopover: document.getElementById('options-popover'), optionsContext: document.getElementById('options-context'), propertyControls: document.getElementById('property-controls'),
+  focus: document.getElementById('btn-focus'),
   copy: document.getElementById('btn-copy'), download: document.getElementById('btn-download'), truncatedNote: document.getElementById('truncated-note'), messageView: document.getElementById('message-view'), messageText: document.getElementById('message-text'), messageDetail: document.getElementById('message-detail'),
 };
 
@@ -90,6 +97,7 @@ function textModeActive() { return editorViewState.activeTool === TOOL.TEXT; }
 function blurModeActive() { return editorViewState.activeTool === TOOL.BLUR; }
 function pixelateModeActive() { return editorViewState.activeTool === TOOL.PIXELATE; }
 function redactModeActive() { return editorViewState.activeTool === TOOL.REDACT; }
+function focusModeActive() { return editorViewState.activeTool === TOOL.FOCUS_ZOOM; }
 function textEditingActive() { return Boolean(textEdit); }
 
 // Synthetic pointer events used by the extension-page harness do not have an
@@ -265,6 +273,7 @@ function wireEditorControls() {
   els.highlight.addEventListener('click', () => { setActiveTool(TOOL.HIGHLIGHT); setOptionsPopoverOpen(true, TOOL.HIGHLIGHT); });
   els.marker.addEventListener('click', () => { setActiveTool(TOOL.MARKER); setOptionsPopoverOpen(true, TOOL.MARKER); });
   els.text.addEventListener('click', () => { setActiveTool(TOOL.TEXT); setOptionsPopoverOpen(true, TOOL.TEXT); });
+  els.focus.addEventListener('click', () => { setActiveTool(TOOL.FOCUS_ZOOM); setOptionsPopoverOpen(true, TOOL.FOCUS_ZOOM); });
   els.crop.addEventListener('click', () => setCropMode(true));
   els.applyCrop.addEventListener('click', applyCrop);
   els.cancelCrop.addEventListener('click', () => setCropMode(false));
@@ -281,7 +290,7 @@ function wireEditorControls() {
   document.addEventListener('pointerdown', (event) => {
     if (shapesMenuOpen && !event.target.closest('.shapes-menu-wrap')) setShapesMenuOpen(false);
     if (privacyMenuOpen && !event.target.closest('.privacy-menu-wrap')) setPrivacyMenuOpen(false);
-    if (optionsPopoverOpen && !event.target.closest('#options-popover') && !event.target.closest('#btn-highlight, #btn-marker, #btn-text, #btn-shapes, #btn-privacy')) setOptionsPopoverOpen(false);
+    if (optionsPopoverOpen && !event.target.closest('#options-popover') && !event.target.closest('#btn-highlight, #btn-marker, #btn-text, #btn-focus, #btn-shapes, #btn-privacy')) setOptionsPopoverOpen(false);
   }, true);
   window.addEventListener('resize', positionOptionsPopover);
   els.textEditor.addEventListener('input', () => { if (textEdit) textEdit.text = els.textEditor.value; resizeTextEditor(); });
@@ -314,14 +323,15 @@ function setOptionsPopoverOpen(open, tool = popoverTool) {
   }
 }
 
-function toolMatchesButton(tool, button) { return (tool === TOOL.RECTANGLE || tool === TOOL.ELLIPSE || tool === TOOL.LINE || tool === TOOL.ARROW) ? button === els.shapes : (tool === TOOL.BLUR || tool === TOOL.PIXELATE || tool === TOOL.REDACT) ? button === els.privacy : tool === TOOL.HIGHLIGHT ? button === els.highlight : tool === TOOL.MARKER ? button === els.marker : tool === TOOL.TEXT ? button === els.text : false; }
+function toolMatchesButton(tool, button) { return (tool === TOOL.RECTANGLE || tool === TOOL.ELLIPSE || tool === TOOL.LINE || tool === TOOL.ARROW) ? button === els.shapes : (tool === TOOL.BLUR || tool === TOOL.PIXELATE || tool === TOOL.REDACT) ? button === els.privacy : tool === TOOL.HIGHLIGHT ? button === els.highlight : tool === TOOL.MARKER ? button === els.marker : tool === TOOL.TEXT ? button === els.text : tool === TOOL.FOCUS_ZOOM ? button === els.focus : false; }
 
 function popoverTrigger(tool = popoverTool) {
   return (tool === TOOL.RECTANGLE || tool === TOOL.ELLIPSE || tool === TOOL.LINE || tool === TOOL.ARROW) ? els.shapes
     : (tool === TOOL.BLUR || tool === TOOL.PIXELATE || tool === TOOL.REDACT) ? els.privacy
     : tool === TOOL.HIGHLIGHT ? els.highlight
       : tool === TOOL.MARKER ? els.marker
-        : tool === TOOL.TEXT ? els.text : null;
+        : tool === TOOL.TEXT ? els.text
+          : tool === TOOL.FOCUS_ZOOM ? els.focus : null;
 }
 
 function positionOptionsPopover() {
@@ -383,6 +393,7 @@ function updateEditorUi() {
   els.highlight.hidden = cropMode;
   els.marker.hidden = cropMode;
   els.text.hidden = cropMode;
+  els.focus.hidden = cropMode;
   els.crop.hidden = cropMode;
   els.applyCrop.hidden = !cropMode;
   els.cancelCrop.hidden = !cropMode;
@@ -406,10 +417,13 @@ function updateToolActiveState() {
   const privacyTools = [TOOL.BLUR, TOOL.PIXELATE, TOOL.REDACT];
   const shapeActive = shapeTools.includes(active);
   const privacyActive = privacyTools.includes(active);
-  for (const [button, isActive] of [[els.select, active === TOOL.SELECT], [els.shapes, shapeActive], [els.privacy, privacyActive], [els.highlight, active === TOOL.HIGHLIGHT], [els.marker, active === TOOL.MARKER], [els.text, active === TOOL.TEXT], [els.crop, active === TOOL.CROP]]) {
+  for (const [button, isActive] of [[els.select, active === TOOL.SELECT], [els.shapes, shapeActive], [els.privacy, privacyActive], [els.highlight, active === TOOL.HIGHLIGHT], [els.marker, active === TOOL.MARKER], [els.text, active === TOOL.TEXT], [els.focus, active === TOOL.FOCUS_ZOOM], [els.crop, active === TOOL.CROP]]) {
     button.classList.toggle('is-active-tool', isActive);
     button.setAttribute('aria-pressed', String(isActive));
   }
+  // The Focus Zoom button carries the popover-expanded state like the other
+  // tool-owned option triggers.
+  els.focus.setAttribute('aria-expanded', String(optionsPopoverOpen && popoverTool === TOOL.FOCUS_ZOOM));
   const selectedType = selectedAnnotation()?.type;
   const selectedShape = shapeTools.includes(selectedType) ? selectedType : null;
   const currentShape = shapeTools.includes(active) ? active : selectedShape ?? lastShapeTool;
@@ -485,6 +499,12 @@ function renderOptions() {
     case REDACT_ANNOTATION_TYPE:
       els.propertyControls.append(createSelectControl('Color', target.style.color, REDACT_COLORS.map((value) => ({ value, label: value === '#000000' ? 'Black' : 'White' })), (color) => change({ color })));
       break;
+    case FOCUS_ZOOM_ANNOTATION_TYPE:
+      els.propertyControls.append(
+        createColorControl('Border color', target.style.borderColor, (borderColor) => change({ borderColor })),
+        createSelectControl('Border thickness', target.style.strokeWidth, STROKE_WIDTHS.map((value) => ({ value, label: `${value} pixels` })), (strokeWidth) => change({ strokeWidth: Number(strokeWidth) })),
+      );
+      break;
     default:
       setOptionsPopoverOpen(false);
   }
@@ -495,7 +515,7 @@ function renderOptions() {
 }
 
 function labelForType(type) {
-  return ({ rectangle: 'Rectangle', ellipse: 'Ellipse', line: 'Line', arrow: 'Arrow', highlight: 'Highlight', marker: 'Marker', text: 'Text', blur: 'Blur', pixelate: 'Pixelate', redact: 'Redact' })[type] ?? 'Annotation';
+  return ({ rectangle: 'Rectangle', ellipse: 'Ellipse', line: 'Line', arrow: 'Arrow', highlight: 'Highlight', marker: 'Marker', text: 'Text', blur: 'Blur', pixelate: 'Pixelate', redact: 'Redact', 'focus-zoom': 'Focus Zoom' })[type] ?? 'Annotation';
 }
 
 function createSelectControl(label, value, options, onChange) {
@@ -570,7 +590,7 @@ function renderAnnotations() {
   els.annotationLayer.replaceChildren();
   const presentedById = new Map(doc.annotations.map((annotation) => [annotation.id, annotationInteraction?.id === annotation.id ? { ...annotation, ...annotationInteraction.currentRect } : annotation]));
   const ordered = partitionAnnotationsForRender(doc.annotations);
-  for (const annotation of [...ordered.privacy, ...ordered.content]) {
+  for (const annotation of [...ordered.privacy, ...ordered.focusZoom, ...ordered.content]) {
     if (textEdit?.id === annotation.id) continue;
     const presented = presentedById.get(annotation.id);
     if (sourceRectsIntersect(annotationBounds(presented), visible)) els.annotationLayer.append(createAnnotationElement(presented, visible, zoom));
@@ -603,6 +623,8 @@ function createAnnotationElement(annotation, visible, zoom, draft = false) {
     case ELLIPSE_ANNOTATION_TYPE:
     case HIGHLIGHT_ANNOTATION_TYPE:
       return createBoxAnnotationElement(annotation, visible, zoom, draft);
+    case FOCUS_ZOOM_ANNOTATION_TYPE:
+      return createFocusZoomElements(annotation, visible, zoom, draft);
     default: throw new RangeError(`unsupported annotation type: ${annotation.type}`);
   }
 }
@@ -673,6 +695,304 @@ function createPrivacyRaster(annotation) {
   image.data.set(renderPrivacyPixels({ type: annotation.type, style: annotation.style, width, height, data: image.data }));
   context.putImageData(image, 0, 0);
   return canvas;
+}
+
+// ---- Stage 11 Focus Zoom ----------------------------------------------------
+// The callout canvas is painted exclusively from privacy-composed pixels built
+// by editor-focus-sampler.js over the immutable <img>. It never draws
+// els.shot directly and never samples another Focus Zoom or the annotation
+// layer, so Blur/Pixelate/Redact cannot be bypassed through the lens.
+//
+// Interaction performance model: each committed Focus Zoom owns ONE stable
+// shell (connector SVG + source indicator + callout with canvas/rim/handles).
+// Pointermoves update geometry in place; only a genuine change of sampled
+// pixels (source lens or privacy state) recomposes pixels, and that work is
+// coalesced to at most one composition per animation frame.
+
+function focusLensRect(annotation) {
+  const x = Math.round(annotation.sourceX);
+  const y = Math.round(annotation.sourceY);
+  const size = Math.max(1, Math.round(annotation.sourceSize));
+  return { x, y, width: size, height: size };
+}
+
+/** Privacy annotations in document order — the sampler's other identity input. */
+function focusPrivacyAnnotations(doc) {
+  return doc.annotations.filter((item) => PRIVACY_ANNOTATION_TYPES.includes(item.type));
+}
+
+/**
+ * Ephemeral interaction cache: valid only while document privacy state and
+ * the lens stay identical. Bounded Map (oldest entry evicted) rather than a
+ * single slot so multiple Focus Zooms rendered in one pass do not evict each
+ * other and recompose on every rebuild.
+ */
+const FOCUS_REGION_CACHE_LIMIT = 8;
+let focusRegionCache = new Map();
+
+/**
+ * Monotonic sample-identity token: bumped every time a NEW composed buffer
+ * enters the cache. Presentation painting uses this to distinguish "same
+ * cached pixels" from "a fresh sample arrived" without coupling repaint
+ * decisions to the recomposition cache key.
+ */
+let focusSampleStamp = 0;
+
+// Behavior-level work counter for automated verification: counts actual
+// privacy-safe compositions and live canvas paints (not wall-clock time) so
+// tests can prove callout move neither recomposes nor repaints, resize
+// repaints without recomposing, and source moves coalesce per frame.
+const focusSamplerWork = { focusSamplerCompositions: 0, focusCanvasPaints: 0 };
+if ('window' in globalThis) window.__focusSamplerWork = focusSamplerWork;
+
+function clearFocusRegionCache() { focusRegionCache.clear(); }
+
+function composeFocusRegionPixelsFor(annotation) {
+  const doc = currentEditorDocument();
+  const lens = focusLensRect(annotation);
+  const privacy = focusPrivacyAnnotations(doc);
+  const baseRect = focusZoomBaseRect({ regionRect: lens, privacyAnnotations: privacy });
+  const grab = document.createElement('canvas');
+  grab.width = baseRect.width;
+  grab.height = baseRect.height;
+  const grabContext = grab.getContext('2d', { willReadFrequently: true });
+  grabContext.drawImage(els.shot, baseRect.x, baseRect.y, baseRect.width, baseRect.height, 0, 0, baseRect.width, baseRect.height);
+  const pixels = composeFocusZoomRegionPixels({
+    regionRect: lens,
+    baseRect,
+    baseData: grabContext.getImageData(0, 0, baseRect.width, baseRect.height).data,
+    privacyAnnotations: privacy,
+  });
+  grab.width = grab.height = 0;
+  focusSamplerWork.focusSamplerCompositions += 1;
+  return pixels;
+}
+
+/**
+ * Compose-or-reuse the privacy-safe lens pixels for one Focus Zoom. The key
+ * comes from the pure shared `focusRegionCacheKey` so preview and any future
+ * consumer agree on exactly which inputs invalidate a composed region:
+ * source geometry + full privacy state. Callout position/diameter and border
+ * style are deliberately absent — they cannot change sampled pixels, so they
+ * must not invalidate the sample.
+ */
+function getFocusRegionPixels(annotation) {
+  const doc = currentEditorDocument();
+  const lens = focusLensRect(annotation);
+  // Key inputs are the sampler's exact identity contract: rounded lens
+  // geometry plus document-order privacy state. (Pass the named fields —
+  // spreading the rect's x/y/width/height here once silently produced
+  // undefined keys and cross-annotation cache collisions.)
+  const key = focusRegionCacheKey({ sourceX: lens.x, sourceY: lens.y, sourceSize: lens.width, privacyAnnotations: focusPrivacyAnnotations(doc) });
+  let cached = focusRegionCache.get(key);
+  if (!cached) {
+    const pixels = composeFocusRegionPixelsFor(annotation);
+    if (focusRegionCache.size >= FOCUS_REGION_CACHE_LIMIT) {
+      focusRegionCache.delete(focusRegionCache.keys().next().value);
+    }
+    focusSampleStamp += 1;
+    cached = { pixels, stamp: focusSampleStamp };
+    focusRegionCache.set(key, cached);
+  }
+  return cached;
+}
+
+/**
+ * Presentation-paint state per callout canvas: the SAMPLE identity (which
+ * composed buffer is shown) plus the display size it was scaled to. This is
+ * deliberately separate from the sample cache key — recomposition depends on
+ * lens geometry + privacy state, while a repaint is needed whenever the
+ * sample identity OR the callout diameter changes. Callout POSITION never
+ * triggers a repaint.
+ */
+const focusPaintState = new WeakMap();
+
+/**
+ * Paint the magnified lens into the callout canvas. A single module-level
+ * scratch canvas stages the composed pixels at native resolution and is then
+ * scale-drawn into the callout bitmap. The scratch is REUSED across paints
+ * (no per-frame canvas allocation). Never draw a canvas onto itself here: a
+ * self-referential drawImage reads the CURRENT bitmap, so clearing the
+ * staging area first erases the pixels and renders the callout transparent
+ * (the exact live-preview regression this replaced).
+ */
+const focusPaintScratch = document.createElement('canvas');
+
+function paintFocusCalloutCanvas(canvas, annotation) {
+  const displaySize = Math.max(1, Math.round(annotation.calloutDiameter * currentZoom()));
+  const context = canvas.getContext('2d');
+  const sampleEntry = getFocusRegionPixels(annotation);
+  const pixels = sampleEntry.pixels;
+  // Presentation-paint guard: skip only when BOTH the staged sample identity
+  // and the destination size are unchanged. Diameter changes always repaint;
+  // a changed sample (source-move rAF frame) always repaints even when the
+  // callout geometry did not move.
+  const previous = focusPaintState.get(canvas);
+  if (previous && previous.stamp === sampleEntry.stamp && previous.displaySize === displaySize) {
+    return;
+  }
+  if (canvas.width !== displaySize || canvas.height !== displaySize) {
+    canvas.width = displaySize;
+    canvas.height = displaySize;
+  }
+  context.clearRect(0, 0, displaySize, displaySize);
+  const lens = focusLensRect(annotation);
+  if (pixels.length !== 4 * lens.width * lens.height) {
+    throw new RangeError(`focus pixel/lens mismatch for ${annotation.id}: ${pixels.length} bytes vs ${lens.width}x${lens.height}`);
+  }
+  if (focusPaintScratch.width !== lens.width || focusPaintScratch.height !== lens.height) {
+    focusPaintScratch.width = lens.width;
+    focusPaintScratch.height = lens.height;
+  }
+  const scratchContext = focusPaintScratch.getContext('2d', { willReadFrequently: false });
+  scratchContext.putImageData(new ImageData(new Uint8ClampedArray(pixels), lens.width, lens.height), 0, 0);
+  context.drawImage(focusPaintScratch, 0, 0, lens.width, lens.height, 0, 0, displaySize, displaySize);
+  focusPaintState.set(canvas, { stamp: sampleEntry.stamp, displaySize });
+  focusSamplerWork.focusCanvasPaints += 1;
+}
+
+/** Stable-shell lookup: the connector/source/callout trio for one annotation id. */
+function findFocusShell(id) {
+  for (const element of els.annotationLayer.children) {
+    if (element.classList.contains('focus-shell') && element.dataset.focusAnnotationId === id) return element;
+  }
+  return null;
+}
+
+function applyFocusSourcePresentation(element, annotation, visible, zoom, { selected = false } = {}) {
+  element.style.left = `${(annotation.sourceX - visible.x) * zoom}px`;
+  element.style.top = `${(annotation.sourceY - visible.y) * zoom}px`;
+  element.style.width = `${annotation.sourceSize * zoom}px`;
+  element.style.height = `${annotation.sourceSize * zoom}px`;
+  element.classList.toggle('is-selected', selected);
+}
+
+function applyFocusCalloutPresentation(element, annotation, visible, zoom, { selected = false, editable = false, repaintCanvas = true } = {}) {
+  element.style.left = `${(annotation.calloutX - visible.x) * zoom}px`;
+  element.style.top = `${(annotation.calloutY - visible.y) * zoom}px`;
+  const diameter = annotation.calloutDiameter * zoom;
+  element.style.width = `${diameter}px`;
+  element.style.height = `${diameter}px`;
+  if (repaintCanvas) paintFocusCalloutCanvas(element.querySelector('.focus-canvas'), annotation);
+  const rim = element.querySelector('.focus-rim');
+  rim.style.setProperty('--annotation-stroke-color', annotation.style.borderColor);
+  rim.style.setProperty('--annotation-stroke-width', `${annotation.style.strokeWidth}px`);
+  element.classList.toggle('is-selected', selected);
+  for (const grip of element.querySelectorAll('[data-annotation-handle]')) grip.hidden = !editable;
+}
+
+/**
+ * Update the connector SVG in place for live or committed geometry. The
+ * segment is derived every call and never stored; overlapping/touching
+ * circles hide the line entirely instead of drawing through interiors.
+ */
+function applyFocusConnectorPresentation(svg, annotation, visible, zoom) {
+  const segment = focusZoomConnectorSegment(annotation);
+  const line = svg.firstElementChild;
+  if (!segment) {
+    svg.style.display = 'none';
+    return;
+  }
+  svg.style.display = '';
+  const minX = Math.min(segment.x1, segment.x2);
+  const minY = Math.min(segment.y1, segment.y2);
+  const width = Math.max(1e-6, Math.abs(segment.x2 - segment.x1));
+  const height = Math.max(1e-6, Math.abs(segment.y2 - segment.y1));
+  svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+  svg.setAttribute('preserveAspectRatio', 'none');
+  svg.style.left = `${(minX - visible.x) * zoom}px`;
+  svg.style.top = `${(minY - visible.y) * zoom}px`;
+  svg.style.width = `${width * zoom}px`;
+  svg.style.height = `${height * zoom}px`;
+  line.setAttribute('x1', String(segment.x1 - minX));
+  line.setAttribute('y1', String(segment.y1 - minY));
+  line.setAttribute('x2', String(segment.x2 - minX));
+  line.setAttribute('y2', String(segment.y2 - minY));
+  line.setAttribute('stroke', 'transparent');
+  return true;
+}
+
+/** Subtle secondary source indicator: thin dashed ring in the shared border color. */
+function createFocusSourceElement(annotation) {
+  const element = document.createElement('div');
+  element.className = 'annotation-focus focus-source';
+  element.dataset.annotationId = annotation.id ?? '';
+  return element;
+}
+
+/** Strong primary callout: canvas + solid rim; handles are created once and shown/hidden. */
+function createFocusCalloutElement(annotation, visible, zoom, { selected = false } = {}) {
+  const editable = selected && annotationIsFullyVisible(annotation, visible) && !cropModeActive();
+  const element = document.createElement('div');
+  element.className = `annotation-focus focus-callout${selected ? ' is-selected' : ''}`;
+  element.dataset.annotationId = annotation.id;
+  const canvas = document.createElement('canvas');
+  canvas.className = 'focus-canvas';
+  const rim = document.createElement('div');
+  rim.className = 'focus-rim';
+  element.append(canvas, rim);
+  for (const handle of HANDLES) {
+    const grip = document.createElement('span');
+    grip.className = `crop-handle annotation-handle handle-${handle}`;
+    grip.dataset.annotationHandle = handle;
+    grip.hidden = !editable;
+    element.append(grip);
+  }
+  rim.style.setProperty('--annotation-stroke-color', annotation.style.borderColor);
+  rim.style.setProperty('--annotation-stroke-width', `${annotation.style.strokeWidth}px`);
+  applyFocusCalloutPresentation(element, annotation, visible, zoom, { selected, editable });
+  return element;
+}
+
+/**
+ * One stable shell per committed Focus Zoom: derived connector first, then the
+ * source indicator, then the callout — so the connector never covers callout
+ * content and ordinary annotations still render above the whole group.
+ */
+function createFocusZoomElements(annotation, visible, zoom, draft = false) {
+  if (draft || !Number.isFinite(annotation.calloutX) || !(annotation.calloutDiameter > 0)) {
+    return createDraftFocusZoomElements(annotation, visible, zoom);
+  }
+  const selected = annotation.id === editorViewState.selectionId;
+  const shell = document.createElement('div');
+  shell.className = `focus-shell${selected ? ' is-selected' : ''}`;
+  shell.dataset.focusAnnotationId = annotation.id;
+  const connector = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  // SVG elements have a read-only className; the class attribute must be set.
+  connector.setAttribute('class', 'focus-connector');
+  connector.setAttribute('aria-hidden', 'true');
+  connector.append(document.createElementNS('http://www.w3.org/2000/svg', 'line'));
+  const source = createFocusSourceElement(annotation);
+  const callout = createFocusCalloutElement(annotation, visible, zoom, { selected });
+  shell.append(connector, source, callout);
+  applyFocusConnectorPresentation(connector, annotation, visible, zoom);
+  applyFocusSourcePresentation(source, annotation, visible, zoom, { selected });
+  applyFocusCalloutPresentation(callout, annotation, visible, zoom, { selected, editable: selected && annotationIsFullyVisible(annotation, visible) && !cropModeActive() });
+  return shell;
+}
+
+// Creation draft: a lightweight dashed lens only; no callout or connector yet.
+function createDraftFocusZoomElements(annotation, visible, zoom) {
+  const fragment = document.createDocumentFragment();
+  const element = createFocusSourceElement(annotation);
+  element.classList.add('is-draft');
+  applyFocusSourcePresentation(element, annotation, visible, zoom);
+  fragment.append(element);
+  return fragment;
+}
+
+/**
+ * In-place geometry update for one stable Focus Zoom shell. This is the
+ * pointermove hot path: styles, canvas pixels, connector endpoints, and
+ * handle visibility update without recreating any node.
+ */
+function applyFocusShellPresentation(shell, annotation, visible, zoom, { selected = false, editable = false, repaintCanvas = true } = {}) {
+  const source = shell.querySelector('.focus-source');
+  const callout = shell.querySelector('.focus-callout');
+  applyFocusConnectorPresentation(shell.querySelector('.focus-connector'), annotation, visible, zoom);
+  applyFocusSourcePresentation(source, annotation, visible, zoom, { selected });
+  applyFocusCalloutPresentation(callout, annotation, visible, zoom, { selected, editable, repaintCanvas });
+  shell.classList.toggle('is-selected', selected);
 }
 
 function createTextElement(annotation, visible, zoom, draft) {
@@ -921,10 +1241,100 @@ function renderPrivacyAnnotationInteraction(interaction) {
   return true;
 }
 
+/**
+ * Live Focus Zoom interaction presentation on the stable shell captured at
+ * pointerdown. Callout move/resize never touch sampled pixels (the sampler is
+ * not invoked); source move recomposes only the small lens region, coalesced
+ * to at most one composition per animation frame with the latest draft.
+ */
+function renderFocusZoomInteraction(interaction) {
+  if (!interaction || !interaction.kind.startsWith('focus-')) return false;
+  const zoom = currentZoom();
+  const visible = visibleSourceRect();
+  if (interaction.kind === 'focus-create') {
+    const element = [...els.annotationLayer.children].find((item) => item.dataset.annotationId === 'draft');
+    if (element) element.replaceWith(createAnnotationElement({ ...annotationDraft, id: 'draft' }, visible, zoom, true));
+    else renderAnnotations();
+    return true;
+  }
+  // The shell is a stable group captured/rebuilt by UI reconciliation; it
+  // survives every pointermove. Re-resolve by annotation id each call because
+  // reconciliation between events can replace the node (same policy as the
+  // privacy interaction path).
+  const presented = { ...interaction.initialRect, ...interaction.currentRect };
+  const shell = findFocusShell(interaction.id);
+  if (!shell?.isConnected) {
+    renderAnnotations();
+    return true;
+  }
+  if (interaction.kind === 'focus-move-callout') {
+    // Sampled pixels and the canvas bitmap are unchanged by a pure move:
+    // geometry, connector, and handles update in place with zero repaints.
+    applyFocusShellPresentation(shell, presented, visible, zoom, { selected: true, editable: true, repaintCanvas: false });
+    return true;
+  }
+  if (interaction.kind === 'focus-resize') {
+    // Diameter changed: the cached sample is still valid (no recomposition)
+    // but the canvas MUST rescale it to the new bitmap size.
+    applyFocusShellPresentation(shell, presented, visible, zoom, { selected: true, editable: true, repaintCanvas: true });
+    return true;
+  }
+  // Source move: geometry updates immediately; PIXELS update in the coalesced
+  // rAF frame, which composes the new privacy-safe sample once per animation
+  // frame (latest draft only) and repaints the stable canvas with it. The
+  // sync path must NOT paint here: painting per event would recompose from
+  // each event's rounded draft lens (per-event sampler work).
+  applyFocusShellPresentation(shell, presented, visible, zoom, { selected: true, editable: true, repaintCanvas: false });
+  scheduleFocusSourceRaster(interaction.id);
+  return true;
+}
+
+// ---- Stage 11 source-move raster scheduling ---------------------------------
+// At most one privacy-safe composition per animation frame while dragging the
+// lens. `pendingFocusRaster` always holds the LATEST draft — intermediate
+// pointer positions are overwritten, never queued — and the frame callback
+// composes exactly once for whichever annotation moved last.
+
+let pendingFocusRaster = null;
+let focusRasterFrame = 0;
+
+function cancelPendingFocusSourceRaster() {
+  pendingFocusRaster = null;
+  if (focusRasterFrame) {
+    cancelAnimationFrame(focusRasterFrame);
+    focusRasterFrame = 0;
+  }
+}
+
+function flushPendingFocusSourceRaster() {
+  focusRasterFrame = 0;
+  const pending = pendingFocusRaster;
+  pendingFocusRaster = null;
+  if (!pending) return;
+  const doc = currentEditorDocument();
+  const annotation = doc.annotations.find((item) => item.id === pending.id);
+  if (!annotation) return;
+  const zoom = currentZoom();
+  // One composition (cache-guarded) plus one guarded repaint of the stable
+  // canvas with the NEW sample — this is the only place source-motion pixels
+  // reach the screen, so at most one of each happens per animation frame.
+  getFocusRegionPixels({ ...annotation, ...pending.currentRect });
+  const shell = findFocusShell(pending.id);
+  if (shell?.isConnected) {
+    applyFocusShellPresentation(shell, { ...annotation, ...pending.currentRect }, visibleSourceRect(), zoom, { selected: true, editable: true, repaintCanvas: true });
+  }
+}
+
+function scheduleFocusSourceRaster(id) {
+  pendingFocusRaster = { id, currentRect: annotationInteraction?.id === id ? annotationInteraction.currentRect : null };
+  if (!focusRasterFrame) focusRasterFrame = requestAnimationFrame(flushPendingFocusSourceRaster);
+}
+
 function renderAnnotationInteraction() {
   const interaction = annotationInteraction;
   if (!interaction) return;
   if (renderPrivacyAnnotationInteraction(interaction)) return;
+  if (renderFocusZoomInteraction(interaction)) return;
   const selected = selectedAnnotation();
   const visible = visibleSourceRect();
   const zoom = currentZoom();
@@ -953,6 +1363,7 @@ function startEditorInteraction(event) {
   else if (arrowModeActive()) startArrowInteraction(event);
   else if (markerModeActive()) placeMarker(event);
   else if (textModeActive()) startTextCreation(event);
+  else if (focusModeActive()) startFocusZoomInteraction(event);
   else startSelectInteraction(event);
 }
 
@@ -968,6 +1379,18 @@ function continueEditorInteraction(event) {
     }
   }
   else if (annotationInteraction) continueAnnotationInteraction(event);
+}
+
+// Stage 11 Focus Zoom creation: drag a square source lens; on release the callout
+// is auto-placed at default magnification and the object is selected. A tiny
+// click-like gesture deterministically creates the default-size lens instead.
+function startFocusZoomInteraction(event) {
+  event.preventDefault();
+  const point = sourcePointFromOverlay(event, { round: false });
+  annotationDraft = { type: FOCUS_ZOOM_ANNOTATION_TYPE, ...normalizeFocusSourceSquare(point, point, visibleSourceRect()), style: toolDefaultFor(toolDefaults, TOOL.FOCUS_ZOOM) };
+  annotationInteraction = { kind: 'focus-create', start: point, pointerId: event.pointerId };
+  captureEditorPointer(event.pointerId);
+  renderAnnotations();
 }
 
 function endEditorInteraction(event, cancelled) {
@@ -1182,6 +1605,28 @@ function startSelectInteraction(event) {
   const endpoint = endpointElement?.dataset.arrowHandle ?? endpointElement?.dataset.lineHandle;
   const handle = event.target.closest('[data-annotation-handle]')?.dataset.annotationHandle;
   const textHandle = event.target.closest('[data-text-handle]')?.dataset.textHandle;
+  // Stage 11: the callout claims every pointer inside it; the source lens stays
+  // draggable wherever the callout does not cover it.
+  if (annotation.type === FOCUS_ZOOM_ANNOTATION_TYPE) {
+    const calloutElement = event.target.closest('.focus-callout');
+    const sourceElement = event.target.closest('.focus-source');
+    if (calloutElement) {
+      annotationInteraction = handle
+        ? { kind: 'focus-resize', id, handle, start: point, initialRect: annotation, currentRect: {}, pointerId: event.pointerId }
+        : { kind: 'focus-move-callout', id, start: point, initialRect: annotation, currentRect: {}, pointerId: event.pointerId };
+      captureEditorPointer(event.pointerId);
+      updateEditorUi();
+      return;
+    }
+    if (sourceElement && !handle) {
+      annotationInteraction = { kind: 'focus-move-source', id, start: point, initialRect: annotation, currentRect: {}, pointerId: event.pointerId };
+      captureEditorPointer(event.pointerId);
+      updateEditorUi();
+      return;
+    }
+    updateEditorUi();
+    return;
+  }
   if (annotation.type === TEXT_ANNOTATION_TYPE && !textHandle) {
     const now = performance.now();
     if (pendingTextPointer?.id === id && now - pendingTextPointer.time < 550 && Math.hypot(point.x - pendingTextPointer.start.x, point.y - pendingTextPointer.start.y) < 8) {
@@ -1205,13 +1650,21 @@ function startSelectInteraction(event) {
   if ([BLUR_ANNOTATION_TYPE, PIXELATE_ANNOTATION_TYPE, REDACT_ANNOTATION_TYPE].includes(annotation.type)) {
     annotationInteraction.privacyPresentation = findPrivacyPresentation(id);
   }
+  if (annotation.type === FOCUS_ZOOM_ANNOTATION_TYPE) {
+    // Warm the privacy-safe sample once at pointerdown so the first move frame
+    // reuses it instead of composing mid-gesture.
+    getFocusRegionPixels(annotation);
+  }
 }
 
 function continueAnnotationInteraction(event) {
   if (event.pointerId !== annotationInteraction.pointerId) return;
   const point = sourcePointFromOverlay(event, { round: false });
   const visible = visibleSourceRect();
-  if (annotationInteraction.kind === 'create') {
+  if (annotationInteraction.kind === 'focus-create') {
+    const square = normalizeFocusSourceSquare(annotationInteraction.start, point, visible);
+    annotationDraft = { ...annotationDraft, sourceX: square.x, sourceY: square.y, sourceSize: square.width };
+  } else if (annotationInteraction.kind === 'create') {
     annotationDraft = annotationDraft.type === ARROW_ANNOTATION_TYPE || annotationDraft.type === LINE_ANNOTATION_TYPE
       ? { ...annotationDraft, x2: point.x, y2: point.y }
       : { ...annotationDraft, ...normalizeSourceRect(annotationInteraction.start, point, visible, { round: false }) };
@@ -1231,6 +1684,17 @@ function continueAnnotationInteraction(event) {
         : moveSourceRect(current, delta, visible, { round: false });
   } else if (annotationInteraction.kind === 'text-resize') {
     annotationInteraction.currentRect = resizeTextBox(annotationInteraction.initialRect, annotationInteraction.side, point, visible, { round: false });
+  } else if (annotationInteraction.kind === 'focus-move-source') {
+    // Source move: the lens geometry changes, so the privacy-safe sample is
+    // recomposed — but only here, coalesced per animation frame by
+    // renderFocusZoomInteraction. The callout fields stay untouched.
+    annotationInteraction.currentRect = {
+      ...moveFocusSource(annotationInteraction.initialRect, { x: point.x - annotationInteraction.start.x, y: point.y - annotationInteraction.start.y }, visible),
+    };
+  } else if (annotationInteraction.kind === 'focus-move-callout') {
+    annotationInteraction.currentRect = moveFocusCallout(annotationInteraction.initialRect, { x: point.x - annotationInteraction.start.x, y: point.y - annotationInteraction.start.y }, visible);
+  } else if (annotationInteraction.kind === 'focus-resize') {
+    annotationInteraction.currentRect = resizeFocusCallout(annotationInteraction.initialRect, annotationInteraction.handle, point, visible, { round: false });
   } else if (annotationInteraction.kind === 'endpoint') {
     annotationInteraction.currentRect = annotationInteraction.initialRect.type === LINE_ANNOTATION_TYPE
       ? moveLineEndpoint(annotationInteraction.initialRect, annotationInteraction.endpoint, point, visible, { round: false })
@@ -1253,8 +1717,47 @@ function endAnnotationInteraction(event, cancelled) {
   const interaction = annotationInteraction;
   annotationInteraction = null;
   els.annotationLayer.querySelector('.annotation-privacy-selection.is-interacting')?.classList.remove('is-interacting');
-  if (cancelled) { annotationDraft = null; renderAnnotations(); return; }
-  if (interaction.kind === 'text-create') {
+  if (cancelled) {
+    annotationDraft = null;
+    clearFocusRegionCache();
+    cancelPendingFocusSourceRaster();
+    renderAnnotations();
+    return;
+  }
+  if (interaction.kind === 'focus-create') {
+    const visible = visibleSourceRect();
+    let sourceRect = { x: annotationDraft.sourceX, y: annotationDraft.sourceY, width: annotationDraft.sourceSize, height: annotationDraft.sourceSize };
+    annotationDraft = null;
+    // A click or very tiny drag deterministically creates the default lens
+    // centered on the pointer instead of silently doing nothing.
+    if (sourceRect.width < MIN_FOCUS_SOURCE_SIZE || sourceRect.height < MIN_FOCUS_SOURCE_SIZE) {
+      const size = Math.min(DEFAULT_FOCUS_SOURCE_SIZE, Math.max(MIN_FOCUS_SOURCE_SIZE, Math.floor(Math.min(visible.width, visible.height))));
+      sourceRect = {
+        x: Math.round(interaction.start.x) - Math.floor(size / 2),
+        y: Math.round(interaction.start.y) - Math.floor(size / 2),
+        width: size,
+        height: size,
+      };
+      sourceRect.x = Math.min(Math.max(sourceRect.x, visible.x), visible.x + visible.width - size);
+      sourceRect.y = Math.min(Math.max(sourceRect.y, visible.y), visible.y + visible.height - size);
+    }
+    const doc = currentEditorDocument();
+    const placement = placeFocusZoomCallout({ x: sourceRect.x, y: sourceRect.y, width: sourceRect.width, height: sourceRect.height }, DEFAULT_FOCUS_MAGNIFICATION, visible);
+    const id = `ann-${++annotationSequence}`;
+    const annotation = createFocusZoomAnnotation({
+      id,
+      sourceX: sourceRect.x,
+      sourceY: sourceRect.y,
+      sourceSize: sourceRect.width,
+      calloutX: placement.calloutX,
+      calloutY: placement.calloutY,
+      calloutDiameter: placement.calloutDiameter,
+      style: toolDefaultFor(toolDefaults, TOOL.FOCUS_ZOOM),
+    }, doc);
+    documentHistory = commitDocument(documentHistory, withAddedAnnotation(doc, annotation));
+    setSelection(id);
+    editorViewState = withActiveTool(editorViewState, TOOL.SELECT); // one-shot tool
+  } else if (interaction.kind === 'text-create') {
     const tiny = annotationDraft.width < MIN_TEXT_BOX_WIDTH || annotationDraft.height < 12;
     const provisional = tiny
       ? { ...annotationDraft, x: interaction.start.x, y: interaction.start.y, width: Math.min(DEFAULT_TEXT_BOX_WIDTH, visibleSourceRect().x + visibleSourceRect().width - interaction.start.x), height: DEFAULT_TEXT_BOX_HEIGHT }
@@ -1263,8 +1766,7 @@ function endAnnotationInteraction(event, cancelled) {
     annotationDraft = null;
     beginTextEdit({ ...draft, text: '', style: toolDefaultFor(toolDefaults, TEXT_ANNOTATION_TYPE) }, { creating: true });
     return;
-  }
-  if (interaction.kind === 'create') {
+  } else if (interaction.kind === 'create') {
     const draft = finalizeAnnotationDraft(annotationDraft);
     annotationDraft = null;
     if (isAnnotationDraftValid(draft)) {
@@ -1280,6 +1782,8 @@ function endAnnotationInteraction(event, cancelled) {
       documentHistory = commitDocument(documentHistory, withUpdatedAnnotation(currentEditorDocument(), interaction.id, finalized));
     }
   }
+  clearFocusRegionCache();
+  cancelPendingFocusSourceRaster();
   updateEditorUi();
 }
 
@@ -1289,6 +1793,8 @@ function cancelAnnotationInteraction() {
   }
   annotationInteraction = null;
   annotationDraft = null;
+  clearFocusRegionCache();
+  cancelPendingFocusSourceRaster();
   updateEditorUi();
 }
 
@@ -1297,6 +1803,17 @@ function finalizeAnnotationDraft(annotation) {
   if (annotation.type === ARROW_ANNOTATION_TYPE) return { ...annotation, ...finalizeArrow(annotation, imageBounds()) };
   if (annotation.type === MARKER_ANNOTATION_TYPE) return { ...annotation, ...clampMarkerCenter(annotation, annotation.style.radius, imageBounds()) };
   if (annotation.type === TEXT_ANNOTATION_TYPE) return { ...annotation, ...finalizeTextBox(annotation, imageBounds()) };
+  if (annotation.type === FOCUS_ZOOM_ANNOTATION_TYPE) {
+    return {
+      type: FOCUS_ZOOM_ANNOTATION_TYPE,
+      sourceX: Math.round(annotation.sourceX),
+      sourceY: Math.round(annotation.sourceY),
+      sourceSize: Math.round(annotation.sourceSize),
+      calloutX: Math.round(annotation.calloutX),
+      calloutY: Math.round(annotation.calloutY),
+      calloutDiameter: Math.round(annotation.calloutDiameter),
+    };
+  }
   return { ...annotation, ...finalizeSourceRect(annotation, imageBounds()) };
 }
 
@@ -1309,6 +1826,8 @@ function isAnnotationDraftValid(annotation) {
       ? true
       : annotation.type === TEXT_ANNOTATION_TYPE
         ? hasMeaningfulText(annotation.text)
+      : annotation.type === FOCUS_ZOOM_ANNOTATION_TYPE
+        ? true
       : isSourceRectValid(annotation, imageBounds(), MIN_RECTANGLE_SIZE);
 }
 
@@ -1322,6 +1841,7 @@ function createAnnotationFromDraft(annotation, doc) {
     case BLUR_ANNOTATION_TYPE: return createBlurAnnotation(annotation, doc);
     case PIXELATE_ANNOTATION_TYPE: return createPixelateAnnotation(annotation, doc);
     case REDACT_ANNOTATION_TYPE: return createRedactAnnotation(annotation, doc);
+    case FOCUS_ZOOM_ANNOTATION_TYPE: return createFocusZoomAnnotation(annotation, doc);
     default: throw new RangeError(`unsupported draft annotation type: ${annotation.type}`);
   }
 }
@@ -1340,10 +1860,69 @@ function renderEditedDocument({ document: doc }) {
   else context.drawImage(els.shot, 0, 0);
   const ordered = partitionAnnotationsForRender(doc.annotations);
   for (const annotation of ordered.privacy) drawPrivacyAnnotation(context, annotation, offsetX, offsetY);
+  // Stage 11: every Focus Zoom callout composes from the SAME privacy-safe
+  // sampler used by the live preview (raw <img> + replayed renderPrivacyPixels),
+  // so a later callout can never magnify an earlier one and privacy can never
+  // be bypassed. Ordinary annotations stay sharp above all callouts.
+  for (const annotation of ordered.focusZoom) drawFocusZoomAnnotation(context, annotation, offsetX, offsetY);
   for (const annotation of ordered.content) drawAnnotation(context, annotation, offsetX, offsetY);
   const flattenedDataUrl = canvas.toDataURL('image/png');
   canvas.width = canvas.height = 0;
   return { dataUrl: flattenedDataUrl, rendered: true };
+}
+
+/** Flattened Focus Zoom: circle-clipped magnified privacy-safe lens plus the
+ * exported circular source indicator. Selection chrome is never drawn here. */
+function drawFocusZoomAnnotation(context, annotation, offsetX, offsetY) {
+  const lens = focusLensRect(annotation);
+  const pixels = composeFocusRegionPixelsFor(annotation);
+  const scratch = document.createElement('canvas');
+  scratch.width = lens.width;
+  scratch.height = lens.height;
+  scratch.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(pixels), lens.width, lens.height), 0, 0);
+  const centerX = annotation.calloutX - offsetX + annotation.calloutDiameter / 2;
+  const centerY = annotation.calloutY - offsetY + annotation.calloutDiameter / 2;
+  const radius = Math.max(0.5, (annotation.calloutDiameter - annotation.style.strokeWidth) / 2);
+  // Derived connector first: it must never cover callout or source rims, and
+  // overlapping circles simply omit it (same geometry as the live preview).
+  const segment = focusZoomConnectorSegment(annotation);
+  if (segment) {
+    context.save();
+    context.globalAlpha = FOCUS_CONNECTOR_ALPHA;
+    context.strokeStyle = annotation.style.borderColor;
+    context.lineWidth = Math.max(1, Math.min(annotation.style.strokeWidth, 2));
+    context.beginPath();
+    context.moveTo(segment.x1 - offsetX, segment.y1 - offsetY);
+    context.lineTo(segment.x2 - offsetX, segment.y2 - offsetY);
+    context.stroke();
+    context.restore();
+  }
+  // Subtle secondary source indicator: thin dashed ring in the shared border
+  // color so viewers can still locate the magnified region.
+  context.save();
+  context.globalAlpha = FOCUS_SOURCE_RING_ALPHA;
+  context.strokeStyle = annotation.style.borderColor;
+  context.setLineDash([4, 4]);
+  context.lineWidth = Math.max(1, annotation.style.strokeWidth * 0.5);
+  context.beginPath();
+  context.arc(lens.x - offsetX + lens.width / 2, lens.y - offsetY + lens.height / 2, Math.max(0.5, (lens.width - annotation.style.strokeWidth * 0.5) / 2), 0, Math.PI * 2);
+  context.stroke();
+  context.restore();
+  context.save();
+  context.beginPath();
+  context.arc(centerX, centerY, radius, 0, Math.PI * 2);
+  context.closePath();
+  context.clip();
+  context.drawImage(scratch, annotation.calloutX - offsetX, annotation.calloutY - offsetY, annotation.calloutDiameter, annotation.calloutDiameter);
+  context.restore();
+  context.save();
+  context.beginPath();
+  context.arc(centerX, centerY, Math.max(0.5, (annotation.calloutDiameter - annotation.style.strokeWidth) / 2), 0, Math.PI * 2);
+  context.strokeStyle = annotation.style.borderColor;
+  context.lineWidth = annotation.style.strokeWidth;
+  context.stroke();
+  context.restore();
+  scratch.width = scratch.height = 0;
 }
 
 function drawPrivacyAnnotation(context, annotation, offsetX, offsetY) {

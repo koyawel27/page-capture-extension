@@ -365,6 +365,78 @@ body {
   display: block;
 }
 
+/* Stage 11 Focus Zoom: one stable shell per annotation holds the derived
+   connector SVG, the subtle source indicator, and the strong circular callout.
+   The shell is a positioned group so pointermove updates children in place. */
+.focus-shell {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.focus-connector {
+  position: absolute;
+  display: block;
+  overflow: visible;
+  /* Visual-only association line: never draggable or selectable. */
+  pointer-events: none;
+}
+
+.focus-connector line {
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+  stroke-linecap: round;
+  opacity: 0.55;
+}
+
+.annotation-focus {
+  position: absolute;
+  overflow: visible;
+  pointer-events: auto;
+}
+
+/* Secondary source indicator: thin dashed ring in the shared border color at
+   reduced opacity — clearly subordinate to the callout rim. */
+.annotation-focus.focus-source {
+  border-radius: 50%;
+  border: 1px dashed var(--annotation-stroke-color, #2563eb);
+  border-width: max(1px, calc(var(--annotation-stroke-width, 4px) * 0.5));
+  opacity: 0.55;
+  cursor: move;
+}
+
+.annotation-focus.focus-callout {
+  cursor: move;
+}
+
+.focus-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  display: block;
+}
+
+.focus-rim {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: var(--annotation-stroke-width, 2px) solid var(--annotation-stroke-color, #2563eb);
+  pointer-events: none;
+}
+
+.annotation-focus.is-selected {
+  outline: 1px solid #fbbf24;
+  outline-offset: 3px;
+}
+
+.annotation-focus.is-draft .focus-source {
+  border-style: dashed;
+  opacity: 0.85;
+}
+
 .annotation-rectangle.is-selected,
 .annotation-ellipse.is-selected,
 .annotation-highlight.is-selected,

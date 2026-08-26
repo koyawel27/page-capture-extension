@@ -137,6 +137,12 @@ applicable.
     only their local preview/export region; Redact is the opaque replacement tool
     for flattened output. Because the editor keeps the original source immutable,
     Redact remains reversible inside the editor until Download/Copy.
+19. **Focus Zoom's source-region dashed ring has low contrast on white/light
+    screenshot backgrounds** (owner feedback, M-37 acceptance, 2026-08-26). It is
+    intentionally styled secondary so it never competes with the magnified
+    callout; the owner accepted Stage 11 with this noted. Improving its
+    visibility is DEFERRED to the consolidated minor UI/visual polish pass — do
+    not fix piecemeal before then. Non-blocking by owner decision.
 
 ## Not-yet-tested (owner/manual gaps)
 

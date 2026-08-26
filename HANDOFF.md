@@ -1,11 +1,12 @@
 # HANDOFF
 
 Read this first. Written so a fresh engineering session (human or AI) can continue
-without any prior conversation. Last updated: 2026-08-25. Stages 1–9 are
-owner-accepted (M-34/M-35, real Google Chrome), and **Stage 10 Capture & Editor
-Hardening** is also owner-accepted (M-36, real Google Chrome, 2026-08-25); the
-Stage 9 commit and the follow-on Stage 10 changes remain intentionally
-uncommitted (no commit has been made).
+without any prior conversation. Last updated: 2026-08-26. Stages 1–10 are
+owner-accepted in real Google Chrome (M-34/M-35/M-36), and **Stage 11 Focus
+Zoom** is also owner-accepted (M-37 PASS: all gestures smooth, live magnified
+preview correct, Download/Copy verified); the Stage 9, Stage 10, and Stage 11
+changes were intentionally uncommitted through owner review and are committed
+at Stage 11 closure — see the git log for each stage's commit.
 
 **Phase A status: owner-accepted for the normal capture workflow.** Current full
 unit result: **139/139**. The latest complete E2E result is **35/35** (2026-08-25,
@@ -466,9 +467,127 @@ parts, the recommended complete-suite method), 24/24 focused Stage 10, syntax
 and `git diff --check` clean. Owner checks: M-36 PASSED in real Google Chrome
 (2026-08-25). Physical HiDPI/DPR > 1 remains unverified.
 
+### Stage 11 — Focus Zoom (owner-accepted in real Google Chrome, M-37 PASS; committed at Stage 11 closure)
+
+One new editor annotation: a circular magnifier callout. The document stores
+two independent integer source-pixel squares — the source lens
+(`sourceX/sourceY/sourceSize`) and the display callout
+(`calloutX/calloutY/calloutDiameter`) — and derives magnification as
+`calloutDiameter / sourceSize` (default 2×, clamped 1.25–8). No zoom value,
+shape field, connector, or raster is stored. The lens supports move only; the
+callout supports move plus eight-handle resize that stays square. Creation is a
+one-shot drag (dominant-extent square normalization; tiny clicks make a default
+84 px lens) with deterministic right→left→below→above→corner callout placement;
+the object is selected and the tool returns to Select.
+
+- **Privacy-safe sampling** (`editor-focus-sampler.js`, new module): a lens is
+  never composed from raw pixels or from another callout. The sampler takes
+  base bytes plus the document's privacy annotations and replays the SAME pure
+  `renderPrivacyPixels` transform per annotation over its own canonical
+  covering rect (identical inputs to the primary privacy presentation, so blur
+  boundaries and pixelate block phase match exactly), compositing in document
+  order. Preview and export share this single path.
+- **Render order** (`editor-render-order.js`) is now privacy → Focus Zoom →
+  normal annotations in both pipelines; ordinary annotations stay sharp above
+  callouts and are never magnified by them.
+- **Non-nesting**: because export never samples its own output canvas, a later
+  callout can never magnify an earlier one; insertion order cannot change what
+  a lens samples.
+- **Pristine lockout**: any Focus Zoom makes the document non-pristine, so
+  Download/Copy always use the edited renderer.
+- **Editor integration**: three-group partition, union lens+callout bounds for
+  crop visibility policy (no rebasing), one history entry per completed gesture,
+  session-only border color/thickness defaults with selected-object style edits
+  entering history, keyboard-reachable toolbar button between Text and Crop.
+- **New tests**: `tests/unit/editor-stage11-focus.test.js` includes mandatory
+  pixel proofs — opaque Redact through a lens at tolerance 0, byte-exact Blur
+  composition including boundary context outside naive intersections, Pixelate
+  block-phase parity for lenses starting mid-region, overlapping-privacy
+  document-order composition, structural refusal to compose non-privacy
+  annotations, and the pristine-bypass lockout. E2E scenario "stage11 focus
+  zoom" drives creation/placement/move/live-resize/Undo/Redo/Crop/Delete and
+  downloads an export whose circle samples must all be opaque redacted at
+  tolerance 0.
+
+**Owner-feedback refinement (candidate fix; uncommitted):** real-Chrome
+testing (2026-08-25) confirmed the feature works but Focus Zoom interaction
+itself lags clearly even when it is the only active tool, and asked for two
+UX refinements — a softer source indicator and visible lens↔callout pairing.
+Profiling the code paths confirmed the root cause: every pointermove rebuilt
+BOTH circle subtrees (canvas, rim, eight grips) via `replaceWith`, and lens
+moves additionally recomposed the privacy-safe region once per event (each
+rounded lens position produced a fresh cache key). The refinement introduces:
+
+- One stable `.focus-shell` group per annotation (derived connector SVG →
+  source indicator → callout with canvas/rim/handles). Pointermoves update
+  styles/canvas/handles in place; no subtree recreation mid-gesture.
+- Callout move/resize never invoke the privacy-safe sampler (the lens does
+  not change). Lens moves warm the sample at pointerdown and coalesce
+  recomposition to at most one per animation frame holding ONLY the latest
+  pointer draft; geometry still updates immediately and history stays
+  pointerup-only (one entry per gesture).
+- The composed-region cache is a bounded Map (8 entries) keyed by the shared
+  pure `focusRegionCacheKey` — lens geometry plus document-order privacy
+  state ONLY; callout position/diameter and border style cannot invalidate
+  it, and multiple lenses no longer evict each other within one render pass.
+- Source indicator restyled secondary (thin dashed ring, reduced alpha,
+  shared border color) in both editor and flattened export; the callout rim
+  keeps its solid prominence.
+- A derived connector joins the two circle circumferences along the center
+  line (S + dir·rSource → C − dir·rCallout), hidden when circles touch,
+  overlap, or share a center, drawn below the rims, included in exports,
+  excluded from hit-testing, and NEVER stored in the document model, history,
+  or any new persistent field. Multiple Focus Zooms each pair their own
+  lens/callout/connector inside their own shell.
+
+**Live-preview magnification fix (second owner finding, same candidate):
+after the performance work landed, the owner still saw an effectively
+TRANSPARENT live callout while export was correct.** Two causes were proven:
+(1) the interaction repaint flag had been inverted for source moves — pixels
+only reached the canvas inside requestAnimationFrame, which never fires for
+hidden pages and left stale interiors after interrupted sessions; and
+(2) recomposition and repaint were conflated into one cache decision, so a
+diameter change could skip the rescale while a fresh sample could skip its
+own paint. Fixes: SAMPLE CACHE KEY (lens geometry + privacy state) and
+PRESENTATION PAINT STATE (`focusPaintState`: sample stamp + bitmap size) are
+now separate — diameter always rescales the cached sample, a new sample stamp
+always repaints even when geometry did not move, callout position repaints
+nothing, and the rAF flush explicitly composes once and paints the stable
+canvas. New E2E "stage11 focus magnification" reads the LIVE canvas bitmap:
+initial interior must be opaque, and with the lens parked on a fixture
+sentinel the black stripe must occupy roughly twice its unmagnified share of
+the callout (genuine 2×), excluding both pass-through (~half) and transparent
+(~0%). Behavior counters now track `focusCanvasPaints` alongside compositions:
+callout move = 0/0, resize = 0 recompositions + ≥1 guarded repaint, source
+move = rAF-deferred composition + post-release repaint, all without subtree
+recreation.
+
+**Owner acceptance (M-37 PASS, real Google Chrome):** the owner retested after
+the live-preview fix and PASSED every area — creation, live magnified preview,
+callout movement, callout resize, source movement, performance/smoothness,
+connector behavior, multiple Focus Zoom annotations, privacy-safe behavior,
+Download output, and Copy output. Both earlier findings (interaction lag;
+transparent live callout) are resolved. Stage 11 is accepted. One minor visual
+polish item is explicitly deferred as non-blocking: the source-region dashed
+ring can be difficult to see on white/light screenshot backgrounds; improve its
+contrast/visibility later in the consolidated minor UI/visual polish pass,
+without making it compete visually with the magnified callout. It is recorded
+in `KNOWN_ISSUES.md` and must not be fixed piecemeal before that pass.
+Physical HiDPI/DPR > 1 remains unverified.
+
+Fresh totals for the refinement candidate: 157+4=161/161 unit, 36+1=37/37
+complete E2E (six fresh-browser parts; the new part is "stage11 focus
+magnification"), both focused Stage 11 E2E scenarios PASS, syntax checks and
+`git diff --check` clean. Two earlier complete runs hit unrelated Stage 10
+capture-timing flakes in part 4 (a different scenario each time; both pass in
+isolation and in later clean runs) — noted for honesty, not worked around.
+Final closure run results are recorded in `TEST_MATRIX.md`; owner checks:
+M-37 PASSED in real Google Chrome (see M-37 in `TEST_MATRIX.md` for the full
+acceptance checklist).
+
 ## Files to read first (in order)
 
-1. `HANDOFF.md` (this file) → `PROJECT_BRIEF.md` → `DECISIONS.md` (D001–D035)
+1. `HANDOFF.md` (this file) → `PROJECT_BRIEF.md` → `DECISIONS.md` (D001–D036)
 2. `CAPTURE_ENGINE_SPEC.md` → `src/background/capture-job.js`
 3. `src/content/capture-bridge.js` → `src/background/stitcher.js`
 4. `src/background/capture-store.js` → `src/preview/preview.js` → `src/preview/editor-document.js` → `src/preview/editor-geometry.js`

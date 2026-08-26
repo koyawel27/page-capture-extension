@@ -60,6 +60,11 @@ function annotationsEqual(a, b) {
     if (annotation.type === 'text') {
       return annotation.x === other.x && annotation.y === other.y && annotation.text === other.text && stylesEqual(annotation.style, other.style);
     }
+    if (annotation.type === 'focus-zoom') {
+      return annotation.sourceX === other.sourceX && annotation.sourceY === other.sourceY && annotation.sourceSize === other.sourceSize
+        && annotation.calloutX === other.calloutX && annotation.calloutY === other.calloutY && annotation.calloutDiameter === other.calloutDiameter
+        && stylesEqual(annotation.style, other.style);
+    }
     return annotation.x === other.x && annotation.y === other.y && annotation.width === other.width && annotation.height === other.height && stylesEqual(annotation.style, other.style);
   });
 }

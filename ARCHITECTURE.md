@@ -48,8 +48,9 @@ flowchart LR
 | `src/preview/editor-view-state.js` | extension page + Node tests | Ephemeral fit/zoom, active-tool, selection, and pointer-draft state, separate from the document |
 | `src/preview/editor-geometry.js` | extension page + Node tests | Central image-pixel ↔ viewport coordinate transforms plus normalized/clamped source-geometry move/resize math for boxes, Ellipses, Line/Arrow endpoints, markers, and Text anchors/bounds |
 | `src/preview/editor-export.js` | extension page + Node tests | Export boundary; pristine documents return the original PNG data URL without decode/canvas work; any crop or annotation delegates to one flattened renderer |
+| `src/preview/editor-focus-sampler.js` | extension page + Node tests | Stage 11 privacy-safe Focus Zoom region composition; replays the shared privacy renderer per annotation-aligned rect so Blur/Pixelate/Redact can never be bypassed through a lens and no callout can magnify another |
 | `src/preview/editor-privacy-renderer.js` | extension page + Node tests | Pure local RGBA Blur, Pixelate, and opaque Redact transforms used by preview and export; never mutates captured source pixels |
-| `src/preview/editor-render-order.js` | extension page + Node tests | Stable privacy-before-normal annotation partition shared by preview and flattened export |
+| `src/preview/editor-render-order.js` | extension page + Node tests | Stable three-group partition: privacy first, Stage 11 Focus Zoom second, normal annotations last; insertion order preserved within each group |
 | `src/shared/messages.js` | all extension contexts | Message type constants |
 | `src/shared/capture-plan.js` | SW + Node tests | Pure planning math (scroll targets, canvas size, limits) |
 | `src/shared/errors.js` | all | `CaptureError` taxonomy + user-facing messages + Chrome error classifiers |
@@ -197,3 +198,57 @@ top-left, and later editor Crop can only further crop that source.
 During Blur/Pixelate interaction, the local privacy raster may be replaced but its
 editor-only selected outline/handles are retained in a separate elevated DOM layer;
 that decoration is never part of flattened Download/Copy output.
+
+## Focus Zoom (Stage 11; implemented, automated coverage only)
+
+Focus Zoom is an editor annotation — not a capture mode and not browser/editor
+zoom. It stores two independent circles as integer source-pixel squares: the
+source lens (`sourceX/sourceY/sourceSize`) that is magnified, and the callout
+(`calloutX/calloutY/calloutDiameter`) that displays the magnified pixels.
+Magnification is derived geometry only — `calloutDiameter / sourceSize` (V1
+range 1.25–8, default 2) — so no zoom value exists that can fall out of sync.
+The lens supports move only; the callout supports move plus eight-handle resize
+that stays square. A document containing any Focus Zoom is never pristine.
+
+Render order becomes source → privacy → Focus Zoom → normal annotations in both
+the DOM preview and the Canvas export (three-group partition). Ordinary
+annotations stay sharp above callouts and are never magnified by them.
+
+Privacy safety is structural, not conventional: a lens never samples raw
+pixels or another callout. `editor-focus-sampler.js` composes each lens region
+from base bytes plus the document's privacy annotations by replaying the SAME
+pure `renderPrivacyPixels` transform per annotation over its own canonical
+covering rect — identical inputs to the primary privacy presentation, so blur
+boundaries and pixelate block phase match exactly — then composites results in
+document order. Preview paints the live canvas from this composed buffer
+(ephemeral cache keyed on privacy state + lens geometry); export uses the same
+sampler path against the immutable `<img>` before any callout is drawn. The
+flattened output also draws an exported circular source indicator at reduced
+opacity; editor selection chrome is never exported. Crop never rebases Focus
+Zoom geometry, and `annotationBounds` is the union of lens + callout squares,
+following the established partially-hidden select-but-not-editable policy.
+
+Interaction model (owner-lag refinement): every committed Focus Zoom renders
+as ONE stable `.focus-shell` group — derived connector SVG, subtle dashed
+source indicator, then the solid-rimmed callout — and pointermove updates
+styles, canvas pixels, and handle visibility IN PLACE instead of replacing
+the subtree. Callout move/resize never resample (sampled pixels are
+unchanged); source moves recompose only the small lens region, coalesced to
+at most one composition per animation frame holding the latest pointer
+draft, with geometry still updating live and history committing once per
+gesture. The composed-region cache is a bounded Map keyed by the shared pure
+`focusRegionCacheKey` (lens geometry + document-order privacy state only).
+A straight circumference-to-circumference connector is derived on every
+render — never stored — and is omitted when the circles touch or overlap;
+it appears identically in the flattened export, where the source indicator
+is drawn as a thin dashed ring below the callout rim.
+
+Live-paint contract (owner transparency fix): recomposition (SAMPLE CACHE
+KEY: lens geometry + privacy state) and presentation painting
+(`focusPaintState`: sample stamp + bitmap size) are separate decisions.
+Diameter changes rescale the cached sample with zero recomposition; a new
+sample stamp always repaints even when geometry did not move; callout
+position never repaints; the rAF flush composes once per frame (latest
+draft) and explicitly paints the stable canvas; creation paints immediately.
+A dedicated E2E reads the live canvas bitmap to prove an opaque interior and
+genuine 2x magnification (sentinel stripe ≈ double its unmagnified share).

@@ -373,3 +373,70 @@ Append-only; never edit or delete an entry (supersede with a new entry instead).
   Alternatives: dimension-only checks, a boolean busy flag set after validation,
   worker-memory selection state, or release-on-tracking-eviction (all rejected: weaker
   identity guarantees, double-start window, stale status, or premature artifact loss).
+
+- **D036 — Focus Zoom stores two independent source-pixel circle squares and samples
+  only privacy-composed pixels.** The lens (`sourceX/sourceY/sourceSize`) and callout
+  (`calloutX/calloutY/calloutDiameter`) are independent semantic geometry in original
+  screenshot pixels; magnification is derived as `calloutDiameter / sourceSize`
+  (1.25–8, default 2) so no stored zoom can desync from geometry. Callout resize
+  normalizes to a square and clamps the diameter — the lens is never mutated to
+  satisfy the range. Lenses are composed exclusively through
+  `editor-focus-sampler.js`, which replays the shared pure `renderPrivacyPixels`
+  transform per privacy annotation over its own canonical covering rect (identical
+  inputs to the primary presentation, preserving blur boundaries and pixelate block
+  phase) and composites in document order; preview and export share this one path.
+  A lens therefore can never reveal raw pixels hidden by Blur/Pixelate/Redact and
+  can never magnify another callout (the sampler accepts only privacy types).
+  Render order is privacy → Focus Zoom → normal annotations; ordinary annotations
+  are never magnified. `annotationBounds` is the union of both squares so Crop
+  follows the established select-but-not-editable policy without rebasing.
+  Alternatives: storing an explicit zoom value, deriving the destination from the
+  source at fixed zoom, or sampling the export canvas per callout (all rejected:
+  over-constrained or conflicting geometry, unfittable callouts, and nested-callout
+  leakage respectively).
+
+- **D037 — Focus Zoom interaction renders through one stable shell with
+  derived-only connector geometry and per-frame source recomposition.** Owner
+  real-Chrome testing found heavy interaction lag rooted in per-pointermove
+  subtree replacement and per-event privacy recomposition of the lens region.
+  The fix keeps presentation DOM stable during gestures: each committed Focus
+  Zoom is one `.focus-shell` group (derived connector SVG → source indicator →
+  callout canvas/rim/handles) updated in place on pointermove; callout
+  move/resize never invokes the privacy-safe sampler because sampled pixels
+  cannot change; source moves warm the sample at pointerdown and coalesce
+  recomposition to at most one per animation frame holding only the latest
+  pointer draft, while geometry still updates immediately and history remains
+  one entry per completed gesture. The composed-region cache is bounded and
+  keyed exclusively by the shared pure `focusRegionCacheKey` (rounded lens
+  geometry + document-order privacy state), so callout position/diameter/style
+  changes cannot invalidate it, Undo/Redo-restored state does, and multiple
+  lenses do not evict each other within one render pass. A visual connector
+  between the two circle circumferences along the center line is DERIVED every
+  render from committed or live geometry and is NEVER stored in the document
+  model; it hides when circles touch/overlap/share a center, renders below the
+  rims, exports flattened, and is excluded from hit-testing. The exported
+  source indicator is deliberately secondary (thin dashed ring, reduced alpha).
+  Alternatives rejected: longer timeouts or pointerup-only visuals (hides
+  live frames), raw-pixel caching during drags (privacy hole), and stored
+  connector endpoints (new persistent geometry).
+
+- **D038 — Live callout painting separates SAMPLE CACHE identity from
+  PRESENTATION PAINT state.** After the performance refinement, owner real-
+  Chrome testing found the live callout effectively transparent while export
+  stayed correct. Root causes: source-move repaints were gated behind
+  requestAnimationFrame (which never fires for hidden pages, leaving stale or
+  empty interiors) and one cache decision controlled both recomposition and
+  repaint, so a diameter change could skip the rescale and a fresh sample
+  could skip its paint. The contract is now explicit: the sample cache key
+  covers only inputs that change sampled pixels (rounded lens geometry +
+  document-order privacy state), while `focusPaintState` per canvas tracks
+  the staged sample stamp plus bitmap size — diameter changes always rescale
+  the cached sample with zero recomposition, a changed sample stamp always
+  repaints even when geometry did not move, callout position never repaints,
+  and the rAF flush composes at most one latest-draft sample per frame and
+  then explicitly paints the stable canvas. The initial post-creation render
+  paints immediately without requiring any interaction. Export is untouched.
+  Alternatives rejected: repainting on every pointermove event (reintroduces
+  per-event sampler work via rounded draft lenses), keeping one combined
+  cache key (the proven defect), and CSS background pass-through as a lens
+  (never privacy-safe).

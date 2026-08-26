@@ -65,6 +65,21 @@ own image; the e2e harness's loopback server exists only in the test build.)
   uses an opaque Black or White replacement in flattened PNG/clipboard output, so the
   covered exported pixels do not contain original source pixels. It is still the
   user's responsibility to verify the final export before sharing.
+- Stage 11 Focus Zoom cannot bypass privacy effects. A lens never samples raw
+  screenshot pixels or another Focus Zoom; it is composed from base pixels plus
+  the document's privacy annotations by replaying the same pure renderer used
+  for the primary presentation, so Blur/Pixelate obscuration and opaque Redact
+  appear inside a lens exactly as they appear outside it. This invariant is
+  enforced structurally in `editor-focus-sampler.js` and proven by pixel-level
+  regression tests (Redact/Blur/Pixelate through a lens, overlapping regions,
+  and lens-over-callout non-nesting), including an end-to-end download decode
+  check at color tolerance zero. The interaction refinement preserves this
+  under load: the callout is privacy-safe DURING drags as well as after
+  release — source moves recompose the same privacy-safe composition (at most
+  once per animation frame, latest pointer draft), never sampling raw pixels
+  mid-gesture; the composed-region cache is invalidated by any privacy-state
+  or lens change and never by callout position/diameter; and connector/ring
+  rendering is derived geometry that cannot alter what a lens samples.
 
 ## Threat considerations
 

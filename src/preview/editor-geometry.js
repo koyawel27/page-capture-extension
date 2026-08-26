@@ -1,6 +1,7 @@
 // Single coordinate boundary for the editor. All future tool commands use
 // original image pixels; this module converts only at the display boundary.
 
+import { MIN_CALLOUT_DIAMETER, MIN_FOCUS_MAGNIFICATION, MAX_FOCUS_MAGNIFICATION } from './editor-document.js';
 import { MIN_TEXT_BOX_WIDTH, textBoxLayout } from './editor-text-layout.js';
 
 function finite(value, name) {
@@ -251,6 +252,18 @@ export function moveText(annotation, delta, bounds, { round = true } = {}) {
 
 /** Common source bounds for clipping, selection, and DOM placement. */
 export function annotationBounds(annotation) {
+  if (annotation?.type === 'focus-zoom') {
+    const source = { x: annotation.sourceX, y: annotation.sourceY, width: annotation.sourceSize, height: annotation.sourceSize };
+    const callout = { x: annotation.calloutX, y: annotation.calloutY, width: annotation.calloutDiameter, height: annotation.calloutDiameter };
+    const right = Math.max(source.x + source.width, callout.x + callout.width);
+    const bottom = Math.max(source.y + source.height, callout.y + callout.height);
+    return {
+      x: Math.min(source.x, callout.x),
+      y: Math.min(source.y, callout.y),
+      width: right - Math.min(source.x, callout.x),
+      height: bottom - Math.min(source.y, callout.y),
+    };
+  }
   if (annotation?.type === 'arrow' || annotation?.type === 'line') {
     const x = Math.min(annotation.x1, annotation.x2);
     const y = Math.min(annotation.y1, annotation.y2);
@@ -269,6 +282,174 @@ export function annotationBounds(annotation) {
 
 export function sourceRectsIntersect(a, b) {
   return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+}
+
+// ---- Focus Zoom (Stage 11) -------------------------------------------------
+// The lens and callout are circles represented by integer source-pixel squares.
+// Magnification is derived: calloutDiameter / sourceSize. Moves and resizes
+// always derive from the immutable pointer-down geometry.
+
+const FOCUS_PLACEMENT_GAP = 12;
+
+/** Move the source lens without touching the callout; clamped to bounds. */
+export function moveFocusSource(annotation, delta, bounds) {
+  const lens = moveSourceRect({ x: annotation.sourceX, y: annotation.sourceY, width: annotation.sourceSize, height: annotation.sourceSize }, delta, bounds);
+  return { sourceX: lens.x, sourceY: lens.y };
+}
+
+/** Move the callout without touching the source lens; clamped to bounds. */
+export function moveFocusCallout(annotation, delta, bounds) {
+  const callout = moveSourceRect({ x: annotation.calloutX, y: annotation.calloutY, width: annotation.calloutDiameter, height: annotation.calloutDiameter }, delta, bounds);
+  return { calloutX: callout.x, calloutY: callout.y };
+}
+
+/**
+ * Resize the callout through one of the eight named handles while keeping the
+ * final geometry a square (width = height = calloutDiameter). The dragged axis
+ * wins; its perpendicular mirrors so no ellipse can result. The source lens is
+ * never mutated here — magnification guardrails clamp the diameter instead.
+ */
+export function resizeFocusCallout(annotation, handle, point, bounds, { round = true } = {}) {
+  if (!annotation || typeof handle !== 'string') throw new RangeError('focus zoom resize needs an annotation and handle');
+  const region = normalizedBounds(bounds);
+  const p = clampSourcePoint(point, region, { round });
+  const left = annotation.calloutX;
+  const top = annotation.calloutY;
+  const right = left + annotation.calloutDiameter;
+  const bottom = top + annotation.calloutDiameter;
+  let nextLeft = left;
+  let nextTop = top;
+  let nextRight = right;
+  let nextBottom = bottom;
+  if (handle.includes('left')) nextLeft = Math.min(p.x, right - MIN_CALLOUT_DIAMETER);
+  if (handle.includes('right')) nextRight = Math.max(p.x, left + MIN_CALLOUT_DIAMETER);
+  if (handle.includes('top')) nextTop = Math.min(p.y, bottom - MIN_CALLOUT_DIAMETER);
+  if (handle.includes('bottom')) nextBottom = Math.max(p.y, top + MIN_CALLOUT_DIAMETER);
+
+  // Square normalization from the bounding box of the moved edges.
+  const x0 = Math.round(Math.min(nextLeft, nextRight));
+  const y0 = Math.round(Math.min(nextTop, nextBottom));
+  const side = Math.max(MIN_CALLOUT_DIAMETER, Math.round(Math.max(nextRight - nextLeft, nextBottom - nextTop)));
+  // Keep the anchored (non-dragged) corner/edge visually fixed where possible.
+  let anchorX = x0;
+  let anchorY = y0;
+  if (handle.includes('left')) anchorX = Math.round(nextRight) - side;
+  else if (!handle.includes('right')) anchorX = x0 + Math.floor((nextRight - nextLeft - side) / 2);
+  if (handle.includes('top')) anchorY = Math.round(nextBottom) - side;
+  else if (!handle.includes('bottom')) anchorY = y0 + Math.floor((nextBottom - nextTop - side) / 2);
+
+  // Magnification + image-bounds guardrail on the diameter only; the source
+  // lens is never mutated here.
+  const maximumByMagnification = annotation.sourceSize * MAX_FOCUS_MAGNIFICATION;
+  const minimumByMagnification = Math.ceil(annotation.sourceSize * MIN_FOCUS_MAGNIFICATION);
+  const diameter = Math.max(
+    MIN_CALLOUT_DIAMETER,
+    minimumByMagnification,
+    Math.min(side, maximumByMagnification),
+  );
+  // Bounds always win over the anchored corner once the final diameter is known.
+  const calloutX = Math.min(Math.max(anchorX, region.x), Math.max(region.x, region.x + region.width - diameter));
+  const calloutY = Math.min(Math.max(anchorY, region.y), Math.max(region.y, region.y + region.height - diameter));
+  return {
+    calloutX,
+    calloutY,
+    calloutDiameter: diameter,
+    sourceSize: annotation.sourceSize,
+    sourceX: annotation.sourceX,
+    sourceY: annotation.sourceY,
+  };
+}
+
+/**
+ * Deterministic callout auto-placement for creation at default magnification.
+ * Preference order: right → left → below → above → bottom-right fallback.
+ * Every candidate keeps the whole square inside bounds.
+ */
+export function placeFocusZoomCallout(sourceRect, magnification, bounds) {
+  if (!sourceRect || ![sourceRect.x, sourceRect.y, sourceRect.width].every(Number.isInteger)) {
+    throw new RangeError('sourceRect must be an integer source rect');
+  }
+  if (!(magnification > 0)) throw new RangeError('magnification must be > 0');
+  const region = normalizedBounds(bounds);
+  const diameter = focusZoomCalloutDiameterForSourceSize(sourceRect.width, magnification);
+  const centerVertical = sourceRect.y + Math.round((sourceRect.height - diameter) / 2);
+  const centerHorizontal = sourceRect.x + Math.round((sourceRect.width - diameter) / 2);
+  const candidates = [
+    { x: sourceRect.x + sourceRect.width + FOCUS_PLACEMENT_GAP, y: centerVertical },
+    { x: sourceRect.x - FOCUS_PLACEMENT_GAP - diameter, y: centerVertical },
+    { x: centerHorizontal, y: sourceRect.y + sourceRect.height + FOCUS_PLACEMENT_GAP },
+    { x: centerHorizontal, y: sourceRect.y - FOCUS_PLACEMENT_GAP - diameter },
+  ];
+  for (const candidate of candidates) {
+    if (candidate.x >= region.x && candidate.x + diameter <= region.x + region.width && candidate.y >= region.y && candidate.y + diameter <= region.y + region.height) {
+      return { calloutX: candidate.x, calloutY: candidate.y, calloutDiameter: diameter };
+    }
+  }
+  return {
+    calloutX: Math.max(region.x, region.x + region.width - diameter),
+    calloutY: Math.max(region.y, region.y + region.height - diameter),
+    calloutDiameter: diameter,
+  };
+}
+
+/** Default-magnification diameter for a source size, honoring the global minimum. */
+export function focusZoomCalloutDiameterForSourceSize(sourceSize, magnification) {
+  return Math.max(MIN_CALLOUT_DIAMETER, Math.round(sourceSize * magnification));
+}
+
+/**
+ * Derived source↔callout connector segment for one Focus Zoom: the straight
+ * line between the nearest points on the two circle circumferences along the
+ * center line. This is presentation-only geometry — never stored in the
+ * document; callers derive it from committed or live lens/callout squares on
+ * every render. Returns null when the circles touch, overlap, or share a
+ * center, because a meaningful exterior segment no longer exists there.
+ */
+const CONNECTOR_TOUCH_EPSILON = 0.5;
+
+export function focusZoomConnectorSegment(annotation) {
+  if (!annotation) return null;
+  const sourceRadius = annotation.sourceSize / 2;
+  const calloutRadius = annotation.calloutDiameter / 2;
+  if (!(sourceRadius > 0) || !(calloutRadius > 0)) return null;
+  const sx = annotation.sourceX + sourceRadius;
+  const sy = annotation.sourceY + sourceRadius;
+  const cx = annotation.calloutX + calloutRadius;
+  const cy = annotation.calloutY + calloutRadius;
+  const dx = cx - sx;
+  const dy = cy - sy;
+  const distance = Math.hypot(dx, dy);
+  if (distance <= sourceRadius + calloutRadius + CONNECTOR_TOUCH_EPSILON) return null;
+  const ux = dx / distance;
+  const uy = dy / distance;
+  return {
+    x1: sx + ux * sourceRadius,
+    y1: sy + uy * sourceRadius,
+    x2: cx - ux * calloutRadius,
+    y2: cy - uy * calloutRadius,
+  };
+}
+
+/**
+ * Normalize a two-point drag into an integer square source lens. The dominant
+ * extent wins and anchors at the drag origin, so all four drag directions are
+ * supported with one deterministic rule. Tiny gestures collapse to zero-size
+ * and are rejected by the caller as click-like.
+ */
+export function normalizeFocusSourceSquare(start, end, bounds) {
+  const region = normalizedBounds(bounds);
+  const a = clampSourcePoint(start, region);
+  const b = clampSourcePoint(end, region);
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const extent = Math.abs(dx) >= Math.abs(dy) ? Math.abs(dx) : Math.abs(dy);
+  const x = dragSign(dx) < 0 ? a.x - extent : a.x;
+  const y = dragSign(dy) < 0 ? a.y - extent : a.y;
+  return { x: Math.round(x), y: Math.round(y), width: extent, height: extent };
+}
+
+function dragSign(delta) {
+  return delta === 0 ? 1 : Math.sign(delta);
 }
 
 function clampSourcePoint(point, bounds, { round = true } = {}) {

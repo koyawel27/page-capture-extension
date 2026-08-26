@@ -47,6 +47,7 @@ export const TEXT_ANNOTATION_TYPE = 'text';
 export const BLUR_ANNOTATION_TYPE = 'blur';
 export const PIXELATE_ANNOTATION_TYPE = 'pixelate';
 export const REDACT_ANNOTATION_TYPE = 'redact';
+export const FOCUS_ZOOM_ANNOTATION_TYPE = 'focus-zoom';
 export const PRIVACY_ANNOTATION_TYPES = Object.freeze([
   BLUR_ANNOTATION_TYPE,
   PIXELATE_ANNOTATION_TYPE,
@@ -90,6 +91,15 @@ export const DEFAULT_TEXT_STYLE = Object.freeze({
 export const DEFAULT_BLUR_STYLE = Object.freeze({ strength: 8 });
 export const DEFAULT_PIXELATE_STYLE = Object.freeze({ blockSize: 16 });
 export const DEFAULT_REDACT_STYLE = Object.freeze({ color: '#000000' });
+/** Focus Zoom magnification is derived geometry: calloutDiameter / sourceSize. No zoom is stored. */
+export const MIN_FOCUS_MAGNIFICATION = 1.25;
+export const MAX_FOCUS_MAGNIFICATION = 8;
+export const DEFAULT_FOCUS_MAGNIFICATION = 2;
+/** The source lens and callout are circles represented by integer source-pixel squares. */
+export const MIN_FOCUS_SOURCE_SIZE = 24;
+export const DEFAULT_FOCUS_SOURCE_SIZE = 84;
+export const MIN_CALLOUT_DIAMETER = 48;
+export const DEFAULT_FOCUS_ZOOM_STYLE = Object.freeze({ borderColor: '#2563eb', strokeWidth: 4 });
 export const MIN_RECTANGLE_SIZE = 8;
 export const MIN_ELLIPSE_SIZE = MIN_RECTANGLE_SIZE;
 export const MIN_LINE_LENGTH = 8;
@@ -155,6 +165,11 @@ export function normalizeAnnotationStyle(type, style = {}) {
     case REDACT_ANNOTATION_TYPE:
       return freezeStyle({
         color: supportedRedactColor(style?.color, DEFAULT_REDACT_STYLE.color),
+      });
+    case FOCUS_ZOOM_ANNOTATION_TYPE:
+      return freezeStyle({
+        borderColor: supportedColor(style?.borderColor ?? style?.color, DEFAULT_FOCUS_ZOOM_STYLE.borderColor),
+        strokeWidth: supportedWidth(style?.strokeWidth, DEFAULT_FOCUS_ZOOM_STYLE.strokeWidth),
       });
     default: throw new RangeError(`unsupported annotation type: ${type}`);
   }
@@ -261,6 +276,34 @@ export function createPixelateAnnotation({ id, x, y, width, height, style = DEFA
 
 export function createRedactAnnotation({ id, x, y, width, height, style = DEFAULT_REDACT_STYLE }, document) {
   return createPrivacyAnnotation({ id, x, y, width, height, style }, document, REDACT_ANNOTATION_TYPE, 'redact');
+}
+
+/**
+ * Focus Zoom stores two independent circle squares in original source pixels:
+ * the magnified source lens and the callout that displays it. Magnification is
+ * always derived (calloutDiameter / sourceSize); no zoom value exists here.
+ */
+export function createFocusZoomAnnotation({ id, sourceX, sourceY, sourceSize, calloutX, calloutY, calloutDiameter, style = DEFAULT_FOCUS_ZOOM_STYLE }, document) {
+  if (typeof id !== 'string' || !id.trim()) throw new RangeError('annotation id must be a non-empty string');
+  const lens = freezeSourceRect({ x: sourceX, y: sourceY, width: sourceSize, height: sourceSize }, document, 'source lens');
+  const callout = freezeSourceRect({ x: calloutX, y: calloutY, width: calloutDiameter, height: calloutDiameter }, document, 'callout');
+  if (lens.width < MIN_FOCUS_SOURCE_SIZE) throw new RangeError(`focus zoom source must be at least ${MIN_FOCUS_SOURCE_SIZE}px`);
+  if (callout.width < MIN_CALLOUT_DIAMETER) throw new RangeError(`focus zoom callout must be at least ${MIN_CALLOUT_DIAMETER}px`);
+  const magnification = callout.width / lens.width;
+  if (magnification < MIN_FOCUS_MAGNIFICATION || magnification > MAX_FOCUS_MAGNIFICATION) {
+    throw new RangeError(`focus zoom magnification must stay between ${MIN_FOCUS_MAGNIFICATION} and ${MAX_FOCUS_MAGNIFICATION}`);
+  }
+  return Object.freeze({
+    id,
+    type: FOCUS_ZOOM_ANNOTATION_TYPE,
+    sourceX: lens.x,
+    sourceY: lens.y,
+    sourceSize: lens.width,
+    calloutX: callout.x,
+    calloutY: callout.y,
+    calloutDiameter: callout.width,
+    style: normalizeAnnotationStyle(FOCUS_ZOOM_ANNOTATION_TYPE, style),
+  });
 }
 
 /** The next marker number never renumbers existing document objects. */
@@ -403,6 +446,7 @@ function freezeAnnotation(annotation, document) {
     case BLUR_ANNOTATION_TYPE: return createBlurAnnotation(annotation, document);
     case PIXELATE_ANNOTATION_TYPE: return createPixelateAnnotation(annotation, document);
     case REDACT_ANNOTATION_TYPE: return createRedactAnnotation(annotation, document);
+    case FOCUS_ZOOM_ANNOTATION_TYPE: return createFocusZoomAnnotation(annotation, document);
     default: throw new RangeError(`unsupported annotation type: ${annotation?.type}`);
   }
 }
