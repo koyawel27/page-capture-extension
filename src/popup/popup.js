@@ -4,10 +4,43 @@
 import { MSG, MODE } from '../shared/messages.js';
 import { analyzePageUrl } from '../shared/pages.js';
 
+import { clearAppTab, getRegisteredAppTab } from '../guide/guide-tab-registry.js';
+
 const btnFull = document.getElementById('btn-fullpage');
 const btnVisible = document.getElementById('btn-visible');
 const btnArea = document.getElementById('btn-area');
+const btnGuides = document.getElementById('btn-guides');
 const statusEl = document.getElementById('status');
+
+// Navigation-only entry into Guide Creator (M-G2): focus the registered
+// Guide Creator tab when it still exists, otherwise create the page. The
+// registry is session-only and validated here with chrome.tabs.get() before
+// use, so a stale record is harmless. Focusing preserves whatever view the
+// app is in (My Guides or a workspace); this control gains no guide-aware
+// capture behavior in this milestone.
+async function openGuides() {
+  try {
+    const record = await getRegisteredAppTab();
+    if (record) {
+      const tab = await chrome.tabs.get(record.tabId).catch(() => null);
+      if (tab) {
+        await chrome.tabs.update(record.tabId, { active: true }).catch(() => {});
+        if (typeof tab.windowId === 'number') {
+          await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+        }
+        window.close();
+        return;
+      }
+      await clearAppTab(record.tabId); // stale registration
+    }
+    chrome.tabs.create({ url: chrome.runtime.getURL('src/guide/guide.html') });
+    window.close();
+  } catch (error) {
+    console.error('[PageCapture popup] could not open Guides:', error);
+  }
+}
+
+btnGuides.addEventListener('click', openGuides);
 
 function showStatus(text, { error = false } = {}) {
   statusEl.hidden = false;

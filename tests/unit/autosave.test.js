@@ -55,7 +55,11 @@ test('per-record serialization: a submit during an in-flight write runs after it
   autosave.submit('guide-1', { value: { title: 'a' }, expectedRevision: 1 });
   await sleep(20); // first write in flight
   autosave.submit('guide-1', { value: { title: 'b' }, expectedRevision: 2 });
-  await sleep(80);
+  // Poll instead of assuming wall-clock so the assertion stays deterministic.
+  const deadline = Date.now() + 2000;
+  while (Date.now() < deadline && autosave.state('guide-1').status !== AUTOSAVE_STATUS.CLEAN) {
+    await sleep(20);
+  }
   assert.deepEqual(backend.calls.map((call) => call.value.title), ['a', 'b']);
   assert.equal(backend.maxConcurrent, 1);
   assert.equal(autosave.state('guide-1').status, AUTOSAVE_STATUS.CLEAN);

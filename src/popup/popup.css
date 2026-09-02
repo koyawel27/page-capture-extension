@@ -147,6 +147,12 @@ body {
   background: var(--error-bg);
 }
 
+/* Restrained navigation entry into Guide Creator (M-G2): opens the page,
+   nothing more. Kept visually below the capture actions. */
+.btn-guides {
+  margin: 4px 14px 10px;
+}
+
 .footer {
   display: flex;
   align-items: center;

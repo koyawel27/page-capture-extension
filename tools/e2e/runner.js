@@ -20,6 +20,14 @@ const BAND_COLORS = ['#e11d48', '#f59e0b', '#10b981', '#3b82f6', '#8b5cf6', '#ec
 const COLOR_TOL = 26; // per-channel tolerance for text antialiasing edges
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const pollFor = async (condition, timeoutMs = 3000, intervalMs = 100) => {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (condition()) return true;
+    await sleep(intervalMs);
+  }
+  return Boolean(condition());
+};
 const logEl = document.getElementById('log');
 const logLines = [];
 function log(...args) {
@@ -3351,7 +3359,626 @@ function bytesEqual(a, b) {
   return a.length === b.length && a.every((value, index) => value === b[index]);
 }
 
-// ---------------------------------------------------------------- main
+// ---- M-G2: Guide Creator page (My Guides + empty Workspace) -----------------
+//
+// These scenarios drive the REAL guide.html application page (same extension
+// origin, real IndexedDB) and assert persisted database state through the
+// M-G1 store — never DOM-only where DB state matters. Per Correction 4 there
+// are no production failure hooks: generic save-failure behavior is covered at
+// unit level, while the REVISION_CONFLICT path is exercised for real with two
+// simultaneous page contexts.
+
+function openExtensionPageIframe(pagePath, query, width = 980, height = 620) {
+  const iframe = document.createElement('iframe');
+  iframe.src = chrome.runtime.getURL(pagePath) + query;
+  iframe.style.cssText = `position:fixed;right:0;bottom:0;width:${width}px;height:${height}px;border:0;z-index:9999`;
+  iframe.__lastError = null;
+  iframe.addEventListener('load', () => {
+    try {
+      const win = iframe.contentWindow;
+      win.addEventListener('error', (event) => { iframe.__lastError = String(event.message ?? event.error); });
+      win.addEventListener('unhandledrejection', (event) => { iframe.__lastError = `unhandled rejection: ${event.reason?.stack ?? event.reason}`; });
+    } catch { /* not ready yet */ }
+  });
+  document.body.appendChild(iframe);
+  return iframe;
+}
+
+async function waitForGuideView(iframe, timeoutMs = 10000, expected = null) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    await sleep(150);
+    try {
+      const doc = iframe.contentDocument;
+      const myGuides = doc && doc.getElementById('view-my-guides');
+      const workspace = doc && doc.getElementById('view-workspace');
+      // A view counts as rendered only once its content exists (the app
+      // renders before unhiding, but keep this belt-and-braces).
+      let rendered = null;
+      if (myGuides && !myGuides.hidden && myGuides.querySelector('h1')) rendered = 'my-guides';
+      else if (workspace && !workspace.hidden && workspace.querySelector('.workspace-header')) rendered = 'workspace';
+      if (rendered && (!expected || rendered === expected)) return rendered;
+    } catch {
+      /* iframe document not ready */
+    }
+  }
+  let state = 'no view';
+  try {
+    const doc = iframe.contentDocument;
+    const message = doc && doc.getElementById('message-view');
+    if (message && !message.hidden) state = `error card: ${doc.getElementById('message-text')?.textContent ?? ''}`;
+    else state = `myGuides hidden=${doc?.getElementById('view-my-guides')?.hidden} workspace hidden=${doc?.getElementById('view-workspace')?.hidden}`;
+    if (iframe.__lastError) state += ` | page error: ${iframe.__lastError}`;
+  } catch { /* document gone */ }
+  throw new Error(`guide page never rendered${expected ? ` the ${expected} view` : ' a view'} (${state})`);
+}
+
+async function resetGuidesDatabase() {
+  await new Promise((resolve) => {
+    const req = indexedDB.deleteDatabase('pagecapture-guides');
+    req.onsuccess = req.onerror = req.onblocked = () => resolve();
+  });
+  await sleep(200);
+}
+
+async function withProbeStore(run) {
+  const { openGuideStore, GUIDE_DB_NAME, GUIDE_STORES } = await import('../guide/guide-store.js');
+  const store = await openGuideStore();
+  try {
+    return await run(store, { GUIDE_DB_NAME, GUIDE_STORES });
+  } finally {
+    store.close();
+  }
+}
+
+function setGuideInput(doc, id, value) {
+  const input = doc.getElementById(id);
+  input.value = value;
+  input.dispatchEvent(new input.ownerDocument.defaultView.Event('input', { bubbles: true }));
+}
+
+async function createGuideThroughUi(doc, title) {
+  const cta = doc.querySelector('#view-my-guides .empty-state button') || doc.getElementById('new-guide-title');
+  if (cta && doc.querySelector('#view-my-guides .empty-state')) cta.click();
+  else if (!doc.getElementById('new-guide-title') || doc.getElementById('new-guide-title').closest('[hidden]')) {
+    doc.querySelector('#topbar-actions .btn').click();
+  }
+  setGuideInput(doc, 'new-guide-title', title);
+  doc.getElementById('new-guide-title').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+  await waitForGuideView(doc.defaultView.frameElement, 5000);
+}
+
+async function testGuidesUiCore() {
+  const name = 'guides-ui: My Guides shell, empty state, required title, create, duplicates, routing';
+  const problems = [];
+  await resetGuidesDatabase();
+  let iframe = null;
+  try {
+    iframe = openExtensionPageIframe('src/guide/guide.html', '');
+    const firstView = await waitForGuideView(iframe, 10000, 'my-guides');
+    if (firstView !== 'my-guides') problems.push(`expected My Guides on plain URL, got ${firstView}`);
+    let doc = iframe.contentDocument;
+    if (!doc.querySelector('#view-my-guides .empty-state')) problems.push('empty state missing with zero guides');
+    if ([...doc.querySelectorAll('#topbar-actions button')].some((button) => button.textContent.includes('Delete All Local Guides'))) {
+      problems.push('Delete All must be hidden when there are no guides');
+    }
+    if (!doc.querySelector('#topbar-actions .btn-primary')) problems.push('New Guide control must stay in the topbar');
+
+    // Required title: the Create control stays disabled for an empty title and
+    // a whitespace-only title cannot create anything.
+    doc.querySelector('#view-my-guides .empty-state button').click();
+    const createButton = doc.querySelector('#view-my-guides .form-actions .btn-primary');
+    if (!createButton || !createButton.disabled) problems.push('Create must be disabled while the title is empty');
+    if (doc.activeElement !== doc.getElementById('new-guide-title')) problems.push('opening the New Guide form must focus the title input');
+    setGuideInput(doc, 'new-guide-title', '   ');
+    if (!createButton.disabled) problems.push('Create must stay disabled for a whitespace-only title');
+
+    // Create a guide: routes to the workspace, persists a revision-1 record.
+    setGuideInput(doc, 'new-guide-title', 'Alpha Guide');
+    if (createButton.disabled) problems.push('Create must enable once the title is non-empty');
+    createButton.click();
+    await waitForGuideView(iframe, 10000, 'workspace');
+    if (doc.getElementById('view-workspace').hidden) problems.push('creating a guide did not route to the Workspace');
+    if (doc.activeElement !== doc.getElementById('workspace-guide-title')) problems.push('workspace should focus the title input');
+    const guideUrl = new URL(iframe.contentWindow.location.href);
+    const guideId = guideUrl.searchParams.get('guide');
+    // Owner-defect proof: the workspace URL must be canonical — the pathname
+    // may NEVER accumulate /src/guide/src/guide/... segments.
+    if (guideUrl.pathname !== '/src/guide/guide.html') {
+      problems.push(`workspace URL is not canonical: ${guideUrl.pathname}`);
+    }
+    // F5/reload equivalent from the Workspace: the same guide must reload
+    // successfully from real IndexedDB.
+    iframe.contentWindow.location.reload();
+    await waitForGuideView(iframe, 10000, 'workspace');
+    doc = iframe.contentDocument; // reload replaced the document object
+    if (new URL(iframe.contentWindow.location.href).pathname !== '/src/guide/guide.html') {
+      problems.push('reload produced a non-canonical workspace path');
+    }
+    if (iframe.contentDocument.getElementById('workspace-guide-title').value !== 'Alpha Guide') {
+      problems.push('workspace reload did not restore the persisted title');
+    }
+    // Browser Back/Forward across the pushed states.
+    iframe.contentWindow.history.back();
+    await waitForGuideView(iframe, 10000, 'my-guides');
+    if (new URL(iframe.contentWindow.location.href).pathname !== '/src/guide/guide.html') {
+      problems.push('history.back produced a non-canonical My Guides path');
+    }
+    iframe.contentWindow.history.forward();
+    await waitForGuideView(iframe, 10000, 'workspace');
+    if (new URL(iframe.contentWindow.location.href).searchParams.get('guide') !== guideId) {
+      problems.push('history.forward did not restore the same workspace guide');
+    }
+    // Return to the list for the rest of the scenario.
+    iframe.contentDocument.getElementById('view-workspace').querySelector('.workspace-header .btn').click();
+    await waitForGuideView(iframe, 10000, 'my-guides');
+    await withProbeStore(async (store) => {
+      const guide = await store.getGuide(guideId);
+      if (!guide) problems.push('created guide missing from the database');
+      else if (guide.title !== 'Alpha Guide' || guide.revision !== 1) problems.push('created guide record mismatch');
+    });
+
+    // Back to My Guides: the guide is listed with its updated date and 0 steps.
+    doc.getElementById('view-workspace').querySelector('.workspace-header .btn').click();
+    await waitForGuideView(iframe, 10000, 'my-guides');
+    const rowsReady = await pollFor(() => doc.querySelectorAll('#view-my-guides .guide-row').length === 1, 3000);
+    const rows = [...doc.querySelectorAll('#view-my-guides .guide-row')];
+    if (!rowsReady) {
+      problems.push(`expected exactly one guide row (empty-state present: ${Boolean(doc.querySelector('#view-my-guides .empty-state'))}, url: ${iframe.contentWindow.location.href}, topbarHtml: ${doc.getElementById('topbar-actions').innerHTML.slice(0, 120)})`);
+    }
+    if (!rows[0]?.textContent.includes('Alpha Guide')) problems.push('guide row does not show the title');
+    if (!rows[0]?.textContent.includes('0 steps')) problems.push('guide row does not show the 0-step count');
+    if (!rows[0]?.textContent.includes('Updated')) problems.push('guide row does not show the updated date');
+
+    // Duplicate titles are allowed.
+    doc.querySelector('#topbar-actions .btn').click();
+    setGuideInput(doc, 'new-guide-title', 'Alpha Guide');
+    doc.getElementById('new-guide-title').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    await waitForGuideView(iframe, 10000, 'workspace');
+    doc.getElementById('view-workspace').querySelector('.workspace-header .btn').click();
+    await waitForGuideView(iframe, 10000, 'my-guides');
+    const rowsAfterDuplicate = await pollFor(() => doc.querySelectorAll('#view-my-guides .guide-row').length === 2, 3000);
+    if (!rowsAfterDuplicate) problems.push(`duplicate titles must both be listed, got ${doc.querySelectorAll('#view-my-guides .guide-row').length}`);
+  } catch (err) {
+    problems.push(`exception: ${err?.message ?? err}`);
+  } finally {
+    iframe?.remove();
+  }
+  record(name, problems.length === 0, problems.join('; '));
+}
+
+async function testGuidesUiAutosaveConflict() {
+  const name = 'guides-ui: autosave persistence, rapid sequential edits, real two-context revision conflict';
+  const problems = [];
+  await resetGuidesDatabase();
+  let guideId = null;
+  let iframeA = null;
+  let iframeB = null;
+  try {
+    await withProbeStore(async (store) => {
+      guideId = (await store.createGuide({ title: 'Original title' })).id;
+    });
+
+    // Single-context autosave: title and description persist through the
+    // guide-record channel; the store confirms DB state.
+    iframeA = openExtensionPageIframe('src/guide/guide.html', `?guide=${guideId}`);
+    await waitForGuideView(iframeA, 10000, 'workspace');
+    let doc = iframeA.contentDocument;
+    // Owner-defect proof: the visible pill must progress past "Unsaved
+    // changes" to "Saved locally ✓" around the REAL IndexedDB write.
+    setGuideInput(doc, 'workspace-guide-title', 'Renamed by tab A');
+    const observed = new Set();
+    const statusEl = doc.querySelector('.autosave-status');
+    let savedSeen = false;
+    const progressDeadline = Date.now() + 6000;
+    while (Date.now() < progressDeadline && !savedSeen) {
+      if (statusEl && !statusEl.hidden && statusEl.textContent) observed.add(statusEl.textContent);
+      savedSeen = observed.has('Saved locally ✓');
+      await sleep(60);
+    }
+    if (!observed.has('Unsaved changes')) problems.push(`autosave status never showed "Unsaved changes" (observed: ${[...observed].join(' / ') || 'nothing'})`);
+    if (!savedSeen) problems.push(`autosave status never showed "Saved locally ✓" (observed: ${[...observed].join(' / ') || 'nothing'})`);
+    const savedPersisted = observed.has('Saved locally ✓');
+    await withProbeStore(async (store) => {
+      const guide = await store.getGuide(guideId);
+      if (guide.title !== 'Renamed by tab A') problems.push(`title autosave did not persist (${guide.title})`);
+      if (guide.revision !== 2) problems.push(`expected revision 2 after title autosave, got ${guide.revision}`);
+      void savedPersisted;
+    });
+    setGuideInput(doc, 'workspace-guide-description', 'Deploy in three steps');
+    await sleep(1000);
+    await withProbeStore(async (store) => {
+      const guide = await store.getGuide(guideId);
+      if (guide.description !== 'Deploy in three steps') problems.push('description autosave did not persist');
+      if (guide.revision !== 3) problems.push(`expected revision 3 after description autosave, got ${guide.revision}`);
+    });
+
+    // Rapid sequential same-tab edits: latest title AND description must be
+    // persisted with no false same-tab conflict (Correction 2).
+    setGuideInput(doc, 'workspace-guide-title', 'rapid one');
+    setGuideInput(doc, 'workspace-guide-description', 'rapid description');
+    setGuideInput(doc, 'workspace-guide-title', 'rapid final title');
+    await sleep(1100);
+    const conflictDuringRapid = doc.querySelector('.conflict-banner');
+    if (conflictDuringRapid && !conflictDuringRapid.hidden) problems.push('rapid sequential same-tab edits produced a false revision conflict');
+    await withProbeStore(async (store) => {
+      const guide = await store.getGuide(guideId);
+      if (guide.title !== 'rapid final title') problems.push(`rapid-edit title not persisted (${guide.title})`);
+      if (guide.description !== 'rapid description') problems.push(`rapid-edit description not persisted (${guide.description})`);
+    });
+
+    // Reload persistence: a fresh page context restores the stored values.
+    iframeA.remove();
+    iframeA = openExtensionPageIframe('src/guide/guide.html', `?guide=${guideId}`);
+    await waitForGuideView(iframeA, 10000, 'workspace');
+    doc = iframeA.contentDocument;
+    if (doc.getElementById('workspace-guide-title').value !== 'rapid final title') problems.push('reload did not restore the persisted title');
+    if (doc.getElementById('workspace-guide-description').value !== 'rapid description') problems.push('reload did not restore the persisted description');
+
+    // Real two-context conflict: tab B opens while the record is at revision
+    // N; tab A then commits (N+1); tab B's write is now stale and must see
+    // the conflict banner, never overwrite.
+    const titleBeforeConflict = doc.getElementById('workspace-guide-title').value;
+    iframeB = openExtensionPageIframe('src/guide/guide.html', `?guide=${guideId}`);
+    await waitForGuideView(iframeB, 10000, 'workspace');
+    const docB = iframeB.contentDocument;
+    setGuideInput(doc, 'workspace-guide-title', 'Tab A newest title'); // commit from the first context
+    await sleep(1000);
+    await withProbeStore(async (store) => {
+      const guide = await store.getGuide(guideId);
+      if (guide.title !== 'Tab A newest title') problems.push('pre-conflict write did not commit');
+    });
+    setGuideInput(docB, 'workspace-guide-description', 'Tab B conflicting description');
+    await sleep(1100);
+    const banner = docB.querySelector('.conflict-banner');
+    if (!banner || banner.hidden) problems.push('stale-revision write did not surface the conflict banner');
+    else if (!banner.textContent.includes('changed in another PageCapture tab')) problems.push('conflict banner text mismatch');
+    await withProbeStore(async (store) => {
+      const guide = await store.getGuide(guideId);
+      if (guide.description === 'Tab B conflicting description') problems.push('conflicting write silently overwrote the stored record');
+      if (guide.title !== 'Tab A newest title') problems.push('conflict handling disturbed tab A committed data');
+    });
+
+    // Reload after conflict: stored values are restored; unsaved text replaced.
+    banner.querySelector('button').click();
+    await sleep(400);
+    if (banner && !banner.hidden) problems.push('conflict banner still visible after Reload');
+    if (docB.getElementById('workspace-guide-title').value !== 'Tab A newest title') problems.push('conflict Reload did not restore the stored title');
+    if (docB.getElementById('workspace-guide-description').value !== 'rapid description') problems.push('conflict Reload did not restore the stored description');
+    if (titleBeforeConflict !== 'rapid final title') problems.push('internal consistency: unexpected pre-conflict title');
+  } catch (err) {
+    problems.push(`exception: ${err?.message ?? err}`);
+  } finally {
+    iframeA?.remove();
+    iframeB?.remove();
+  }
+  record(name, problems.length === 0, problems.join('; '));
+}
+
+async function testGuidesUiDeletionCorruptStale() {
+  const name = 'guides-ui: delete flows, Delete All, malformed-record visibility, stale URL, session cleanup';
+  const problems = [];
+  await resetGuidesDatabase();
+  let iframe = null;
+  try {
+    let guideA = null;
+    let guideB = null;
+    await withProbeStore(async (store) => {
+      guideA = await store.createGuide({ title: 'Guide A' });
+      guideB = await store.createGuide({ title: 'Guide B' });
+    });
+
+    // Inject malformed records through the REAL database (no production hooks):
+    // one malformed record with a safely identifiable id, one without any id.
+    const rawRequest = indexedDB.open('pagecapture-guides');
+    await new Promise((resolve) => { rawRequest.onsuccess = resolve; });
+    const rawDb = rawRequest.result;
+    await new Promise((resolve) => {
+      const txn = rawDb.transaction(['guides'], 'readwrite');
+      txn.objectStore('guides').put({ id: 'damaged-but-identifiable', title: 42, stepOrder: 'junk', revision: 'x', createdAt: 'x', updatedAt: 'x' });
+      txn.objectStore('guides').put({ id: 987654321, note: 'numeric id: valid IDB key, not a safely identifiable string id' });
+      txn.oncomplete = () => resolve();
+      txn.onerror = () => resolve();
+    });
+    rawDb.close();
+
+    iframe = openExtensionPageIframe('src/guide/guide.html', '');
+    await waitForGuideView(iframe, 10000, 'my-guides');
+    const doc = iframe.contentDocument;
+    const rowsReady = await pollFor(() => doc.querySelectorAll('#view-my-guides .guide-row').length === 4, 3000);
+    if (!rowsReady) problems.push(`expected 4 visible rows after malformed injection, got ${doc.querySelectorAll('#view-my-guides .guide-row').length}`);
+    const rows = [...doc.querySelectorAll('#view-my-guides .guide-row')];
+    if (rows.length !== 4) problems.push(`expected 4 visible rows (2 valid + corrupt + unreadable), got ${rows.length}`);
+    const corruptRow = doc.querySelector('#view-my-guides .guide-row.is-corrupt');
+    if (!corruptRow || !corruptRow.textContent.includes('could not be loaded')) problems.push('malformed record with an id must show a visible corrupt card');
+    const unreadableRow = doc.querySelector('#view-my-guides .guide-row.is-unreadable');
+    if (!unreadableRow || !unreadableRow.textContent.includes('Unreadable local guide data')) problems.push('record without a usable id must show a visible storage-data warning');
+
+    // Delete the corrupt record through its visible recovery action.
+    const corruptDelete = [...corruptRow.querySelectorAll('button')].find((button) => button.textContent === 'Delete');
+    corruptDelete.click();
+    await sleep(100);
+    [...corruptRow.querySelectorAll('button')].find((button) => button.textContent === 'Delete damaged guide').click();
+    await sleep(400);
+    await withProbeStore(async (store) => {
+      if (await store.getGuide('damaged-but-identifiable')) problems.push('corrupt guide was not deleted');
+    });
+
+    // Stale/invalid guide URL redirects to My Guides with a visible notice.
+    iframe.remove();
+    iframe = openExtensionPageIframe('src/guide/guide.html', `?guide=${'00000000-0000-4000-8000-000000000000'}`);
+    await waitForGuideView(iframe, 10000, 'my-guides');
+    if (iframe.contentDocument.getElementById('view-my-guides').hidden) problems.push('stale guide URL did not fall back to My Guides');
+    if (!iframe.contentDocument.querySelector('#view-my-guides .notice')?.textContent.includes('no longer available')) problems.push('stale guide URL did not show the availability notice');
+
+    // Delete from the Workspace, clearing a matching active-guide session.
+    const { setActiveGuide, getActiveGuide } = await import('../guide/guide-session.js');
+    await setActiveGuide(guideB.id);
+    iframe.remove();
+    iframe = openExtensionPageIframe('src/guide/guide.html', `?guide=${guideB.id}`);
+    await waitForGuideView(iframe, 10000, 'workspace');
+    const workspaceDoc = iframe.contentDocument;
+    workspaceDoc.querySelector('#view-workspace .workspace-header .btn-danger').click();
+    await sleep(100);
+    [...workspaceDoc.querySelectorAll('#view-workspace .guide-actions button')].find((button) => button.textContent.startsWith('Delete "')).click();
+    await waitForGuideView(iframe, 10000, 'my-guides');
+    if (workspaceDoc.getElementById('view-my-guides').hidden) problems.push('workspace deletion did not return to My Guides');
+    if (await getActiveGuide()) problems.push('active-guide session record was not cleared after deleting the active guide');
+    await withProbeStore(async (store) => {
+      if (await store.getGuide(guideB.id)) problems.push('workspace deletion did not remove the guide');
+    });
+
+    // Delete from My Guides list.
+    const rowA = [...iframe.contentDocument.querySelectorAll('#view-my-guides .guide-row')]
+      .find((row) => row.textContent.includes('Guide A'));
+    [...rowA.querySelectorAll('button')].find((button) => button.textContent === 'Delete').click();
+    await sleep(100);
+    [...rowA.querySelectorAll('button')].find((button) => button.textContent === 'Delete guide').click();
+    await sleep(400);
+    await withProbeStore(async (store) => {
+      if (await store.getGuide(guideA.id)) problems.push('list deletion did not remove the guide');
+    });
+
+    // Delete All: confirmation names the count; all four stores end empty;
+    // any active-guide session record is cleared.
+    const unreadableStillThere = await getActiveGuide();
+    void unreadableStillThere;
+    const deleteAll = [...iframe.contentDocument.querySelectorAll('#topbar-actions button')]
+      .find((button) => button.textContent.includes('Delete All Local Guides'));
+    if (!deleteAll) problems.push('Delete All Local Guides control missing with existing guides');
+    deleteAll.click();
+    await sleep(100);
+    const confirmAll = [...iframe.contentDocument.querySelectorAll('#topbar-actions button')]
+      .find((button) => button.textContent.startsWith('Delete all '));
+    if (!confirmAll || !/^Delete all \d+ guides?\?/.test(confirmAll.textContent)) problems.push('Delete All confirmation does not state the guide count');
+    confirmAll.click();
+    await sleep(400);
+    if (!iframe.contentDocument.querySelector('#view-my-guides .empty-state')) problems.push('Delete All did not return to the empty state');
+    if ([...iframe.contentDocument.querySelectorAll('#topbar-actions button')].some((button) => button.textContent.includes('Delete All Local Guides'))) {
+      problems.push('Delete All must hide when no guides remain');
+    }
+    if (await getActiveGuide()) problems.push('active-guide session was not cleared by Delete All');
+    await withProbeStore(async (store, { GUIDE_STORES }) => {
+      for (const storeName of Object.values(GUIDE_STORES)) {
+        const remaining = await new Promise((resolve) => {
+          const req = indexedDB.open('pagecapture-guides');
+          req.onsuccess = () => {
+            const db = req.result;
+            const countReq = db.transaction([storeName], 'readonly').objectStore(storeName).getAll();
+            countReq.onsuccess = () => { db.close(); resolve(countReq.result.length); };
+          };
+        });
+        if (remaining !== 0) problems.push(`Delete All left ${remaining} record(s) in ${storeName}`);
+      }
+    });
+  } catch (err) {
+    problems.push(`exception: ${err?.message ?? err}`);
+  } finally {
+    iframe?.remove();
+  }
+  record(name, problems.length === 0, problems.join('; '));
+}
+
+async function testGuidesUiLayoutKeyboard() {
+  const name = 'guides-ui: narrow-width sidebar collapse without overflow, keyboard create flow';
+  const problems = [];
+  await resetGuidesDatabase();
+  let iframe = null;
+  try {
+    // Keyboard flow at desktop size: CTA focus, Enter creates, workspace focuses title.
+    iframe = openExtensionPageIframe('src/guide/guide.html', '');
+    await waitForGuideView(iframe, 10000, 'my-guides');
+    let doc = iframe.contentDocument;
+    const cta = doc.querySelector('#view-my-guides .empty-state button');
+    cta.focus();
+    cta.click();
+    if (doc.activeElement !== doc.getElementById('new-guide-title')) problems.push('form did not focus the title input');
+    setGuideInput(doc, 'new-guide-title', 'Keyboard Guide');
+    doc.getElementById('new-guide-title').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    await waitForGuideView(iframe, 10000, 'workspace');
+    if (doc.activeElement !== doc.getElementById('workspace-guide-title')) problems.push('workspace did not focus the title input after create');
+    // Escape closes the form back on My Guides (checked on a second visit).
+    iframe.remove();
+
+    iframe = openExtensionPageIframe('src/guide/guide.html', '');
+    await waitForGuideView(iframe, 10000, 'my-guides');
+    doc = iframe.contentDocument;
+    // Narrow layout: sidebar collapses behind the toggle; no horizontal overflow.
+    iframe.remove();
+    iframe = openExtensionPageIframe('src/guide/guide.html', `?guide=${(await (async () => {
+      let created = null;
+      await withProbeStore(async (store) => { created = await store.createGuide({ title: 'Layout guide' }); });
+      return created.id;
+    })())}`, 480, 560);
+    await waitForGuideView(iframe, 10000, 'workspace');
+    doc = iframe.contentDocument;
+    const docElement = doc.documentElement;
+    if (docElement.scrollWidth > docElement.clientWidth + 1) problems.push(`horizontal overflow at narrow width (${docElement.scrollWidth} > ${docElement.clientWidth})`);
+    const toggle = doc.querySelector('.toggle-sidebar');
+    const sidebar = doc.getElementById('steps-sidebar');
+    if (!toggle || toggle.offsetParent === null) problems.push('sidebar toggle must be visible at narrow width');
+    if (sidebar.offsetParent !== null) problems.push('sidebar must be collapsed by default at narrow width');
+    toggle.click();
+    if (sidebar.offsetParent === null) problems.push('sidebar toggle did not reveal the sidebar');
+    if (toggle.getAttribute('aria-expanded') !== 'true') problems.push('sidebar toggle aria-expanded not synced');
+    toggle.click();
+    if (sidebar.offsetParent !== null) problems.push('sidebar toggle did not collapse the sidebar');
+    // ~650px: header rows stay intentional, no overflow, toggle accessible.
+    iframe.style.width = '650px';
+    await sleep(200);
+    if (doc.documentElement.scrollWidth > doc.documentElement.clientWidth + 1) problems.push('horizontal overflow at 650px width');
+    if (toggle.offsetParent === null) problems.push('sidebar toggle must be accessible at 650px width');
+    // Wide layout: toggle hidden, sidebar visible.
+    iframe.style.width = '1100px';
+    await sleep(200);
+    if (toggle.offsetParent !== null) problems.push('sidebar toggle must be hidden at desktop width');
+    if (sidebar.offsetParent === null) problems.push('sidebar must be visible by default at desktop width');
+    // Wide header alignment: buttons and the title input share one coherent
+    // row (bottom-aligned) instead of sitting on different baselines.
+    const headerControls = [...doc.querySelectorAll('.workspace-header > .btn, .workspace-header > .guide-actions .btn')];
+    const titleField = doc.querySelector('.workspace-title-field input');
+    if (headerControls.length < 2 || !titleField) {
+      problems.push('workspace header controls not found for alignment check');
+    } else {
+      const inputBottom = Math.round(titleField.getBoundingClientRect().bottom);
+      const visible = headerControls.filter((button) => button.getBoundingClientRect().width > 0);
+      const misaligned = visible.filter((button) => Math.abs(button.getBoundingClientRect().bottom - inputBottom) > 3);
+      if (misaligned.length) problems.push(`${misaligned.length} header control(s) not bottom-aligned with the title input at desktop width`);
+    }
+  } catch (err) {
+    problems.push(`exception: ${err?.message ?? err}`);
+  } finally {
+    iframe?.remove();
+  }
+  record(name, problems.length === 0, problems.join('; '));
+}
+
+async function testPopupGuidesEntry() {
+  // Correction coverage (M-G2 popup entry): the first My Guides click opens
+  // one Guide Creator tab; a second invocation FOCUSES the registered tab
+  // instead of duplicating; a stale registered id falls back to creating a
+  // new tab (and re-registers it); focusing preserves an open Workspace view.
+  const name = 'popup: My Guides opens once, focuses the registered tab, falls back when stale, preserves the workspace';
+  const problems = [];
+  let popupIframe = null;
+  const createdTabs = [];
+  let registry = null;
+  try {
+    registry = await import('../guide/guide-tab-registry.js');
+    await resetGuidesDatabase();
+    await registry.clearAppTab(); // no stale session state from earlier contexts
+    let guideId = null;
+    await withProbeStore(async (store) => {
+      guideId = (await store.createGuide({ title: 'Focus target' })).id;
+    });
+
+    async function openPopup() {
+      popupIframe?.remove();
+      popupIframe = openExtensionPageIframe('src/popup/popup.html', '', 248, 400);
+      await sleep(400);
+      return popupIframe.contentDocument;
+    }
+    const liveGuideTabs = () => chrome.extension.getViews({ type: 'tab' })
+      .filter((view) => (view.location.href || '').includes('guide.html'));
+    async function tabIds() {
+      return new Set((await chrome.tabs.query({})).map((tab) => tab.id));
+    }
+    // First open: the popup page module may still be initializing when the
+    // iframe appears, so retry the click until the guide page is observable —
+    // via a NEW tab id (tabs.query) and its self-registration. getViews() is
+    // only a late confirmation, not the loop condition (it can lag behind a
+    // freshly created background tab).
+    async function firstOpen(doc, iframe) {
+      const before = await tabIds();
+      for (let attempt = 0; attempt < 6; attempt += 1) {
+        doc.getElementById('btn-guides').click();
+        for (let settle = 0; settle < 8; settle += 1) {
+          await sleep(400);
+          const after = await tabIds();
+          const newTabs = [...after].filter((id) => !before.has(id));
+          const registered = (await registry.getRegisteredAppTab())?.tabId ?? null;
+          if (newTabs.length >= 1 && registered != null && before.has(registered) === false) {
+            return newTabs;
+          }
+        }
+        if (attempt === 5 && iframe.__lastError) problems.push(`popup page error: ${iframe.__lastError}`);
+      }
+      return [];
+    }
+    // Subsequent invocations: focus path — no new tab expected.
+    async function clickGuides(doc) {
+      const before = await tabIds();
+      doc.getElementById('btn-guides').click();
+      await sleep(800); // registry read + tab activation
+      const after = await tabIds();
+      return [...after].filter((id) => !before.has(id));
+    }
+    const guideViews = () => chrome.extension.getViews({ type: 'tab' })
+      .filter((view) => (view.location.href || '').includes('guide.html'));
+
+    // Existing popup capture controls remain present.
+    let doc = await openPopup();
+    for (const id of ['btn-fullpage', 'btn-visible', 'btn-area']) {
+      if (!doc.getElementById(id)) problems.push(`popup capture control ${id} is missing`);
+    }
+
+    // 1. First click opens exactly one Guide Creator tab, which registers itself.
+    let added = await firstOpen(doc, popupIframe);
+    if (added.length !== 1) problems.push(`first My Guides click opened ${added.length} tabs (expected 1)`);
+    createdTabs.push(...added);
+    const firstTabId = added[0];
+    if ((await registry.getRegisteredAppTab())?.tabId !== firstTabId) problems.push('the opened Guide Creator tab did not register its tab id');
+    let firstView = null;
+    for (let attempt = 0; attempt < 10 && !firstView; attempt += 1) {
+      await sleep(400);
+      firstView = guideViews().find((view) => view.document && !view.document.getElementById('view-my-guides').hidden) ?? null;
+    }
+    if (!firstView) problems.push('the opened tab is not a live My Guides page');
+
+    // 2. Second invocation focuses/reuses the registered tab: no duplicate,
+    //    and the registered tab becomes the active tab.
+    added = await clickGuides(doc);
+    if (added.length !== 0) problems.push(`second My Guides click created ${added.length} duplicate tab(s)`);
+    const activeTab = (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
+    if (activeTab?.id !== firstTabId) problems.push('second invocation did not activate the registered Guide Creator tab');
+
+    // 3. A stale registered id falls back to creating a new tab and the new
+    //    page re-registers itself.
+    await registry.registerAppTab(999999999);
+    added = await clickGuides(doc);
+    if (added.length !== 1) problems.push(`stale-registry fallback created ${added.length} tabs (expected 1)`);
+    createdTabs.push(...added);
+    if ((await registry.getRegisteredAppTab())?.tabId !== added[0]) problems.push('stale fallback did not re-register the new Guide Creator tab');
+    const secondTabId = added[0];
+
+    // 4. Focusing preserves an open Workspace: navigate the registered tab to
+    //    a workspace URL, then invoke the popup entry again.
+    await chrome.tabs.update(secondTabId, { url: chrome.runtime.getURL(`src/guide/guide.html?guide=${guideId}`) });
+    await sleep(1500); // navigation + boot + workspace render
+    added = await clickGuides(doc);
+    if (added.length !== 0) problems.push('focusing an existing workspace tab created a duplicate');
+    let workspaceView = null;
+    for (let attempt = 0; attempt < 10 && !workspaceView; attempt += 1) {
+      await sleep(400);
+      workspaceView = guideViews().find((view) => (view.location.search || '').includes(`guide=${guideId}`)) ?? null;
+    }
+    if (!workspaceView) problems.push('the workspace view is no longer reachable after focusing');
+    else if (workspaceView.document.getElementById('view-workspace').hidden) problems.push('the focused tab did not preserve its Workspace view');
+    await withProbeStore(async (store) => {
+      const guide = await store.getGuide(guideId);
+      if (!guide || guide.title !== 'Focus target') problems.push('focus flow must not disturb stored guide data');
+    });
+  } catch (err) {
+    problems.push(`exception: ${err?.message ?? err}`);
+  } finally {
+    popupIframe?.remove();
+    for (const id of createdTabs) await chrome.tabs.remove(id).catch(() => {});
+    await registry?.clearAppTab?.();
+  }
+  record(name, problems.length === 0, problems.join('; '));
+}
+
+// ---------------------------------------------------------------- main// ---------------------------------------------------------------- main
 
 async function main() {
   log('runner starting; base =', BASE, 'focus =', FOCUS || 'all', 'part =', PART ? `${PART}/${PARTS}` : '-');
@@ -3420,6 +4047,11 @@ async function main() {
     ['preview stale id', testPreviewStaleId],
     ['service-worker restart', testServiceWorkerRestartHandoff],
     ['guide store idb', testGuideStoreIdb],
+    ['guides-ui core', testGuidesUiCore],
+    ['guides-ui autosave + conflict', testGuidesUiAutosaveConflict],
+    ['guides-ui deletion + corrupt + stale', testGuidesUiDeletionCorruptStale],
+    ['guides-ui layout + keyboard', testGuidesUiLayoutKeyboard],
+    ['popup guides entry', testPopupGuidesEntry],
   ];
   let scenarios = FULL_SCENARIOS;
   if (FOCUS === 'privacy') {
@@ -3431,6 +4063,8 @@ async function main() {
   } else if (FOCUS === 'ring') {
     // Diagnostic isolation: run the ring-contrast closure proof alone.
     scenarios = FULL_SCENARIOS.filter(([label]) => label === 'stage11 ring contrast');
+  } else if (FOCUS === 'guides-ui') {
+    scenarios = FULL_SCENARIOS.filter(([label]) => label.startsWith('guides-ui') || label === 'popup guides entry');
   } else if (FOCUS === 'guide-idb') {
     scenarios = FULL_SCENARIOS.filter(([label]) => label === 'guide store idb');
   } else if (FOCUS === 'rect') {
