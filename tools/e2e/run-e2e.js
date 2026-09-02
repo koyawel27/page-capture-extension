@@ -8,6 +8,7 @@
 import { createServer } from 'node:http';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { spawn, execSync } from 'node:child_process';
+import net from 'node:net';
 import { existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, extname, join } from 'node:path';
@@ -187,45 +188,86 @@ async function killServiceWorker(cdpPort) {
   }
 }
 
-function launchBrowser(browserPath, extDir, userDataDir) {
-  const args = [
-    '--headless=new',
-    '--disable-gpu',
-    // This managed Windows environment cannot initialize the sandboxed GPU
-    // process; the test-only headless browser needs the normal renderer/CDP
-    // path, so disable the sandbox instead of using in-process GPU mode.
-    '--no-sandbox',
-    '--no-first-run',
-    '--no-default-browser-check',
-    // Reduce Edge first-run noise (a mid-run sync-consent tab steals tab activation
-    // and shifts viewport height; the harness also sweeps edge:// tabs below).
-    '--disable-sync',
-    '--disable-component-update',
-    `--user-data-dir=${userDataDir}`,
-    `--disable-extensions-except=${extDir}`,
-    `--load-extension=${extDir}`,
-    '--window-size=1200,800',
-    '--remote-debugging-port=0',
-    'about:blank',
-  ];
-  const child = spawn(browserPath, args, { stdio: ['ignore', 'pipe', 'pipe'] });
-
+/**
+ * Edge 152 launcher behavior: the spawned msedge.exe re-executes the real
+ * browser as a detached process and exits 0 immediately, so neither the
+ * child's stderr nor its PID describe the browser that actually runs. Readiness
+ * is therefore detected by polling a FIXED CDP port chosen here (instead of
+ * parsing the detached process's stderr), and shutdown uses CDP
+ * Browser.close instead of killing the dead launcher PID.
+ */
+async function findFreePort() {
   return new Promise((resolve, reject) => {
-    let cdpPort = null;
-    const timer = setTimeout(() => reject(new Error('browser did not expose a DevTools port')), 30000);
-    child.stderr.on('data', (chunk) => {
-      const match = String(chunk).match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)/);
-      if (match && !cdpPort) {
-        cdpPort = Number(match[1]);
-        clearTimeout(timer);
-        resolve({ child, cdpPort });
-      }
+    const server = net.createServer();
+    server.listen(0, '127.0.0.1', () => {
+      const port = server.address().port;
+      server.close(() => resolve(port));
     });
-    child.on('exit', (code) => {
-      clearTimeout(timer);
-      reject(new Error(`browser exited early with code ${code}`));
-    });
+    server.on('error', reject);
   });
+}
+
+function launchBrowser(browserPath, extDir, userDataDir) {
+  return (async () => {
+    const cdpPort = await findFreePort();
+    const args = [
+      '--headless=new',
+      '--disable-gpu',
+      // This managed Windows environment cannot initialize the sandboxed GPU
+      // process; the test-only headless browser needs the normal renderer/CDP
+      // path, so disable the sandbox instead of using in-process GPU mode.
+      '--no-sandbox',
+      '--no-first-run',
+      '--no-default-browser-check',
+      // Reduce Edge first-run noise (a mid-run sync-consent tab steals tab activation
+      // and shifts viewport height; the harness also sweeps edge:// tabs below).
+      '--disable-sync',
+      '--disable-component-update',
+      `--user-data-dir=${userDataDir}`,
+      `--disable-extensions-except=${extDir}`,
+      `--load-extension=${extDir}`,
+      '--window-size=1200,800',
+      `--remote-debugging-port=${cdpPort}`,
+      'about:blank',
+    ];
+    const child = spawn(browserPath, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    // The launcher may exit 0 (detach) — that is expected; only a failure to
+    // expose the DevTools endpoint within the deadline is a launch failure.
+    const deadline = Date.now() + 30000;
+    let lastError = null;
+    while (Date.now() < deadline) {
+      try {
+        const response = await fetch(`http://127.0.0.1:${cdpPort}/json/version`);
+        if (response.ok) return { child, cdpPort, detached: true };
+        lastError = new Error(`CDP endpoint returned ${response.status}`);
+      } catch (error) {
+        lastError = error;
+      }
+      await sleep(250);
+    }
+    throw new Error(`browser did not expose a DevTools endpoint on port ${cdpPort}: ${lastError?.message ?? lastError}`);
+  })();
+}
+
+/** Close the detached headless browser politely via CDP (the launcher PID is
+ * already gone under Edge 152's detach behavior). */
+async function closeBrowser(cdpPort) {
+  try {
+    const version = await cdpJson(cdpPort, '/json/version');
+    const ws = new WebSocket(version.webSocketDebuggerUrl);
+    await new Promise((resolve) => {
+      const timeout = setTimeout(resolve, 2000);
+      ws.onopen = () => {
+        clearTimeout(timeout);
+        try { ws.send(JSON.stringify({ id: 1, method: 'Browser.close', params: {} })); } catch { /* closing anyway */ }
+        setTimeout(resolve, 800);
+      };
+      ws.onerror = () => { clearTimeout(timeout); resolve(); };
+    });
+    try { ws.close(); } catch { /* already closed */ }
+  } catch {
+    /* endpoint already gone: browser exited on its own */
+  }
 }
 
 async function cdpJson(cdpPort, path, method = 'GET') {
@@ -482,6 +524,11 @@ async function main() {
         break; // abort remaining parts; earlier part results remain valid
       } finally {
         runnerKeepalive?.close();
+        try {
+          await closeBrowser(cdpPort);
+        } catch {
+          /* endpoint already gone */
+        }
         try {
           child.kill();
           if (process.platform === 'win32') {

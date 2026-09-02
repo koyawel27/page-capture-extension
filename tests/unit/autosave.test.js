@@ -1,0 +1,150 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { createAutosaveCoordinator, AUTOSAVE_STATUS } from '../../src/guide/autosave.js';
+import { GUIDE_ERROR, GuideError } from '../../src/guide/guide-domain.js';
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Deterministic write backend recording every call, with per-key delays. */
+function makeBackend({ failTimes = 0, conflictKeys = new Set(), delayMs = 0 } = {}) {
+  const calls = [];
+  let activeWrites = 0;
+  let maxConcurrent = 0;
+  const failuresByKey = new Map();
+  let maxConcurrentValue = 0;
+  return {
+    calls,
+    get maxConcurrent() { return maxConcurrentValue; },
+    async write(key, submission) {
+      calls.push({ key, value: structuredClone(submission.value), expectedRevision: submission.expectedRevision });
+      activeWrites += 1;
+      maxConcurrentValue = Math.max(maxConcurrentValue, activeWrites);
+      try {
+        if (delayMs) await sleep(delayMs);
+        if (conflictKeys.has(key)) throw new GuideError(GUIDE_ERROR.REVISION_CONFLICT, 'stale');
+        const failures = failuresByKey.get(key) ?? 0;
+        if (failures < failTimes) {
+          failuresByKey.set(key, failures + 1);
+          throw new Error('transient write failure');
+        }
+        return { ok: true };
+      } finally {
+        activeWrites -= 1;
+      }
+    },
+  };
+}
+
+test('debounce delays the write and latest value wins with a single call', async () => {
+  const backend = makeBackend();
+  const autosave = createAutosaveCoordinator({ write: backend.write, debounceMs: 25 });
+  autosave.submit('guide-1', { value: { title: 'first' }, expectedRevision: 1 });
+  autosave.submit('guide-1', { value: { title: 'second' }, expectedRevision: 1 });
+  assert.equal(autosave.state('guide-1').status, AUTOSAVE_STATUS.DIRTY);
+  await sleep(60);
+  assert.deepEqual(backend.calls.map((call) => call.value), [{ title: 'second' }]);
+  assert.equal(backend.calls[0].expectedRevision, 1);
+  assert.equal(autosave.state('guide-1').status, AUTOSAVE_STATUS.CLEAN);
+  autosave.dispose();
+});
+
+test('per-record serialization: a submit during an in-flight write runs after it, never concurrently', async () => {
+  const backend = makeBackend({ delayMs: 30 });
+  const autosave = createAutosaveCoordinator({ write: backend.write, debounceMs: 5 });
+  autosave.submit('guide-1', { value: { title: 'a' }, expectedRevision: 1 });
+  await sleep(20); // first write in flight
+  autosave.submit('guide-1', { value: { title: 'b' }, expectedRevision: 2 });
+  await sleep(80);
+  assert.deepEqual(backend.calls.map((call) => call.value.title), ['a', 'b']);
+  assert.equal(backend.maxConcurrent, 1);
+  assert.equal(autosave.state('guide-1').status, AUTOSAVE_STATUS.CLEAN);
+  autosave.dispose();
+});
+
+test('stale completion is ignored: the saved status reflects the newest submission, not the first', async () => {
+  const events = [];
+  const backend = makeBackend({ delayMs: 20 });
+  const autosave = createAutosaveCoordinator({ write: backend.write, debounceMs: 5, onStatus: (event) => events.push(event) });
+  autosave.submit('guide-1', { value: { v: 1 }, expectedRevision: 1 });
+  await sleep(25);
+  autosave.submit('guide-1', { value: { v: 2 }, expectedRevision: 1 });
+  await sleep(120);
+  assert.equal(backend.calls.length, 2);
+  const lastSaveIndex = events.map((event) => event.status).lastIndexOf('saved');
+  assert.equal(events[events.length - 1].status, 'clean');
+  assert.ok(lastSaveIndex > 0);
+  autosave.dispose();
+});
+
+test('transient failure auto-retries exactly once with the same submission, then requires manual retry', async () => {
+  const backend = makeBackend({ failTimes: 3 });
+  const autosave = createAutosaveCoordinator({ write: backend.write, debounceMs: 5, retryDelayMs: 10 });
+  autosave.submit('guide-1', { value: { v: 1 }, expectedRevision: 1 });
+  await sleep(60);
+  // attempt 1 fails -> auto retry -> attempt 2 fails -> stays failed
+  assert.equal(backend.calls.length, 2);
+  assert.equal(autosave.state('guide-1').status, AUTOSAVE_STATUS.FAILED);
+  assert.ok(autosave.state('guide-1').error);
+  await sleep(60);
+  assert.equal(backend.calls.length, 2); // no further silent retries
+  autosave.retry('guide-1');
+  await sleep(40);
+  assert.equal(backend.calls.length, 3); // manual retry attempt (still failing backend)
+  assert.equal(autosave.state('guide-1').status, AUTOSAVE_STATUS.FAILED);
+  autosave.dispose();
+});
+
+test('failure then recovery succeeds via the automatic retry', async () => {
+  const backend = makeBackend({ failTimes: 1 });
+  const autosave = createAutosaveCoordinator({ write: backend.write, debounceMs: 5, retryDelayMs: 10 });
+  autosave.submit('guide-1', { value: { v: 1 }, expectedRevision: 1 });
+  await sleep(60);
+  assert.equal(autosave.state('guide-1').status, AUTOSAVE_STATUS.CLEAN);
+  assert.equal(backend.calls.length, 2);
+  autosave.dispose();
+});
+
+test('REVISION_CONFLICT stops the write path: pending dropped, no auto-retry, distinct status', async () => {
+  const backend = makeBackend({ conflictKeys: new Set(['guide-1']) });
+  const autosave = createAutosaveCoordinator({ write: backend.write, debounceMs: 5, retryDelayMs: 5 });
+  autosave.submit('guide-1', { value: { v: 1 }, expectedRevision: 1 });
+  await sleep(40);
+  assert.equal(backend.calls.length, 1);
+  const state = autosave.state('guide-1');
+  assert.equal(state.status, AUTOSAVE_STATUS.CONFLICT);
+  assert.equal(state.error.code, GUIDE_ERROR.REVISION_CONFLICT);
+  assert.equal(state.hasPending, false);
+  await sleep(30);
+  assert.equal(backend.calls.length, 1); // no retry would overwrite newer data
+  // A fresh submit (caller reloaded) re-arms normally with the new revision.
+  autosave.submit('guide-1', { value: { v: 2 }, expectedRevision: 7 });
+  assert.equal(autosave.state('guide-1').status, AUTOSAVE_STATUS.DIRTY);
+  autosave.dispose();
+});
+
+test('flush runs pending writes immediately and reports per-key outcomes', async () => {
+  const backend = makeBackend({ conflictKeys: new Set(['conflicted']) });
+  const autosave = createAutosaveCoordinator({ write: backend.write, debounceMs: 60000 });
+  autosave.submit('ok-1', { value: { v: 1 }, expectedRevision: 1 });
+  autosave.submit('conflicted', { value: { v: 2 }, expectedRevision: 1 });
+  const outcomes = await autosave.flush();
+  assert.deepEqual(outcomes.find((outcome) => outcome.key === 'ok-1'), { key: 'ok-1', ok: true, conflict: false, error: null });
+  const conflictOutcome = outcomes.find((outcome) => outcome.key === 'conflicted');
+  assert.equal(conflictOutcome.ok, false);
+  assert.equal(conflictOutcome.conflict, true);
+  assert.equal(backend.calls.length, 2);
+  autosave.dispose();
+});
+
+test('distinct records are independent; dispose cancels pending timers', async () => {
+  const backend = makeBackend();
+  const autosave = createAutosaveCoordinator({ write: backend.write, debounceMs: 30 });
+  autosave.submit('guide-1', { value: { v: 1 }, expectedRevision: 1 });
+  autosave.submit('guide-2', { value: { v: 2 }, expectedRevision: 1 });
+  await sleep(70);
+  assert.equal(backend.calls.length, 2);
+  assert.equal(backend.maxConcurrent, 1);
+  autosave.dispose();
+  assert.equal(autosave.state('guide-1').status, AUTOSAVE_STATUS.CLEAN);
+});

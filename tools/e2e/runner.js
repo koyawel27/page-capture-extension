@@ -3218,6 +3218,139 @@ async function testServiceWorkerRestartHandoff() {
   }
 }
 
+async function testGuideStoreIdb() {
+  // M-G1 real-browser proof (DECISIONS.md D041): actual IndexedDB on the
+  // chrome-extension:// origin — schema, revisions/CAS, patch ownership,
+  // source immutability, delete cascades, and a privacy-safe thumbnail.
+  const name = 'guide creator: real IndexedDB persistence, revisions, cascades, privacy-safe thumbnail';
+  const problems = [];
+  let store = null;
+  let rawDb = null;
+  try {
+    const [{ openGuideStore, GUIDE_DB_NAME, GUIDE_DB_VERSION, GUIDE_STORES }, { generateThumbnail }, { parseEditorDocument, serializeEditorDocument }, docs] = await Promise.all([
+      import('../guide/guide-store.js'),
+      import('../guide/thumbnails.js'),
+      import('../preview/editor-document-io.js'),
+      import('../preview/editor-document.js'),
+    ]);
+    await new Promise((resolve) => {
+      const req = indexedDB.deleteDatabase(GUIDE_DB_NAME);
+      req.onsuccess = req.onerror = req.onblocked = () => resolve();
+    });
+
+    store = await openGuideStore();
+    const rawRequest = indexedDB.open(GUIDE_DB_NAME);
+    await new Promise((resolve) => { rawRequest.onsuccess = resolve; rawRequest.onerror = () => resolve(); });
+    rawDb = rawRequest.result;
+    if (rawDb.version !== GUIDE_DB_VERSION) problems.push(`database version ${rawDb.version} != ${GUIDE_DB_VERSION}`);
+    for (const storeName of Object.values(GUIDE_STORES)) {
+      if (!rawDb.objectStoreNames.contains(storeName)) problems.push(`missing store ${storeName}`);
+    }
+    try {
+      rawDb.transaction([GUIDE_STORES.STEPS], 'readonly').objectStore(GUIDE_STORES.STEPS).index('byGuide');
+    } catch {
+      problems.push('steps.byGuide index is missing');
+    }
+
+    const guide = await store.createGuide({ title: 'E2E Guide', description: 'Line one' + String.fromCharCode(10) + 'Line two' });
+    if (!/^[0-9a-f-]{36}$/.test(guide.id)) problems.push(`guide id is not a UUID: ${guide.id}`);
+
+    // Deterministic 64x48 source: white left half, black right half; the
+    // semantic document Redacts the right half so the thumbnail must be
+    // exactly black there (tolerance 0) — proving the shared flatten path.
+    let doc = docs.createEditorDocument({ imageWidth: 64, imageHeight: 48 });
+    doc = { ...doc, annotations: [docs.createRedactAnnotation({ id: 'redact-e2e', x: 32, y: 0, width: 32, height: 48, style: { color: '#000000' } }, doc)] };
+    const paint = document.createElement('canvas');
+    paint.width = 64;
+    paint.height = 48;
+    const paintContext = paint.getContext('2d');
+    paintContext.fillStyle = '#ffffff';
+    paintContext.fillRect(0, 0, 64, 48);
+    paintContext.fillStyle = '#000000';
+    paintContext.fillRect(32, 0, 32, 48);
+    const shot = await new Promise((resolve, reject) => paint.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('source toBlob failed'))), 'image/png'));
+    const shotBytes = new Uint8Array(await shot.arrayBuffer());
+    const thumbnail = await generateThumbnail(shot, doc);
+
+    const { guide: withStep, step } = await store.addStep(guide.id, {
+      doc, title: 'Step one', instruction: 'First step', shot, width: 64, height: 48, thumb: thumbnail,
+    }, guide.revision);
+    if (withStep.revision !== guide.revision + 1) problems.push('addStep did not bump the guide revision');
+    if (JSON.stringify(withStep.stepOrder) !== JSON.stringify([step.id])) problems.push('addStep did not append to stepOrder');
+    const source = await store.getSource(step.id);
+    if (!source || source.bytes !== shot.size || !bytesEqual(new Uint8Array(await source.shot.arrayBuffer()), shotBytes)) {
+      problems.push('source Blob roundtrip mismatch');
+    }
+    const storedThumb = await store.getThumbnail(step.id);
+    if (!storedThumb?.thumb) problems.push('thumbnail record missing after addStep');
+    else {
+      const bitmap = await createImageBitmap(storedThumb.thumb);
+      const thumbCanvas = document.createElement('canvas');
+      thumbCanvas.width = bitmap.width;
+      thumbCanvas.height = bitmap.height;
+      thumbCanvas.getContext('2d').drawImage(bitmap, 0, 0);
+      const pixelAt = (x, y) => [...thumbCanvas.getContext('2d').getImageData(x, y, 1, 1).data];
+      const redacted = pixelAt(Math.min(bitmap.width - 1, 48), Math.min(bitmap.height - 1, 24));
+      const clear = pixelAt(16, Math.min(bitmap.height - 1, 24));
+      if (JSON.stringify(redacted) !== '[0,0,0,255]') problems.push(`redacted thumbnail pixel is not opaque black: ${redacted}`);
+      if (clear[0] < 250) problems.push(`clear thumbnail pixel lost its source content: ${clear}`);
+      bitmap.close();
+    }
+
+    const serialized = serializeEditorDocument(doc);
+    const parsed = parseEditorDocument(serialized, { imageWidth: 64, imageHeight: 48 });
+    if (JSON.stringify(serializeEditorDocument(parsed)) !== JSON.stringify(serialized)) {
+      problems.push('document serialize/parse roundtrip mismatch');
+    }
+
+    const revised = await store.updateStepText(step.id, { instruction: 'Updated instruction' }, step.revision);
+    if (revised.revision !== step.revision + 1) problems.push('updateStepText did not bump the step revision');
+    let conflictCode = null;
+    try { await store.updateStepText(step.id, { title: 'stale' }, step.revision); } catch (error) { conflictCode = error?.code ?? null; }
+    if (conflictCode !== 'REVISION_CONFLICT') problems.push(`stale expected revision produced ${conflictCode ?? 'no'} conflict`);
+
+    const editedDoc = { ...doc, cropRect: { x: 0, y: 0, width: 60, height: 40 } };
+    await store.saveStepDocument(step.id, { doc: serializeEditorDocument(editedDoc), thumb: thumbnail }, revised.revision);
+    const sourceAfterEdit = await store.getSource(step.id);
+    if (!bytesEqual(new Uint8Array(await sourceAfterEdit.shot.arrayBuffer()), shotBytes)) {
+      problems.push('source screenshot was rewritten by a document/thumbnail update');
+    }
+
+    const second = await store.addStep(withStep.id, {
+      doc, title: 'Step two', shot, width: 64, height: 48,
+    }, (await store.getGuide(withStep.id)).revision);
+    const removed = await store.deleteStep(withStep.id, step.id, second.guide.revision);
+    if (JSON.stringify(removed.stepOrder) !== JSON.stringify([second.step.id])) problems.push('deleteStep left a stale stepOrder');
+    if (await store.getStep(step.id) || await store.getSource(step.id) || await store.getThumbnail(step.id)) {
+      problems.push('deleteStep left orphan records');
+    }
+
+    await store.deleteGuide(withStep.id);
+    if (await store.getGuide(withStep.id) || await store.getStep(second.step.id) || await store.getSource(second.step.id)) {
+      problems.push('deleteGuide left related records behind');
+    }
+    await store.deleteAllGuides();
+    for (const storeName of Object.values(GUIDE_STORES)) {
+      const remaining = await new Promise((resolve) => {
+        const req = rawDb.transaction([storeName], 'readonly').objectStore(storeName).getAll();
+        req.onsuccess = () => resolve(req.result.length);
+      });
+      if (remaining !== 0) problems.push(`Delete All left ${remaining} record(s) in ${storeName}`);
+    }
+  } catch (err) {
+    problems.push(`exception: ${err?.message ?? err}`);
+  } finally {
+    try { store?.close?.(); } catch { /* already closed */ }
+    try { rawDb?.close(); } catch { /* already closed */ }
+    indexedDB.deleteDatabase('pagecapture-guides');
+  }
+  record(name, problems.length === 0, problems.join('; '));
+}
+
+function bytesEqual(a, b) {
+  return a.length === b.length && a.every((value, index) => value === b[index]);
+}
+
 // ---------------------------------------------------------------- main
 
 async function main() {
@@ -3286,6 +3419,7 @@ async function main() {
     ['stage5 tall text', testTallTextEditorScroll],
     ['preview stale id', testPreviewStaleId],
     ['service-worker restart', testServiceWorkerRestartHandoff],
+    ['guide store idb', testGuideStoreIdb],
   ];
   let scenarios = FULL_SCENARIOS;
   if (FOCUS === 'privacy') {
@@ -3297,6 +3431,8 @@ async function main() {
   } else if (FOCUS === 'ring') {
     // Diagnostic isolation: run the ring-contrast closure proof alone.
     scenarios = FULL_SCENARIOS.filter(([label]) => label === 'stage11 ring contrast');
+  } else if (FOCUS === 'guide-idb') {
+    scenarios = FULL_SCENARIOS.filter(([label]) => label === 'guide store idb');
   } else if (FOCUS === 'rect') {
     // Diagnostic isolation: run the scenario that stalls in the full suite.
     scenarios = FULL_SCENARIOS.filter(([label]) => label === 'rectangle editor' || label === 'tall rectangle scroll');

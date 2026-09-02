@@ -455,3 +455,87 @@ Append-only; never edit or delete an entry (supersede with a new entry instead).
   multi-page guide/document format and is deferred until Guide Creator exists.
   Freehand / EDI-018 remains deliberately postponed as it already was. No
   permission, capture, or persistence changes are part of this decision.
+
+- **D040 — Guide Creator v1 is approved as a MANUAL / intentional guide builder;
+  all automatic-recording and automatic-documentation features remain deferred.**
+  This authorizes the Guide Creator phase without reopening the REQUIREMENTS.md
+  deferral list: automatic click recording, automatic screenshot-on-interaction,
+  automatic step detection, automatic documentation generation, AI-written
+  instructions, and video-to-guide all remain out of scope. Every guide artifact
+  originates from a user-invoked capture (the existing activeTab pipeline) or
+  user-typed text; the extension gains no passive page presence, no event
+  observation, and no content-script beyond the existing per-capture bridge.
+  Alternatives: treating the locked product scope as also reopening the recorder
+  deferral (rejected: the owner explicitly separated them) or blocking the phase
+  until the deferral list is rewritten (rejected: the two are independent).
+
+- **D041 — Guide persistence uses IndexedDB with an explicit-save-only boundary,
+  optimistic revision concurrency, strict stored-document validation, and native
+  migration versioning.** Database `pagecapture-guides` v1 with four object
+  stores — `guides` (keyPath `id`), `steps` (keyPath `id`, index `byGuide` on
+  `guideId`), `sources` (keyPath `stepId`, the immutable screenshot Blob), and
+  `thumbnails` (keyPath `stepId`, derived output) — so annotation/document/text
+  edits and thumbnail regeneration never rewrite the immutable source Blob,
+  which is written exactly once per step. Persistence begins only when the user
+  explicitly saves/adds a capture to a guide; standalone captures remain fully
+  ephemeral under the unchanged D020 handoff bounds. Guide and Step records carry
+  monotonically increasing `revision` counters and every mutating transaction is
+  a compare-and-swap that patches only its owned fields — a stale expected
+  revision aborts with a typed `REVISION_CONFLICT` and never silently overwrites
+  newer state (no last-writer-wins, no retained old versions). Stored editor
+  documents are revalidated strictly on load: a malformed/corrupt document fails
+  loudly with the stored data preserved — no silent clamp, move, resize, removal,
+  or privacy-geometry reinterpretation; known schema changes belong in explicit
+  IndexedDB migrations, corruption is not a migration, migration failures are
+  visible and non-destructive, and no automatic destructive reset exists. No
+  `unlimitedStorage`; no source URL, tab title, host, or browsing metadata is
+  persisted; Delete Step / Delete Guide / Delete All are confirmed, atomic,
+  app-level removals (records, source Blob, thumbnail, document, references —
+  no recycle bin, no forensic-erasure claim). IDs use `crypto.randomUUID()`.
+  Alternatives: enlarging the capture-store handoff into guide storage (rejected:
+  its small capacity, TTL, and session-only nature are intentional privacy
+  properties of standalone capture); a single combined step record with the Blob
+  inline (rejected: every autosave would rewrite the multi-MB screenshot);
+  in-memory generation counters as cross-tab correctness (rejected: they only
+  cover one page session).
+
+- **D042 — Guide Creator is a separate extension application surface that reuses
+  the existing screenshot editor through narrow integration seams.** One new
+  extension page hosts My Guides, the Guide Workspace, and Guide Preview/Print
+  as internal views; the existing preview editor gains parameterized boot
+  (capture-claim vs guide-step) and guide-context save actions instead of a
+  duplicate editor. Exactly two code extractions are authorized:
+  `editor-flatten.js` (the single privacy-safe flattened renderer shared by
+  editor export, save-time thumbnails, preview, and print, so Redact/Blur/
+  Pixelate/Focus-Zoom semantics cannot diverge between surfaces) and
+  `editor-document-io.js` (strict serialize/parse at the persistence boundary).
+  A broad preview.js refactor is NOT authorized; capture, background, content
+  bridge, permissions, and manifest are unchanged. Alternatives: embedding guide
+  UI into preview.html or duplicating the editor (rejected: two surfaces to keep
+  privacy-correct); a second render path for guide output (rejected: privacy
+  divergence risk).
+
+- **D043 — Guide Creator v1 output is print-based: Guide Preview HTML/CSS →
+  browser/system Print → optional Save as PDF chosen by the user in that dialog.**
+  There is no native PDF engine, no PDF library, no PDF binary generation, no
+  page-object model, and no PDF download pipeline in v1; every distributable
+  guide image is the flattened privacy-safe render (never the raw editable
+  source). This realizes the D039 deferral of PDF export to the Guide Creator
+  context without reopening it. Alternatives: shipping a PDF writer now
+  (rejected: scope and D039); using the raw source image as output (rejected:
+  privacy semantics).
+
+- **D044 — Active Guide is session-only `chrome.storage.session` state, not a
+  TTL and not persisted guide data.** The record (`guideId`, `openedAt`) has no
+  arbitrary expiry: it survives normal My Guides / Workspace / editor /
+  Preview navigation, and ends only on explicit exit or switch to another guide,
+  deletion of the active guide, or browser restart clearing the session area.
+  Consumers validate stale/missing guide IDs and clear invalid state; no
+  screenshot data is stored in it; the capture pipeline remains guide-agnostic
+  (the editor discovers guide context itself, so the service worker, capture
+  job, and message protocol are unchanged). This mirrors the Stage 9
+  area-selection record pattern (D034/D035) and respects the locked decision
+  that active-guide mode does not silently survive browser restart.
+  Alternatives: a timed TTL (rejected: arbitrary and weaker than the session
+  boundary); worker-memory state (rejected: MV3 termination); long-lived guide
+  records (rejected: turns a working session into persisted state).
