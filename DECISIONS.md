@@ -182,3 +182,369 @@ Append-only; never edit or delete an entry (supersede with a new entry instead).
   reflows. Visible-area capture remains unchanged. Automated coverage includes
   classic, overlay, fractional-scale, pre-cropped-API, left-side, and final-partial
   geometry; a real-Chrome classic-scrollbar retest remains required.
+
+- **D024 — Editor Stage 1 is a non-destructive preview-side foundation.** The
+  preview owns a small semantic document (`cropRect: null`, empty annotations),
+  separate ephemeral view state (fit/custom zoom, future active tool and selection),
+  and pure original-image-pixel coordinate transforms. The claimed PNG data URL
+  remains outside the document and is never copied into history/state. An unchanged
+  document crosses the export boundary by returning that original data URL exactly,
+  with no decode, canvas, or resampling. Alternative: introduce a drawing canvas
+  and tool UI now (rejected: duplicates large-image memory and widens Phase B
+  before the interaction model is proven). The Stage 1 overlay host is inert and
+  pointer-transparent; Crop, Rectangle, annotations, selected-area capture, and
+  rendering edited documents remain later explicitly scoped work.
+
+- **D025 — Crop is a source-pixel document edit with linear document-only
+  history.** A crop is stored as an immutable `{x, y, width, height}` rectangle
+  in the original screenshot coordinate domain; the source PNG, decoded image,
+  canvases, zoom, selection, and pointer draft are excluded from history. Pointer
+  positions are converted once through the editor geometry boundary and rounded to
+  nearest source pixels before clamping; display coordinates may remain fractional.
+  Apply Crop and Reset Crop each create one snapshot, while drag/move/resize drafts
+  create none; Cancel restores the prior committed document. A pristine document
+  still exports its original data URL exactly. A cropped document creates only a
+  crop-sized flattening canvas for download/copy, then releases it. Alternative:
+  history on every pointer move or bitmap snapshots (rejected: noisy undo and
+  unnecessary large-image memory). Crop is the sole Stage 2 tool; annotations and
+  Capture Area remain out of scope.
+
+- **D026 — Visible-area root-scrollbar cleanup reuses the full-page
+  geometry-derived output crop.** A visible capture first injects the existing
+  bridge and obtains its read-only `PC_PING` metrics; it does not call
+  `PC_PREPARE`, alter scroll behavior, or scroll/reflow the page. The service worker
+  derives scale from the captured bitmap height, calls the same
+  `planContentBitmapRect` used for full-page stitching, and allocates a temporary
+  same-height canvas only if that bitmap maps to `innerWidth` rather than the root
+  content viewport. Source and destination dimensions are identical, so this is a
+  pixel crop that preserves the legitimate right content edge. Overlay/no-width and
+  already-content-width bitmaps return their original PNG byte-for-byte. Alternative:
+  hide scrollbars or crop a fixed width (rejected: both can change layout or discard
+  content under platform scrollbar, DPR, and zoom variation). The clean PNG is the
+  capture artifact handed to the existing preview/editor; no editor mutation or
+  special export path is required.
+
+- **D027 — Stage 3 Rectangle annotations are immutable source-pixel document
+  objects with view-only interaction state.** A Rectangle has immutable identity,
+  `{x, y, width, height}` in the original screenshot coordinate domain, and a
+  fixed source-pixel stroke style. The active tool, selected object, and pointer
+  draft belong only to view state, so selecting, zooming, or cancelling a draft
+  never creates a history entry. Completing a create, move, resize, or delete
+  creates exactly one document-history snapshot. Crop never rebases, deletes, or
+  mutates annotations: the preview and export renderer clip them to the committed
+  crop rectangle. An annotation that is only partly visible through a crop remains
+  selectable but is not movable/resizable until it is fully visible, avoiding an
+  interaction whose constrained destination would silently change its hidden
+  source geometry. The common export boundary returns the original data URL for a
+  pristine document; otherwise it uses one temporary flattened canvas for both
+  Download and Copy, drawing crop then annotations. Interactive pointer movement
+  updates DOM overlay geometry only and never allocates a full-image canvas.
+  Alternative: flatten every edit into the screenshot or record pointer movement
+  in history (rejected: destructive editing, noisy undo, and unnecessary memory).
+
+- **D028 — Rectangle interaction drafts use a stable overlay reference and only
+  finalize to integer source pixels on pointer-up.** The owner found that the
+  first Stage 3 implementation visibly snapped during move/resize. Investigation
+  showed the interaction correctly kept an immutable initial rectangle and used
+  `editorOverlay` for pointer capture, but rendering continued to display the
+  committed annotation rather than `annotationInteraction.currentRect`; the
+  committed rerender on pointer-up was therefore the first visible movement. The
+  correction presents the active draft directly in the stable overlay on every
+  pointer move, while the source PNG and document/history remain untouched. Live
+  annotation coordinates retain fractions through Fit/fractional zoom; one shared
+  geometry helper rounds and validates them once before the single pointer-up
+  commit. The overlay holds pointer capture, ignores other pointer IDs, and keeps
+  receiving the gesture outside the moved handle/rectangle. Alternative: round or
+  commit every pointermove (rejected: visible snapping, noisy history, and no
+  benefit to export precision).
+
+- **D029 — Stage 4 extends the shared annotation document without changing the
+  capture or export architecture.** Arrow stores immutable source-pixel
+  endpoints (`x1`, `y1`, `x2`, `y2`) and a fixed source-pixel stroke; Highlight
+  stores a normalized source rectangle with a fixed translucent fill style; and
+  Numbered Marker stores its source-pixel center, fixed source-pixel radius and
+  immutable label. New marker labels are `max(existing marker number) + 1`, so
+  deleting a marker never renumbers existing objects. All three use the existing
+  stable overlay/pointer-capture draft path, one pointer-up document-history
+  snapshot, crop clipping, and the one temporary flattened export canvas. Crop
+  never rebases or mutates their source geometry; partially crop-hidden
+  annotations remain selectable but non-editable until fully visible. Alternative:
+  give each tool a bitmap layer, independent history, or crop-local coordinates
+  (rejected: destructive edits, inconsistent Undo/Redo, and coordinate drift).
+
+- **D030 — Stage 5 Text is a source-anchored semantic annotation with a native
+  inline editing draft.** A committed Text object stores an immutable id, a
+  top-left source-pixel anchor, explicit newline-delimited content, and one fixed
+  local style (system UI stack, 32 source px, 1.25 line height, weight 600,
+  `#111827`). The preview uses a real `<textarea>` only while editing: clicking a
+  new Text location opens and focuses it immediately; a single existing-Text click
+  selects, while a double-click (selected or not) opens and focuses editing.
+  Plain Enter inserts a newline, Ctrl+Enter is an optional explicit commit, Escape
+  discards the draft, and an outside pointer commits. New whitespace-only text cancels without history;
+  committing whitespace-only existing text deletes it. Typing, focus, caret, and
+  draft geometry are view-only; one completed create/edit/move/delete produces at
+  most one immutable document-history snapshot. Text moves through the existing
+  stable overlay draft path, has no resize handles, and Crop never rebases its
+  source geometry; partially crop-hidden Text is selectable but non-editable
+  until fully visible. DOM presentation and the shared export canvas use the same
+  font family, size, weight, line height, colour, and explicit line breaks.
+  Alternative: contenteditable/SVG text, per-keystroke history, or a bitmap text
+  layer (rejected: inconsistent keyboard semantics, noisy Undo/Redo, or
+  destructive output).
+
+- **D031 — Stage 6 separates canonical document styles from session-only
+  creation defaults in one fixed toolbar-area properties bar.** Rectangle and
+  Arrow live under an accessible Shapes menu; existing selected annotations expose
+  their stored style, while an active styleable tool with no selection exposes only
+  its independent last-used creation style. Canonical, serializable styles use the
+  compact shared palette (Red `#ef4444`, Orange `#f97316`, Yellow `#facc15`, Green
+  `#22c55e`, Blue `#2563eb`, Purple `#8b5cf6`, Black `#111827`, White `#ffffff`),
+  discrete 2/4/6/8 source-pixel strokes, curated system-safe Text fonts/sizes, and
+  deterministic Marker foreground contrast. Changing committed style creates one
+  document-history snapshot; changing only a next-object default creates none and
+  cannot affect pristine export. The DOM overlay and the existing one-canvas export
+  renderer consume the same stored style. Alternatives: floating object controls,
+  per-tool bitmap layers, arbitrary color/font/number inputs, or persistent browser
+  preferences (rejected: overlap/zoom complexity, duplicated rendering/history,
+  needless scope, and editor-session persistence outside this stage).
+
+- **D032 — Stage 7 extends the existing Shapes menu with source-pixel Line and
+  Ellipse objects, without changing capture or export architecture.** Shapes now
+  contains Rectangle, Ellipse, Line, and Arrow. A Line stores immutable source-pixel
+  endpoints (`x1`, `y1`, `x2`, `y2`) with independent color and stroke-width style;
+  it reuses the Arrow endpoint/move/history/crop machinery and uses a larger
+  transparent SVG hit stroke so a thin line remains selectable. An Ellipse stores
+  an immutable normalized source-pixel bounding box with the existing Rectangle
+  stroke/fill style fields and reuses the box move/resize/history/crop machinery.
+  Both tools use the shared preview overlays and one flattened export canvas, while
+  their creation defaults remain independent session-only values. No capture,
+  background, content-bridge, permission, or privacy architecture changes are part
+  of Stage 7. Automated coverage is complete and owner real-Chrome validation has
+  passed; physical HiDPI/devicePixelRatio > 1 remains a separate unverified
+  condition. Shift-drag circle constraint is intentionally omitted as a future
+  convenience rather than a Stage 7 requirement. Alternative: add another drawing pipeline or persist tool defaults
+  (rejected: duplicated rendering/history and scope beyond the existing editor
+  seams).
+
+- **D033 — Stage 8 adds non-destructive privacy annotations without a second image
+  pipeline.** Blur, Pixelate, and Redact each store an immutable normalized source-
+  pixel rectangle plus a small canonical style: discrete blur strength, discrete
+  pixel block size, or opaque `#000000` / `#ffffff` redact color. The original
+  capture remains immutable and no full-image preview rerasterization occurs while
+  dragging; Blur/Pixelate build only their local region raster. A shared render-order
+  partition draws privacy annotations in document order before normal annotations in
+  both the DOM preview and the one flattened Download/Copy export canvas. Redact
+  fills its covered exported pixels opaquely, so no original source pixels remain in
+  that area of the flattened image; Blur/Pixelate are explicitly visual obscuration,
+  not secure redaction. Styles are session-only defaults until an object exists, then
+  selected-object changes make one document-history entry. Alternative: mutate a
+  bitmap/layer at edit time or use separate preview/export orders (rejected:
+  destructive edits, divergent output, duplicated history, and excessive memory).
+
+- **D034 — Capture Area is a short-lived content-side draw/adjust/confirm interaction plus one direct
+  source crop.** A fixed overlay owns Pointer Events and cancels on Escape, scroll,
+  resize, navigation, or tiny gestures. A valid initial drag enters adjustment with
+  move/eight-handle resize; only Enter/Capture completes. Its completion is token- and originating-tab-
+  validated against a small expiring `chrome.storage.session` record, so MV3 worker
+  suspension cannot convert an old drag into a capture. The overlay removes itself and
+  waits two animation frames before it sends completion; the worker then checks that
+  the same tab is still active and geometry has not changed. CSS selection edges map
+  through actual bitmap/content geometry using floor left/top and ceil right/bottom,
+  clamped after the existing left/right scrollbar-gutter plan. The worker allocates
+  only the selected output canvas, never a full cleaned intermediate. Alternative:
+  retain a worker promise, hide scrollbars with page CSS, or treat Area as editor Crop
+  (rejected: MV3 fragility, reflow risk, and incorrect source semantics).
+
+- **D035 — Stage 10 hardening contracts: per-attempt foreground revalidation, synchronous
+  capture reservation, pending-record-backed area status, and tab-lifetime preview ownership.**
+  `captureVisibleTab` is only ever called after a fresh `tabs.get` confirms the originating
+  tab is still active — pacing or quota-backoff delays never reuse an earlier assertion —
+  because the API would otherwise silently return whichever tab became foreground. A PNG
+  header size probe per full-page segment is secondary only: on mismatch, one bridge ping
+  distinguishes a genuine window resize (WINDOW_RESIZED) from foreign pixels
+  (TAB_NOT_ACTIVE); dimensions never prove tab identity. The single job slot is reserved
+  synchronously before `startCaptureJob`'s first await (starting → running) so interleaved
+  starts cannot double-run, with every failure path releasing the reservation. GET_STATUS
+  derives "area-selection busy" from the same expiring storage record that guards
+  completion — never from worker memory — so popup guidance survives worker restarts.
+  Preview-tab tracking lives exactly as long as each preview tab and releases its capture
+  on tab close; the capture store's TTL/capacity bounds remain the sole artifact-lifetime
+  authority, so no arbitrary tracking eviction can strip a live preview's F5 recovery.
+  Alternatives: dimension-only checks, a boolean busy flag set after validation,
+  worker-memory selection state, or release-on-tracking-eviction (all rejected: weaker
+  identity guarantees, double-start window, stale status, or premature artifact loss).
+
+- **D036 — Focus Zoom stores two independent source-pixel circle squares and samples
+  only privacy-composed pixels.** The lens (`sourceX/sourceY/sourceSize`) and callout
+  (`calloutX/calloutY/calloutDiameter`) are independent semantic geometry in original
+  screenshot pixels; magnification is derived as `calloutDiameter / sourceSize`
+  (1.25–8, default 2) so no stored zoom can desync from geometry. Callout resize
+  normalizes to a square and clamps the diameter — the lens is never mutated to
+  satisfy the range. Lenses are composed exclusively through
+  `editor-focus-sampler.js`, which replays the shared pure `renderPrivacyPixels`
+  transform per privacy annotation over its own canonical covering rect (identical
+  inputs to the primary presentation, preserving blur boundaries and pixelate block
+  phase) and composites in document order; preview and export share this one path.
+  A lens therefore can never reveal raw pixels hidden by Blur/Pixelate/Redact and
+  can never magnify another callout (the sampler accepts only privacy types).
+  Render order is privacy → Focus Zoom → normal annotations; ordinary annotations
+  are never magnified. `annotationBounds` is the union of both squares so Crop
+  follows the established select-but-not-editable policy without rebasing.
+  Alternatives: storing an explicit zoom value, deriving the destination from the
+  source at fixed zoom, or sampling the export canvas per callout (all rejected:
+  over-constrained or conflicting geometry, unfittable callouts, and nested-callout
+  leakage respectively).
+
+- **D037 — Focus Zoom interaction renders through one stable shell with
+  derived-only connector geometry and per-frame source recomposition.** Owner
+  real-Chrome testing found heavy interaction lag rooted in per-pointermove
+  subtree replacement and per-event privacy recomposition of the lens region.
+  The fix keeps presentation DOM stable during gestures: each committed Focus
+  Zoom is one `.focus-shell` group (derived connector SVG → source indicator →
+  callout canvas/rim/handles) updated in place on pointermove; callout
+  move/resize never invokes the privacy-safe sampler because sampled pixels
+  cannot change; source moves warm the sample at pointerdown and coalesce
+  recomposition to at most one per animation frame holding only the latest
+  pointer draft, while geometry still updates immediately and history remains
+  one entry per completed gesture. The composed-region cache is bounded and
+  keyed exclusively by the shared pure `focusRegionCacheKey` (rounded lens
+  geometry + document-order privacy state), so callout position/diameter/style
+  changes cannot invalidate it, Undo/Redo-restored state does, and multiple
+  lenses do not evict each other within one render pass. A visual connector
+  between the two circle circumferences along the center line is DERIVED every
+  render from committed or live geometry and is NEVER stored in the document
+  model; it hides when circles touch/overlap/share a center, renders below the
+  rims, exports flattened, and is excluded from hit-testing. The exported
+  source indicator is deliberately secondary (thin dashed ring, reduced alpha).
+  Alternatives rejected: longer timeouts or pointerup-only visuals (hides
+  live frames), raw-pixel caching during drags (privacy hole), and stored
+  connector endpoints (new persistent geometry).
+
+- **D038 — Live callout painting separates SAMPLE CACHE identity from
+  PRESENTATION PAINT state.** After the performance refinement, owner real-
+  Chrome testing found the live callout effectively transparent while export
+  stayed correct. Root causes: source-move repaints were gated behind
+  requestAnimationFrame (which never fires for hidden pages, leaving stale or
+  empty interiors) and one cache decision controlled both recomposition and
+  repaint, so a diameter change could skip the rescale and a fresh sample
+  could skip its paint. The contract is now explicit: the sample cache key
+  covers only inputs that change sampled pixels (rounded lens geometry +
+  document-order privacy state), while `focusPaintState` per canvas tracks
+  the staged sample stamp plus bitmap size — diameter changes always rescale
+  the cached sample with zero recomposition, a changed sample stamp always
+  repaints even when geometry did not move, callout position never repaints,
+  and the rAF flush composes at most one latest-draft sample per frame and
+  then explicitly paints the stable canvas. The initial post-creation render
+  paints immediately without requiring any interaction. Export is untouched.
+  Alternatives rejected: repainting on every pointermove event (reintroduces
+  per-event sampler work via rounded draft lenses), keeping one combined
+  cache key (the proven defect), and CSS background pass-through as a lens
+  (never privacy-safe).
+
+- **D039 — Phase B closes with PNG Download + Clipboard Copy; Freehand stays
+  deferred, JPEG moves to Export Expansion, PDF moves to the Guide Creator /
+  document-export context.** This supersedes the scope assumption in D016 (which
+  anticipated JPEG/PDF as "Phase B export concerns"); D016 itself remains valid
+  history and is not rewritten. Owner decision at Phase B closure (2026-08-26):
+  the capture → edit/protect → PNG/Copy workflow is functionally complete and
+  owner-accepted through Stage 11, so closure should not add low-value export
+  formats merely to satisfy old roadmap wording. PNG remains lossless and
+  correct for UI/QA evidence (D016's original motivation); a JPEG quality
+  option can be reconsidered later behind the existing `editor-export.js`
+  boundary in an explicit Export Expansion effort; PDF has clearer value as a
+  multi-page guide/document format and is deferred until Guide Creator exists.
+  Freehand / EDI-018 remains deliberately postponed as it already was. No
+  permission, capture, or persistence changes are part of this decision.
+
+- **D040 — Guide Creator v1 is approved as a MANUAL / intentional guide builder;
+  all automatic-recording and automatic-documentation features remain deferred.**
+  This authorizes the Guide Creator phase without reopening the REQUIREMENTS.md
+  deferral list: automatic click recording, automatic screenshot-on-interaction,
+  automatic step detection, automatic documentation generation, AI-written
+  instructions, and video-to-guide all remain out of scope. Every guide artifact
+  originates from a user-invoked capture (the existing activeTab pipeline) or
+  user-typed text; the extension gains no passive page presence, no event
+  observation, and no content-script beyond the existing per-capture bridge.
+  Alternatives: treating the locked product scope as also reopening the recorder
+  deferral (rejected: the owner explicitly separated them) or blocking the phase
+  until the deferral list is rewritten (rejected: the two are independent).
+
+- **D041 — Guide persistence uses IndexedDB with an explicit-save-only boundary,
+  optimistic revision concurrency, strict stored-document validation, and native
+  migration versioning.** Database `pagecapture-guides` v1 with four object
+  stores — `guides` (keyPath `id`), `steps` (keyPath `id`, index `byGuide` on
+  `guideId`), `sources` (keyPath `stepId`, the immutable screenshot Blob), and
+  `thumbnails` (keyPath `stepId`, derived output) — so annotation/document/text
+  edits and thumbnail regeneration never rewrite the immutable source Blob,
+  which is written exactly once per step. Persistence begins only when the user
+  explicitly saves/adds a capture to a guide; standalone captures remain fully
+  ephemeral under the unchanged D020 handoff bounds. Guide and Step records carry
+  monotonically increasing `revision` counters and every mutating transaction is
+  a compare-and-swap that patches only its owned fields — a stale expected
+  revision aborts with a typed `REVISION_CONFLICT` and never silently overwrites
+  newer state (no last-writer-wins, no retained old versions). Stored editor
+  documents are revalidated strictly on load: a malformed/corrupt document fails
+  loudly with the stored data preserved — no silent clamp, move, resize, removal,
+  or privacy-geometry reinterpretation; known schema changes belong in explicit
+  IndexedDB migrations, corruption is not a migration, migration failures are
+  visible and non-destructive, and no automatic destructive reset exists. No
+  `unlimitedStorage`; no source URL, tab title, host, or browsing metadata is
+  persisted; Delete Step / Delete Guide / Delete All are confirmed, atomic,
+  app-level removals (records, source Blob, thumbnail, document, references —
+  no recycle bin, no forensic-erasure claim). IDs use `crypto.randomUUID()`.
+  Alternatives: enlarging the capture-store handoff into guide storage (rejected:
+  its small capacity, TTL, and session-only nature are intentional privacy
+  properties of standalone capture); a single combined step record with the Blob
+  inline (rejected: every autosave would rewrite the multi-MB screenshot);
+  in-memory generation counters as cross-tab correctness (rejected: they only
+  cover one page session).
+
+- **D042 — Guide Creator is a separate extension application surface that reuses
+  the existing screenshot editor through narrow integration seams.** One new
+  extension page hosts My Guides, the Guide Workspace, and Guide Preview/Print
+  as internal views; the existing preview editor gains parameterized boot
+  (capture-claim vs guide-step) and guide-context save actions instead of a
+  duplicate editor. Exactly two code extractions are authorized:
+  `editor-flatten.js` (the single privacy-safe flattened renderer shared by
+  editor export, save-time thumbnails, preview, and print, so Redact/Blur/
+  Pixelate/Focus-Zoom semantics cannot diverge between surfaces) and
+  `editor-document-io.js` (strict serialize/parse at the persistence boundary).
+  A broad preview.js refactor is NOT authorized; capture, background, content
+  bridge, permissions, and manifest are unchanged. Alternatives: embedding guide
+  UI into preview.html or duplicating the editor (rejected: two surfaces to keep
+  privacy-correct); a second render path for guide output (rejected: privacy
+  divergence risk).
+
+- **D043 — Guide Creator v1 output is print-based: Guide Preview HTML/CSS →
+  browser/system Print → optional Save as PDF chosen by the user in that dialog.**
+  There is no native PDF engine, no PDF library, no PDF binary generation, no
+  page-object model, and no PDF download pipeline in v1; every distributable
+  guide image is the flattened privacy-safe render (never the raw editable
+  source). This realizes the D039 deferral of PDF export to the Guide Creator
+  context without reopening it. Alternatives: shipping a PDF writer now
+  (rejected: scope and D039); using the raw source image as output (rejected:
+  privacy semantics).
+
+- **D044 — Active Guide is session-only `chrome.storage.session` state, not a
+  TTL and not persisted guide data.** The record (`guideId`, `openedAt`) has no
+  arbitrary expiry: it survives normal My Guides / Workspace / editor /
+  Preview navigation, and ends only on explicit exit or switch to another guide,
+  deletion of the active guide, or browser restart clearing the session area.
+  Consumers validate stale/missing guide IDs and clear invalid state; no
+  screenshot data is stored in it; the capture pipeline remains guide-agnostic
+  (the editor discovers guide context itself, so the service worker, capture
+  job, and message protocol are unchanged). This mirrors the Stage 9
+  area-selection record pattern (D034/D035) and respects the locked decision
+  that active-guide mode does not silently survive browser restart.
+  Alternatives: a timed TTL (rejected: arbitrary and weaker than the session
+  boundary); worker-memory state (rejected: MV3 termination); long-lived guide
+  records (rejected: turns a working session into persisted state).
+
+- **D045 — A stale/missing/malformed Active Guide clears ONLY the Active Guide
+  session, never the Guide Creator app-tab registry.** The two are separate
+  concepts: the session says which guide receives guide-first captures; the
+  registry says which Guide Creator browser tab is reused/focused. A stale
+  Active Guide does not imply the registered tab is stale, so the popup clears
+  the session (hiding its Active Guide block) and leaves the registry for its
+  own validation/staleness logic. Alternatives: clearing both together
+  (rejected: destroys a valid tab registration and forces duplicate tabs).

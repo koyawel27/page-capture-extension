@@ -11,6 +11,12 @@
       <span class="title">PageCapture</span>
     </header>
 
+    <div id="active-guide-block" class="active-guide-block" hidden>
+      <span class="active-guide-label">Active guide</span>
+      <span id="active-guide-title" class="active-guide-title"></span>
+      <button id="btn-exit-guide" class="btn-exit-guide" type="button">Exit guide mode</button>
+    </div>
+
     <main class="actions">
       <button id="btn-fullpage" class="btn btn-primary">
         <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -26,9 +32,24 @@
         </svg>
         Capture visible area
       </button>
+      <button id="btn-area" class="btn" aria-label="Capture Area: select a region of the visible page">
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <rect x="2" y="2" width="12" height="12" rx="1" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2 1.5" />
+          <path d="M5 5h6v6H5z" fill="none" stroke="currentColor" stroke-width="1.2" />
+        </svg>
+        <span>Capture Area<small>Select a region of the visible page</small></span>
+      </button>
     </main>
 
     <p id="status" class="status" role="status" hidden></p>
+
+    <button id="btn-guides" class="btn btn-guides" aria-label="My Guides: open the Guide Creator page">
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M3 2.5h4a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 0 7 11.5H3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+        <path d="M13 2.5H9A1.5 1.5 0 0 0 7.5 4v9a1.5 1.5 0 0 1 1.5-1.5h4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+      </svg>
+      My Guides
+    </button>
 
     <footer class="footer">
       <span>Processed locally</span><span class="dot">&bull;</span><span>No uploads</span>

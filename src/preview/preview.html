@@ -21,16 +21,86 @@
         <button id="zoom-full" class="btn" title="Actual size (1)">100%</button>
       </div>
 
-      <div class="toolbar-group export">
-        <button id="btn-copy" class="btn">Copy</button>
-        <button id="btn-download" class="btn btn-primary">Download PNG</button>
+      <div class="toolbar-group editor-controls" aria-label="Editor controls">
+        <button id="btn-select" class="btn" title="Select and edit annotations">Select</button>
+        <div class="shapes-anchor-wrap">
+          <button id="btn-shapes" class="btn" title="Choose a shape tool" aria-haspopup="menu" aria-expanded="false" aria-controls="shapes-menu" aria-label="Shapes menu">Shapes <span aria-hidden="true">▾</span></button>
+          <div class="shapes-menu-wrap">
+            <div id="shapes-menu" class="shapes-menu" role="menu" aria-label="Shapes" hidden>
+              <button id="btn-rectangle" class="btn" role="menuitemradio" aria-checked="true" title="Draw a rectangle">Rectangle</button>
+              <button id="btn-ellipse" class="btn" role="menuitemradio" aria-checked="false" title="Draw an ellipse">Ellipse</button>
+              <button id="btn-line" class="btn" role="menuitemradio" aria-checked="false" title="Draw a straight line">Line</button>
+              <button id="btn-arrow" class="btn" role="menuitemradio" aria-checked="false" title="Draw an arrow">Arrow</button>
+            </div>
+          </div>
+        </div>
+        <div class="privacy-anchor-wrap">
+          <button id="btn-privacy" class="btn" title="Choose a privacy tool" aria-haspopup="menu" aria-expanded="false" aria-controls="privacy-menu" aria-label="Privacy menu">Privacy <span aria-hidden="true">▾</span></button>
+          <div class="privacy-menu-wrap">
+            <div id="privacy-menu" class="privacy-menu" role="menu" aria-label="Privacy" hidden>
+              <button id="btn-blur" class="btn" role="menuitemradio" aria-checked="true" title="Visually blur an area">Blur</button>
+              <button id="btn-pixelate" class="btn" role="menuitemradio" aria-checked="false" title="Visually pixelate an area">Pixelate</button>
+              <button id="btn-redact" class="btn" role="menuitemradio" aria-checked="false" title="Cover an area with an opaque color in the exported image">Redact</button>
+            </div>
+          </div>
+        </div>
+        <button id="btn-highlight" class="btn" title="Highlight options" aria-haspopup="dialog" aria-expanded="false">Highlight ▾</button>
+        <button id="btn-marker" class="btn" title="Marker options" aria-haspopup="dialog" aria-expanded="false">Marker ▾</button>
+        <button id="btn-text" class="btn" title="Text options" aria-haspopup="dialog" aria-expanded="false">Text ▾</button>
+        <button id="btn-focus" class="btn" title="Focus Zoom options" aria-haspopup="dialog" aria-expanded="false">Focus Zoom ▾</button>
+        <button id="btn-crop" class="btn">Crop</button>
+        <button id="btn-undo" class="btn icon-btn" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>↶</button>
+        <button id="btn-redo" class="btn icon-btn" title="Redo (Ctrl+Shift+Z or Ctrl+Y)" aria-label="Redo" disabled>↷</button>
+        <button id="btn-delete-annotation" class="btn" title="Delete selected annotation (Delete)" hidden>Delete</button>
+        <button id="btn-apply-crop" class="btn btn-primary" hidden>Apply Crop</button>
+        <button id="btn-cancel-crop" class="btn" hidden>Cancel</button>
+        <button id="btn-reset-crop" class="btn" hidden>Reset Crop</button>
+      </div>
+
+      <div class="toolbar-secondary">
+        <div class="toolbar-group export">
+          <button id="btn-copy" class="btn">Copy</button>
+          <button id="btn-download" class="btn btn-primary">Download PNG</button>
+        </div>
+
+        <div id="guide-controls" class="toolbar-group guide-controls" aria-label="Guide actions" hidden>
+          <span id="guide-status" class="guide-status" role="status" hidden></span>
+          <button id="btn-save-step" class="btn btn-primary" hidden>Save as Step</button>
+          <span class="guide-anchor-wrap">
+            <button id="btn-add-to-guide" class="btn" hidden>Add to Guide</button>
+            <div id="guide-chooser" class="guide-chooser" role="dialog" aria-label="Add to Guide" hidden></div>
+          </span>
+        </div>
       </div>
     </header>
+
+    <section id="options-popover" class="options-popover" aria-label="Tool or annotation options" hidden>
+      <span id="options-context" class="properties-context"></span>
+      <div id="property-controls" class="property-controls"></div>
+    </section>
 
     <div id="truncated-note" class="notice" hidden></div>
 
     <main id="viewport" class="viewport" tabindex="0">
-      <div id="canvas-wrap" class="canvas-wrap"><img id="shot" alt="Captured screenshot" hidden /></div>
+      <div id="canvas-wrap" class="canvas-wrap">
+        <div id="editor-stage" class="editor-stage">
+          <img id="shot" alt="Captured screenshot" hidden />
+          <div id="editor-overlay" class="editor-overlay" aria-hidden="true" hidden>
+            <div id="annotation-layer" class="annotation-layer" aria-hidden="true"></div>
+            <textarea id="text-editor" class="text-editor" aria-label="Annotation text" wrap="soft" spellcheck="false" hidden></textarea>
+            <div id="crop-selection" class="crop-selection" hidden>
+              <span class="crop-handle handle-top-left" data-crop-handle="top-left"></span>
+              <span class="crop-handle handle-top" data-crop-handle="top"></span>
+              <span class="crop-handle handle-top-right" data-crop-handle="top-right"></span>
+              <span class="crop-handle handle-right" data-crop-handle="right"></span>
+              <span class="crop-handle handle-bottom-right" data-crop-handle="bottom-right"></span>
+              <span class="crop-handle handle-bottom" data-crop-handle="bottom"></span>
+              <span class="crop-handle handle-bottom-left" data-crop-handle="bottom-left"></span>
+              <span class="crop-handle handle-left" data-crop-handle="left"></span>
+            </div>
+          </div>
+        </div>
+      </div>
     </main>
 
     <div id="message-view" class="message-view" hidden>

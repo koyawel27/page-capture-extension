@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="color-scheme" content="light dark" />
+    <title>PageCapture Guides</title>
+    <link rel="stylesheet" href="guide.css" />
+  </head>
+  <body>
+    <div id="app" hidden>
+      <header class="topbar">
+        <div class="brand">
+          <span class="logo" aria-hidden="true"></span>
+          <span class="brand-name">PageCapture <span class="brand-sub">Guides</span></span>
+        </div>
+        <div id="topbar-actions" class="topbar-actions"></div>
+      </header>
+      <main>
+        <section id="view-my-guides" aria-label="My Guides" hidden></section>
+        <section id="view-workspace" aria-label="Guide workspace" hidden></section>
+      </main>
+    </div>
+
+    <!-- Full-page bounded error card (DB open failure etc.); mirrors the
+         preview page's message view so failures are never silent. -->
+    <div id="message-view" class="message-view" hidden>
+      <div class="message-card" role="alert">
+        <p id="message-text"></p>
+        <p id="message-detail" class="muted message-detail" hidden></p>
+        <button id="message-retry" class="btn btn-primary" hidden>Retry</button>
+      </div>
+    </div>
+
+    <script type="module" src="guide.js"></script>
+  </body>
+</html>

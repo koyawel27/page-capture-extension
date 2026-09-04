@@ -81,6 +81,143 @@ body {
   gap: 6px;
 }
 
+.editor-controls {
+  flex-wrap: wrap;
+}
+
+/* Secondary action row (Slice E §9): Export left, Guide actions right — the
+   crowded primary editing row keeps only zoom + editing tools. The Guide
+   anchor-wrap moves with its trigger, so chooser geometry is unchanged. */
+.toolbar-secondary {
+  flex: 1 1 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+
+/* A wrapped Guide group still hugs the right edge, so its absolutely anchored
+   chooser (right:0 off the anchor-wrap) cannot hang past the viewport's left
+   edge at narrow editor widths. Desktop single-line layout is unchanged. */
+.toolbar-secondary .guide-controls {
+  margin-left: auto;
+}
+
+/* Each dropdown's containing block is the anchor wrapper that CONTAINS its
+   trigger button, so the absolute menu opens directly beneath that trigger —
+   never under the next toolbar control (M-38). */
+.shapes-anchor-wrap,
+.privacy-anchor-wrap {
+  position: relative;
+}
+
+.shapes-anchor-wrap .shapes-menu-wrap,
+.privacy-anchor-wrap .privacy-menu-wrap {
+  position: static;
+}
+
+.shapes-menu,
+.privacy-menu {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 5px);
+  left: 0;
+  display: grid;
+  min-width: 132px;
+  gap: 4px;
+  padding: 5px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+
+.shapes-menu .btn,
+.privacy-menu .btn {
+  text-align: left;
+}
+
+.options-popover {
+  position: fixed;
+  z-index: 10;
+  top: 8px;
+  left: 8px;
+  display: grid;
+  gap: 10px;
+  width: min(304px, calc(100vw - 16px));
+  max-width: calc(100vw - 16px);
+  box-sizing: border-box;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.2);
+}
+
+.properties-context {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-weight: 650;
+}
+
+.property-controls {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.property-field {
+  display: grid;
+  gap: 6px;
+  align-items: start;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.property-select {
+  min-height: 30px;
+  width: 100%;
+  max-width: none;
+  padding: 4px 7px;
+  border: 1px solid var(--btn-border);
+  border-radius: 7px;
+  background: var(--btn-bg);
+  color: var(--fg);
+  font: inherit;
+}
+
+.color-swatches {
+  display: grid;
+  grid-template-columns: repeat(4, 24px);
+  gap: 6px;
+  width: max-content;
+}
+
+.color-swatch {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  background: var(--swatch-color);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.2);
+  cursor: pointer;
+}
+
+.color-swatch:hover,
+.color-swatch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.color-swatch.is-active {
+  border-color: var(--fg);
+}
+
 .info {
   flex: 1;
   min-width: 200px;
@@ -118,9 +255,138 @@ body {
   background: var(--btn-hover);
 }
 
+.btn.is-active-tool {
+  background: var(--accent);
+  border-color: var(--accent-pressed);
+  color: var(--accent-fg);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-fg) 35%, transparent);
+}
+
 .btn:disabled {
   opacity: 0.45;
   cursor: default;
+}
+
+/* Keyboard focus visibility: the UA default is suppressed by the border-radius
+   styling on some surfaces, so give every interactive control a consistent,
+   clearly visible focus ring that never appears for pointer users. */
+.btn:focus-visible,
+.color-swatch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Guide actions (M-G3): restrained context + Save as Step next to export. */
+.guide-status {
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+/* Add to Guide chooser (M-G3 Slice C): same anchor-wrap convention as the
+   Shapes/Privacy menus — the panel opens directly beneath its trigger. */
+.guide-anchor-wrap {
+  position: relative;
+}
+
+.guide-chooser {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 5px);
+  right: 0;
+  display: grid;
+  gap: 8px;
+  width: min(300px, calc(100vw - 16px));
+  max-height: min(320px, calc(100vh - 120px));
+  overflow-y: auto;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+
+.guide-chooser[hidden] {
+  display: none;
+}
+
+.guide-chooser-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.guide-chooser-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.guide-chooser-target {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--btn-bg);
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.guide-chooser-target:hover {
+  background: var(--btn-hover);
+}
+
+.guide-chooser-target[aria-pressed="true"] {
+  border-color: var(--accent);
+}
+
+.guide-chooser-target:focus-visible,
+.guide-chooser .btn:focus-visible,
+.guide-chooser input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.guide-chooser-note {
+  margin: 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.guide-chooser-error {
+  margin: 0;
+  font-size: 12px;
+  color: var(--error, #b91c1c);
+}
+
+.guide-chooser-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.guide-chooser-label {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.guide-chooser-input {
+  font: inherit;
+  font-size: 12px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
 }
 
 .btn-primary {
@@ -175,7 +441,301 @@ body {
   text-align: center;
 }
 
+/* Stage 1 editor shell: the overlay has no tools yet and never changes image
+   layout. Future editor UI is positioned here in image-pixel coordinates. */
+.editor-stage {
+  position: relative;
+  display: inline-block;
+  line-height: 0;
+  overflow: hidden;
+}
+
+.editor-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.editor-overlay[data-tool="select"] {
+  cursor: default;
+}
+
+.editor-overlay[data-tool="rectangle"] {
+  cursor: crosshair;
+}
+
+.editor-overlay[data-tool="ellipse"],
+.editor-overlay[data-tool="line"] {
+  cursor: crosshair;
+}
+
+.editor-overlay[data-tool="blur"],
+.editor-overlay[data-tool="pixelate"],
+.editor-overlay[data-tool="redact"] {
+  cursor: crosshair;
+}
+
+.annotation-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.annotation-rectangle {
+  position: absolute;
+  border: var(--annotation-stroke-width, 2px) solid var(--annotation-stroke-color, #ef4444);
+  pointer-events: auto;
+}
+
+.annotation-ellipse {
+  position: absolute;
+  border: var(--annotation-stroke-width, 2px) solid var(--annotation-stroke-color, #ef4444);
+  border-radius: 50%;
+  pointer-events: auto;
+}
+
+.annotation-highlight {
+  position: absolute;
+  border: 1px solid rgba(161, 98, 7, 0.72);
+  pointer-events: auto;
+}
+
+.annotation-privacy,
+.annotation-privacy-selection {
+  position: absolute;
+  /* Visible so the nested selection's outline and -7px handles are not clipped.
+     No z-index here: the effect must stay below content annotations by DOM
+     order, while the selection's own z-index lifts its chrome above them. */
+  overflow: visible;
+  pointer-events: auto;
+}
+
+.privacy-raster {
+  display: block;
+}
+
+/* Stage 11 Focus Zoom: one stable shell per annotation holds the derived
+   connector SVG, the subtle source indicator, and the strong circular callout.
+   The shell is a positioned group so pointermove updates children in place. */
+.focus-shell {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.focus-connector {
+  position: absolute;
+  display: block;
+  overflow: visible;
+  /* Visual-only association line: never draggable or selectable. */
+  pointer-events: none;
+}
+
+.focus-connector line {
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+  stroke-linecap: round;
+  opacity: 0.55;
+}
+
+.annotation-focus {
+  position: absolute;
+  overflow: visible;
+  pointer-events: auto;
+}
+
+/* Secondary source indicator: thin dashed ring in the shared border color with
+   a subtle light/dark contrast halo so it stays visible on white or dark
+   screenshot content while remaining clearly subordinate to the callout rim. */
+.annotation-focus.focus-source {
+  border-radius: 50%;
+  border: 1px dashed var(--annotation-stroke-color, #2563eb);
+  border-width: max(1px, calc(var(--annotation-stroke-width, 4px) * 0.5));
+  /* Contrast backing: a hairline halo in the page surface color just outside
+     the dashed stroke separates the ring from same-colored screenshot pixels;
+     a faint dark veil inside it lifts the ring off pure-white backgrounds.
+     Both layers stay far quieter than the solid callout rim. */
+  box-shadow:
+    inset 0 0 0 1px rgba(31, 36, 48, 0.14),
+    0 0 0 1px var(--surface, #ffffff);
+  opacity: 0.85;
+  cursor: move;
+}
+
+.annotation-focus.focus-callout {
+  cursor: move;
+}
+
+.focus-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  display: block;
+}
+
+.focus-rim {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: var(--annotation-stroke-width, 2px) solid var(--annotation-stroke-color, #2563eb);
+  pointer-events: none;
+}
+
+.annotation-focus.is-selected {
+  outline: 1px solid #fbbf24;
+  outline-offset: 3px;
+}
+
+.annotation-focus.is-draft .focus-source {
+  border-style: dashed;
+  opacity: 0.85;
+}
+
+.annotation-rectangle.is-selected,
+.annotation-ellipse.is-selected,
+.annotation-highlight.is-selected,
+.annotation-line.is-selected,
+.annotation-arrow.is-selected,
+.annotation-marker.is-selected,
+.annotation-text.is-selected {
+  outline: 1px solid #fbbf24;
+  outline-offset: 3px;
+  cursor: move;
+}
+
+.annotation-privacy-selection.is-selected {
+  z-index: 2;
+  outline: 1px solid #fbbf24;
+  outline-offset: 3px;
+  cursor: move;
+}
+
+.annotation-rectangle.is-draft,
+.annotation-ellipse.is-draft,
+.annotation-highlight.is-draft,
+.annotation-line.is-draft,
+.annotation-arrow.is-draft,
+.annotation-marker.is-draft {
+  border-style: dashed;
+  opacity: 0.85;
+}
+
+.annotation-privacy.is-draft {
+  outline: 1px dashed #fbbf24;
+  outline-offset: -1px;
+  opacity: 0.85;
+}
+
+.annotation-arrow {
+  position: absolute;
+  pointer-events: auto;
+}
+
+.annotation-line {
+  position: absolute;
+  pointer-events: auto;
+}
+
+.annotation-arrow svg,
+.annotation-line svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.annotation-marker {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid;
+  border-radius: 50%;
+  font-weight: 700;
+  line-height: 1;
+  pointer-events: auto;
+  user-select: none;
+}
+
+.annotation-text {
+  position: absolute;
+  padding: 4px 6px;
+  color: #111827;
+  white-space: pre;
+  overflow: visible;
+  pointer-events: auto;
+  user-select: none;
+  cursor: move;
+}
+
+.text-width-handle {
+  position: absolute;
+  top: 50%;
+  width: 10px;
+  height: 24px;
+  transform: translateY(-50%);
+  border: 2px solid var(--surface);
+  border-radius: 4px;
+  background: #fbbf24;
+  cursor: ew-resize;
+}
+
+.annotation-text .annotation-handle {
+  z-index: 2;
+}
+
+.text-width-handle[data-text-handle="left"] { left: -12px; }
+.text-width-handle[data-text-handle="right"] { right: -12px; }
+
+.text-editor {
+  position: absolute;
+  z-index: 3;
+  display: block;
+  margin: 0;
+  padding: 4px 6px;
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  outline: 2px solid rgba(79, 70, 229, 0.24);
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  color: #111827;
+  resize: none;
+  overflow: auto;
+  white-space: pre;
+}
+
+.annotation-handle {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--surface);
+  border-radius: 2px;
+  background: #fbbf24;
+  pointer-events: auto;
+}
+
+.arrow-handle {
+  cursor: crosshair;
+}
+
+.line-handle {
+  cursor: crosshair;
+}
+
+.shapes-menu .is-active-subtool,
+.privacy-menu .is-active-subtool {
+  border-color: var(--accent);
+  color: var(--accent-pressed);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
 #shot {
+  position: absolute;
+  inset: 0 auto auto 0;
+  display: block;
   image-rendering: auto;
   box-shadow: 0 2px 14px rgba(0, 0, 0, 0.18);
   background-image:
@@ -184,6 +744,32 @@ body {
   background-size: 24px 24px;
   background-position: 0 0, 12px 12px;
 }
+
+.crop-selection {
+  position: absolute;
+  z-index: 1;
+  border: 2px solid var(--accent);
+  box-shadow: 0 0 0 99999px rgba(0, 0, 0, 0.48);
+  cursor: move;
+}
+
+.crop-handle {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--surface);
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.handle-top-left { top: -7px; left: -7px; cursor: nwse-resize; }
+.handle-top { top: -7px; left: calc(50% - 6px); cursor: ns-resize; }
+.handle-top-right { top: -7px; right: -7px; cursor: nesw-resize; }
+.handle-right { top: calc(50% - 6px); right: -7px; cursor: ew-resize; }
+.handle-bottom-right { right: -7px; bottom: -7px; cursor: nwse-resize; }
+.handle-bottom { bottom: -7px; left: calc(50% - 6px); cursor: ns-resize; }
+.handle-bottom-left { bottom: -7px; left: -7px; cursor: nesw-resize; }
+.handle-left { top: calc(50% - 6px); left: -7px; cursor: ew-resize; }
 
 /* ---- message / error view ---- */
 

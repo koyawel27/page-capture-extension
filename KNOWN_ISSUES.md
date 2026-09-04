@@ -26,6 +26,52 @@ applicable.
   unchanged. Owner validation on the exact affected webpage passed at Chrome
   100%, 80%, and 125% zoom with intact right-edge content, correct stitching, and
   restored scroll position. See D023 and M-20.
+- **Native vertical scrollbar gutter in visible-area output (fixed and owner-
+  validated).** Visible captures now use the same geometry-derived source crop
+  as full-page stitching after a read-only bridge measurement. The crop runs only
+  when the bitmap itself spans `innerWidth`; it retains overlay/no-width and
+  already-content-width bitmaps exactly, does not hide a scrollbar, and never
+  changes the page layout. Headless E2E verifies content-width output, intact right
+  edge, unchanged viewport height/scroll position, and preview Crop/export handoff.
+  Owner validation on a real Windows classic-scrollbar page passed at Chrome 100%,
+  80%, and 125%, including Fit/100%, Crop, Undo/Redo, Download, and Copy. Physical
+  HiDPI/DPR > 1 remains unverified. See D026 and M-27.
+- **Rectangle move/resize visibly snapped during active interaction (fixed;
+  owner-validated).** The initial Stage 3 code updated
+  the interaction's draft geometry but kept rendering the committed annotation,
+  making the completed pointer-up document commit appear as a jump. Active drafts
+  now update the stable editor-overlay presentation continuously under pointer
+  capture, retain fractional live coordinates, and canonicalize to source pixels
+  only for the single pointer-up history commit. Unit and headless E2E cover
+  immutable origins, Fit/125% zoom, Crop-local interactions, pointer capture, and
+  tall scrolled previews. Owner real-Chrome validation then confirmed continuous
+  move and resize at Fit, 100%, and 125%, with Crop, and on tall/scrolled
+  screenshots; no pointer-up snap remained. Physical HiDPI/DPR > 1 is separate and
+  remains unverified.
+
+- **Stage 5 Text Box and refined Stage 6 Editor UI + Style Foundation owner
+  validation (now accepted).** Real Chrome owner validation confirmed the
+  delegated two-click pointer candidate's physical double-click editing of
+  existing Text, plus Text creation/editing, outside-click commit, Escape cancel,
+  movement, full 2D bounding-box interaction, all eight resize handles,
+  width-driven wrapping without font-size scaling, manual extra height, minimum
+  content height, Text style controls, compact tool-owned popovers,
+  Shapes/Highlight/Marker/Text menu behavior, viewport containment, accessible
+  swatches, active-tool clarity, and continued Rectangle/Arrow/Highlight/Marker/
+  Crop/Undo/Redo/Copy/Download/mixed styled export. Physical HiDPI/DPR > 1
+  remains unverified. Stage 7 Line and Ellipse are also owner-accepted in real
+  Google Chrome; physical HiDPI/DPR > 1 remains unverified.
+
+- **Stage 8 Privacy Tools owner validation (now accepted).** Real Google Chrome
+  owner validation confirmed Blur, Pixelate, and Redact creation, movement, and
+  resize; Blur strength, Pixelate block-size, and Redact Black/White behavior;
+  non-destructive Crop/Reset; sharp normal annotations above privacy regions;
+  Download and Clipboard Copy output; opaque Redact output without selection
+  handles or editor controls; tall screenshot interaction; and Stage 5/6/7
+  regressions. Blur and Pixelate are visual obscuration, not secure redaction.
+  Redact becomes an opaque replacement only in flattened exported/copied pixels;
+  the original local source remains immutable inside the editor until export.
+  Physical HiDPI/DPR > 1 remains unverified.
 
 ## Known limitations (by design for V1)
 
@@ -53,9 +99,12 @@ applicable.
 7. **Animations/videos may differ between segments.** CSS animations keep running;
    each segment shows its own moment in time. Videos show a captured frame (or
    black, depending on DRM/compositing). Pausing is Phase C.
-8. **Tab switch race:** the foreground check runs immediately before each capture,
-   but switching tabs in the milliseconds between check and capture could splice a
-   foreign frame. Not observed; inherently racy.
+8. **Active-tab API boundary:** the originating tab is re-fetched and verified active
+   immediately before every real `captureVisibleTab` call, including a retry after
+   pacing or quota backoff. The headless E2E mid-capture tab-switch regression aborts
+   `TAB_NOT_ACTIVE` rather than stitching the decoy tab. Chrome does not provide an
+   atomic tab-id-specific `captureVisibleTab` API, so a switch in the irreducible gap
+   between that check and the browser capture remains an API-level residual risk.
 9. **Mid-capture page shrink:** the loop keeps the largest observed page height,
    so a page that shrinks may be over-marked truncated. Never produces gaps.
 10. **No explicit cancel button** in V1. Switching tabs, resizing the window, or
@@ -74,15 +123,51 @@ applicable.
 15. **Very large PNGs over extension messaging**: claims near the message-size
     ceiling could fail; the preview shows the bounded error card instead of a
     partial image.
+16. **Crop/annotation edits and Undo/Redo are preview-tab ephemeral.** Reloading
+    the preview can reclaim the original capture artifact while its handoff TTL
+    remains valid, but it intentionally starts a fresh editor document with no
+    crop, annotation, or history. This avoids turning the temporary screenshot
+    handoff into an editor-history store.
+17. **An annotation partly hidden by a committed crop is selectable but not
+    movable/resizable or text-editable until fully visible.** This intentional Stage
+    3–8 policy applies to Rectangle, Ellipse, Line, Arrow, Highlight, Numbered Marker, Text, Blur, Pixelate, and Redact; it preserves the
+    object's unmodified source-pixel geometry rather than applying an ambiguous
+    cropped-local constraint. Reset or expand the crop to edit it.
+18. **Blur and Pixelate are visual obscuration, not secure redaction.** They alter
+    only their local preview/export region; Redact is the opaque replacement tool
+    for flattened output. Because the editor keeps the original source immutable,
+    Redact remains reversible inside the editor until Download/Copy.
+19. **Focus Zoom's source-region dashed ring had low contrast on white/light
+    screenshot backgrounds** (owner feedback, M-37 acceptance, 2026-08-26).
+    RESOLVED during Phase B Closure & Editor Hardening: the ring keeps its
+    dashed, thinner-than-rim form but now carries a restrained contrast
+    backing — a hairline light/dark halo just outside the stroke and a faint
+    dark veil just inside (live preview via box-shadow; export via two
+    hairline canvas veils), with live opacity raised 0.55 → 0.85. An E2E
+    proof on a pure-white fixture (`white.html`) verifies visibility,
+    subordination to the callout rim, and an untouched connector.
+    **RESOLVED CONFIRMED: PASS (owner, real Google Chrome, M-38, 2026-08-26)** —
+    ring visible on light backgrounds, still subordinate to the callout.
 
-## Not-yet-tested (no automated coverage, no manual report yet)
+## Not-yet-tested (owner/manual gaps)
 
 - HiDPI / DPR 1.5 / 2 in a real browser (the crop's fractional-scale math is
-  unit-tested; visual validation is still pending)
-- file:// pages (require the "Allow access to file URLs" setting)
+  unit-tested; visual validation is still pending). Owner decision 2026-08-26:
+  desirable, explicitly NOT a Phase B closure blocker; run when suitable
+  hardware exists (M-10, M-38 item E)
+- file:// pages with "Allow access to file URLs" ENABLED (the disabled-gating
+  half was owner-validated in M-36; the enabled capture itself needs an owner
+  spot-check, M-09)
 - WebGL/canvas-heavy pages, DRM video, cross-origin iframe pixels (captureVisibleTab
   captures composited output, so these *should* be fine; unverified)
-- SPA route changes during capture
+- SPA route changes during capture (M-12)
+- **Capture Area scope.** Owner-validated in real Google Chrome (M-34 PASS,
+  2026-08-22) across the full checklist, including reverse drag, Escape,
+  80%/100%/125% browser zoom, native/root scrollbar edges, and selected-source
+  editor integration; physical HiDPI/DPR > 1 remains unverified (browser zoom is
+  not equivalent evidence). It is intentionally visible-viewport only: no
+  auto-scroll, full-page region selection, element snapping, screen capture, or
+  Focus Zoom.
 
 ## Verified non-issues (checked by automated e2e)
 
@@ -91,5 +176,6 @@ applicable.
 - CSS smooth-scrolling pages (forced instant scrolling + style restoration)
 - Scroll position restoration and inline-style cleanup after every capture
 - Window resize mid-capture → clean abort with restore
+- Mid-capture tab switch → `TAB_NOT_ACTIVE`, without stitching the decoy tab
 - Concurrent captures rejected
 - Restricted pages rejected

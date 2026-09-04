@@ -7,6 +7,7 @@
 // bottom segment) paint over earlier segments with the freshest pixels.
 
 import { planCanvasSize, planContentBitmapRect, checkCanvasSize } from '../shared/capture-plan.js';
+import { planAreaBitmapRect } from '../shared/area-capture.js';
 import { CaptureError, ERR } from '../shared/errors.js';
 
 async function bitmapFromDataUrl(dataUrl) {
@@ -28,6 +29,103 @@ function blobToDataUrl(blob) {
     reader.onerror = () => reject(new CaptureError(ERR.STITCH_FAILED, { detail: 'PNG encode failed' }));
     reader.readAsDataURL(blob);
   });
+}
+
+function pngDataUrlBytes(dataUrl) {
+  return Math.round((dataUrl.length - 'data:image/png;base64,'.length) * 0.75);
+}
+
+/**
+ * Removes a root native-scrollbar gutter from one visible-area bitmap when the
+ * bitmap actually contains it. The rect is the same geometry-derived source
+ * rect used by full-page stitching; this function never touches the page DOM.
+ *
+ * @returns {Promise<{dataUrl: string, width: number, height: number, bytes: number, cropped: boolean}>}
+ */
+export async function cropVisibleCaptureToContent({
+  dataUrl,
+  viewportHeightCss,
+  captureViewportWidthCss,
+  contentViewportWidthCss,
+  contentViewportLeftCss = 0,
+}) {
+  const bitmap = await bitmapFromDataUrl(dataUrl);
+  try {
+    const scale = bitmap.height / viewportHeightCss;
+    const contentRect = planContentBitmapRect({
+      bitmapWidth: bitmap.width,
+      scale,
+      captureViewportWidthCss,
+      contentViewportWidthCss,
+      contentViewportLeftCss,
+    });
+
+    // Overlay/no-width scrollbars and capture APIs that already return content
+    // width take this zero-allocation path and preserve the original PNG exactly.
+    if (!contentRect.cropped) {
+      return {
+        dataUrl,
+        width: bitmap.width,
+        height: bitmap.height,
+        bytes: pngDataUrlBytes(dataUrl),
+        cropped: false,
+      };
+    }
+
+    const width = contentRect.width;
+    const height = bitmap.height; // Never alter the visible viewport's height.
+    const limits = checkCanvasSize({ width, height });
+    if (!limits.ok) throw new CaptureError(ERR.PAGE_TOO_LARGE, { detail: limits.reason });
+
+    const canvas = new OffscreenCanvas(width, height);
+    try {
+      const ctx = canvas.getContext('2d');
+      // Identical source/destination dimensions make this a pixel crop, never
+      // a resize. The right page edge remains in the content rect.
+      ctx.drawImage(bitmap, contentRect.sourceX, 0, width, height, 0, 0, width, height);
+      const blob = await canvas.convertToBlob({ type: 'image/png' });
+      return {
+        dataUrl: await blobToDataUrl(blob),
+        width,
+        height,
+        bytes: blob.size,
+        cropped: true,
+      };
+    } catch (err) {
+      if (CaptureError.is(err)) throw err;
+      throw new CaptureError(ERR.STITCH_FAILED, { detail: `visible PNG crop failed: ${err?.message ?? err}`, cause: err });
+    } finally {
+      canvas.width = canvas.height = 0; // release temporary visible-crop backing store
+    }
+  } finally {
+    bitmap.close();
+  }
+}
+
+/** Crop a viewport-CSS Capture Area directly from the original visible bitmap.
+ * The geometry planner excludes any native root scrollbar before allocation, so
+ * this creates only the selected output canvas rather than a full cleaned copy. */
+export async function cropAreaCapture({ dataUrl, selection, metrics }) {
+  const bitmap = await bitmapFromDataUrl(dataUrl);
+  try {
+    const rect = planAreaBitmapRect({ selection, metrics, bitmapWidth: bitmap.width, bitmapHeight: bitmap.height });
+    const limits = checkCanvasSize({ width: rect.width, height: rect.height });
+    if (!limits.ok) throw new CaptureError(ERR.PAGE_TOO_LARGE, { detail: limits.reason });
+    const canvas = new OffscreenCanvas(rect.width, rect.height);
+    try {
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(bitmap, rect.sourceX, rect.sourceY, rect.width, rect.height, 0, 0, rect.width, rect.height);
+      const blob = await canvas.convertToBlob({ type: 'image/png' });
+      return { dataUrl: await blobToDataUrl(blob), width: rect.width, height: rect.height, bytes: blob.size };
+    } catch (err) {
+      if (CaptureError.is(err)) throw err;
+      throw new CaptureError(ERR.STITCH_FAILED, { detail: `area PNG crop failed: ${err?.message ?? err}`, cause: err });
+    } finally {
+      canvas.width = canvas.height = 0;
+    }
+  } finally {
+    bitmap.close();
+  }
 }
 
 /**

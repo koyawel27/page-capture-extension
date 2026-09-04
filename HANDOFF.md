@@ -1,15 +1,79 @@
 # HANDOFF
 
 Read this first. Written so a fresh engineering session (human or AI) can continue
-without any prior conversation. Last updated: 2026-08-17, root-scrollbar artifact hardening.
+without any prior conversation. Last updated: 2026-08-26 (Phase B Closure &
+Editor Hardening). Stages 1–11 are owner-accepted in real Google Chrome
+(M-34/M-35/M-36/M-37); the **Phase B Closure & Editor Hardening** milestone is
+**PASS (owner, real Google Chrome, M-38, 2026-08-26)** — see its section below.
+**Phase B is functionally complete / closed.** Next preferred milestone:
+Guide Creator Planning & Locked Decisions (not started).
 
-**Phase A status: owner-accepted for the normal capture workflow.** All automated
-tests green: **43/43 unit, 18/18 end-to-end** (headless Edge 151, Windows 10, DPR 1).
+**Phase A status: owner-accepted for the normal capture workflow.** Current full
+unit result: **139/139**. The latest complete E2E result is **35/35** (2026-08-25,
+six fresh-browser parts) in headless Microsoft Edge/Chromium 151 on Windows, DPR 1.
+The prior Stage 5 Text core
+continuous-move failure was a test-harness state-synchronization issue: selecting
+an unselected Text reveals the Delete control and changes Fit zoom, so the corrected
+harness settles selection before dragging. The test-only launch uses
+`--headless=new --disable-gpu --no-sandbox` because this managed Windows runtime
+otherwise terminates its GPU process before DevTools/CDP startup. This is automated
+evidence only; owner real-Chrome validation now also covers Stage 5 Text Box, the
+refined Stage 6 Editor UI + Style Foundation, Stage 7 Line + Ellipse, and Stage 8
+Privacy Tools. Physical HiDPI/DPR > 1 remains unverified.
 Real-Chrome owner validation has PASSED for extension loading, popup rendering,
 the previously affected full-page capture, scrollbar removal, right-edge content,
 stitching/final content, scroll restoration, Chrome 100%/80%/125% zoom, preview
 controls, PNG download/open, clipboard copy/paste, and preview F5 refresh
-(2026-08-17). HiDPI/DPR > 1 remains unverified. No Phase B work has started.
+(2026-08-17). The visible-area scrollbar cleanup is also owner-validated on a
+real vertically scrollable Windows classic-scrollbar page at Chrome 100%, 80%,
+and 125%: the native track/thumb is absent, right-edge content remains intact,
+height/layout/scroll position are preserved, and the cleaned capture works through
+preview zoom, Crop, Undo/Redo, Download, and Copy. HiDPI/DPR > 1 remains
+unverified. **Phase B Editor Stage 1 and
+Stage 2 Crop + document history have received owner manual validation in real
+Google Chrome.** Crop validation covers creation in both directions, moving,
+representative handle resizing, bounds, Cancel/Escape, Apply, editing an existing
+crop, Reset/Remove, all supported Undo/Redo shortcuts and buttons, divergent-redo
+invalidation, zoom independence, tall scrolled screenshots, exact cropped Download
+and Copy, export UI exclusion, pristine export, and the Phase A capture regressions.
+F5 intentionally restores the source capture while resetting crop/history. This is
+not HiDPI/DPR > 1 evidence. **Stage 3 Rectangle/Object Interaction is now
+owner-accepted in real Google Chrome.** Owner validation passed creation in both
+directions, near-zero rejection, selection/deselection, one-shot Select return,
+move, eight-handle resize, Delete/Escape, Create/Move/Resize/Delete Undo/Redo,
+divergent-redo invalidation, Fit/100%/zoom alignment, tall/scrolled interaction,
+Crop preservation/reset/clipping, Rectangle + Crop export, Download, Copy, and
+Phase A regressions. The owner also confirmed the repaired continuous move/resize
+interaction at Fit, 100%, 125%, with Crop, and on tall/scrolled screenshots; each
+completed move/resize remains one Undo/Redo action and no pointer-up snap remains.
+The original jump defect was fixed before this acceptance. This is not HiDPI/DPR
+> 1 evidence.
+
+**Stage 4 Arrow, Highlight, and Numbered Marker is now owner-accepted in real
+Google Chrome.** Arrow creation, whole-object movement, both endpoint edits,
+arrowhead appearance, and smooth Fit/100%/125% interaction passed. Highlight
+creation in both directions, movement, representative corner/horizontal/vertical
+resizing, and acceptable transparency passed. Marker placement/movement, stable
+labels through zoom, non-renumbering `1,3,4` sequencing after deleting marker 2,
+and Undo/Redo numbering restoration passed. Mixed annotation selection and
+selected-only deletion, mixed Undo/Redo, non-destructive Crop/Reset and partial
+clipping, tall/scrolled alignment, Fit/100%/125% geometry, Download/Copy flattening,
+and editor-UI exclusion from exports passed. Existing Rectangle interaction and
+visible/full-page capture with scrollbar cleanup remained working. This does not
+validate physical HiDPI/DPR > 1.
+
+**Stage 5 Text Box and refined Stage 6 Editor UI + Style Foundation are now
+owner-accepted in real Google Chrome.** The owner confirmed that existing Text
+can be physically double-clicked into inline editing; Text creation, editing,
+outside-click commit, Escape cancel, movement, the full 2D bounding box, all
+eight resize handles, width-driven wrapping without font-size scaling, manual
+extra Text-box height, minimum content height, and Text style controls all pass.
+Tool-owned compact popovers, Shapes/Highlight/Marker/Text menus, viewport
+containment, accessible color swatches, and clear active/current-tool state also
+pass. Rectangle, Arrow, Highlight, Marker, Crop, Undo/Redo, Copy, Download, and
+mixed styled-annotation export remain functional. This is browser-zoom evidence
+only; physical HiDPI/DPR > 1 remains unverified. Stage 7 Line and Ellipse are
+owner-accepted in real Google Chrome.
 
 ## Current architecture (short version)
 
@@ -22,8 +86,14 @@ Manifest V3, no build step, no dependencies, loads as-is. Four contexts:
 - **Content bridge** (`src/content/capture-bridge.js`) — injected per capture only;
   measures, preserves/restores scroll state, forces instant scrolling, reports the
   ACTUAL settled scroll position per segment.
-- **Preview page** (`src/preview/`) — claims the artifact, zoom/fit/100 %,
-  PNG download (anchor), clipboard copy.
+- **Preview page** (`src/preview/`) — claims the artifact, zoom/fit/100 %, and
+  hosts the non-destructive editor: source-pixel Crop, Rectangle, Ellipse, Line,
+  Arrow, rectangular Highlight, Numbered Marker, Text, Blur, Pixelate, and Redact
+  document objects; separate
+  tool/selection view state; centralized image-pixel geometry; interaction overlays;
+  and document-only history. The original PNG remains immutable; pristine PNG
+  download/copy remains direct, while any crop or annotation flattens through one
+  temporary canvas.
 
 Full detail: ARCHITECTURE.md (flows, diagram) and CAPTURE_ENGINE_SPEC.md (the
 capture math: scroll targets, settle handshake, scale derivation, stitch + clip).
@@ -32,10 +102,10 @@ Key implementation assumptions (do not "simplify" these — each is load-bearing
 
 - Scale is derived from the **first segment bitmap height ÷ CSS viewport height**
   (self-corrects for zoom/fractional DPR/scrollbars; D007).
-- Full-page stitching crops only the root scrollbar gutter when the first bitmap
-  actually spans `innerWidth`; the crop maps `documentElement.clientWidth` to the
-  bitmap's real pixel width and leaves the page DOM untouched (D023). Visible-area
-  capture deliberately remains unchanged.
+- Full-page and visible-area capture crop only a root scrollbar gutter when the
+  bitmap actually spans `innerWidth`; the crop maps `documentElement.clientWidth`
+  to the bitmap's real pixel width and leaves the page DOM untouched (D023/D026).
+  Overlay/no-width and already-content-width bitmaps retain their original pixels.
 - Stitching draws segments at `round(yCss × scale)` and lets the canvas clip the
   final partial segment (no final-crop math; D006).
 - Captures are paced ≥ 600 ms (Chrome's hard 2/sec `captureVisibleTab` quota; D008).
@@ -44,7 +114,7 @@ Key implementation assumptions (do not "simplify" these — each is load-bearing
 - Page state is restored **before** stitching (D017); window resize mid-capture
   aborts (D018); a mid-capture closed/navigated tab is `PAGE_UNLOADED` (D022).
 
-## Proven automatically (18 e2e + 43 unit; see TEST_MATRIX.md)
+## Proven automatically (112 unit; 31/31 E2E; see TEST_MATRIX.md)
 
 Visible & full-page capture incl. a pixel-verified 10,564 px acceptance page,
 exact-fit and 1 px-remainder pages, mid-capture page growth, CSS smooth-scroll
@@ -55,17 +125,81 @@ bounded error card for unknown ids, and **handoff survival across a CDP-killed
 service worker** (rehydration from `chrome.storage.session`), plus root-scrollbar
 source-rect geometry: normal classic gutters, zero-width/overlay behavior,
 fractional DPR/scale math, a bitmap API that already excludes the gutter, and the
-right content edge of a final partial segment.
+right content edge of a final partial segment. A visible scrollable fixture also
+proves output-content width, native right-edge exclusion, preserved visible height
+and scroll position, and editor Crop/export handoff.
 
-## Manually verified in real Chrome (owner, 2026-08-17)
+The editor is unit-verified for neutral document state, separate fit/custom view
+state, actual-size identity and fractional-zoom transforms on tall images, crop
+normalization/clamping/move/resize, Rectangle creation/continuous move/eight-handle
+resize/delete, Arrow and Line endpoint/minimum-length geometry, Ellipse bounds and
+resize, Highlight rectangle geometry, Numbered Marker numbering/center geometry,
+fixed-style Text source anchors/explicit newlines/editing geometry, document-only history, reset/redo
+invalidation, and pristine/edited export boundaries. The real-preview E2E covers
+Crop → Apply → export → 100% → Undo → Redo; Rectangle
+creation/selection/history/crop clipping/export; a mixed Arrow/Highlight/Marker
+workflow including Crop/Reset, marker deletion/recreation numbering, Undo/Redo, and
+flattened export. It also covers Fit/125% intermediate draft positions, pointer
+delivery outside the object, and creation plus continuous movement after scrolling a
+tall full-page preview; Text creation, multiline keyboard isolation, edit/move,
+history, Crop/Reset, tall scrolling, and flattened export; Stage 7 Shapes menu,
+Line/Ellipse interaction, crop/reset, tall source alignment, and mixed export; and
+Stage 8 privacy semantic geometry/style/history/render-order/opaque-redaction unit
+coverage. The expanded real-preview E2E run passes Privacy menu/local effect/export
+and tall privacy alignment coverage. The Text core harness now settles the selection
+layout transition before its continuous-move gesture; the full suite is green.
+Owner manual validation now confirms Phase A through the owner-accepted Stage 8
+foundation, including Stage 5 Text Box behavior, the Line/Ellipse Shapes family,
+and Blur/Pixelate/Redact privacy behavior.
+Physical HiDPI/DPR > 1 remains unverified.
+
+## Manually verified in real Chrome (owner, latest report)
 
 Extension loads unpacked; popup renders; visible-area capture and preview render;
 the previously affected real webpage passes full-page capture with no native
 scrollbar artifact, intact right-edge content, correct stitching, restored source
-scroll position, and no missing final content. Browser zoom at 100%, 80%, and 125%
-passes. Preview Fit/100%/zoom controls, PNG download/open, clipboard copy/paste,
-and preview F5 refresh all pass. This is browser-zoom evidence only; it is not
-HiDPI/DPR > 1 evidence.
+scroll position, and no missing final content. Visible-area capture on a real
+scrollable page with a Windows classic root scrollbar also passes at Chrome 100%,
+80%, and 125%: no native track/thumb appears, the far-right page content remains,
+the viewport height/layout/scroll position remain correct, and Fit, 100%, Crop,
+Undo/Redo, PNG download, and clipboard Copy remain correct. Preview Fit/100%/zoom
+controls, PNG download/open, clipboard copy/paste, and preview F5 refresh all pass.
+This is browser-zoom evidence only; it is not HiDPI/DPR > 1 evidence. Stage 4
+Arrow, Highlight, and Numbered Marker owner validation also passed: creation,
+selection, movement, endpoint/handle editing, stable marker numbering, mixed-type
+history, Crop clipping/reset, tall/scrolled alignment, Fit/100%/125% behavior,
+Download, Copy, and editor-UI exclusion from exports.
+
+**Stage 5 Text Box and refined Stage 6 Editor UI + Style Foundation:** the owner
+confirmed physical double-click editing of existing Text in real Google Chrome,
+along with Text creation, editing, outside-click commit, Escape cancel, movement,
+full 2D bounding-box interaction, all eight resize handles, wrapping without
+font-size scaling, manual extra height, minimum content height, and Text style
+controls. Compact tool-owned popovers, Shapes/Highlight/Marker/Text menus,
+viewport containment, accessible swatches, and clear active/current-tool state
+also passed. Rectangle, Arrow, Highlight, Marker, Crop, Undo/Redo, Copy,
+Download, and mixed styled-annotation export remained functional. Physical
+HiDPI/DPR > 1 remains unverified.
+
+Stage 7 Straight Line and Ellipse are implemented, passed the prior 104/104 unit
+and 29/29 E2E suites, and are owner-accepted in real Google Chrome (M-32). Owner
+validation covered the four-item Shapes menu, Line creation/move/endpoint editing/
+styles, reverse Ellipse creation/move/eight-handle resizing/styles, independent
+defaults, selected-object editing, Undo/Redo, Crop/Reset, mixed export, compact
+popover containment, active-tool state, and existing annotation regressions.
+Physical HiDPI/DPR > 1 remains unverified.
+
+**Stage 8 Blur + Pixelate + Redact is owner-accepted in real Google Chrome (M-33).**
+The owner confirmed Blur creation/move/resize and strength behavior; Pixelate
+creation/move/resize and block-size behavior; Redact creation/move/resize and
+Black/White appearance; non-destructive Crop/Reset; sharp normal annotations above
+privacy regions; Download and Clipboard Copy output; opaque Redact output with no
+selection handles or editor controls; and tall screenshot privacy interaction.
+Existing Text Box movement and Stage 5/6/7 behavior remained functional. Blur and
+Pixelate are visual obscuration, not secure redaction. Redact is flattened as opaque
+replacement pixels in exported/copied output, while the immutable local source
+remains available inside the editor until export. Physical HiDPI/DPR > 1 remains
+unverified.
 
 ## Manually UNVERIFIED (highest-priority next tests, in order)
 
@@ -109,8 +243,9 @@ size on claim → bounded error card, never partial output.
 ## Commands
 
 ```bash
-node --test "tests/unit/*.test.js"   # unit tests (43) — run from repo root
-node tools/e2e/run-e2e.js            # e2e suite (18) — needs Edge or Chrome installed
+node --test "tests/unit/*.test.js"   # unit tests (139) — run from repo root
+node tools/e2e/run-e2e.js --parts=6  # full E2E suite (35 scenarios; parts avoid hidden-runner timer throttling) — needs Edge or Chrome installed
+node tools/e2e/run-e2e.js --focus=privacy  # focused privacy live-resize regression
 node tools/generate-icons.js         # regenerate icons/ (rarely needed)
 ```
 
@@ -121,25 +256,480 @@ After ANY change to `manifest.json` or files under `src/`, press the extension's
 reload (↻) icon on its card. Test artifacts live in `tests/e2e/.artifacts/`
 (generated, gitignored) — the shipping build is the repo root itself.
 
-## Recommended Phase B starting point
+## Phase B — Editor Stage 8 (owner-accepted, committed) and Stage 9 Capture Area (owner-accepted; intentionally uncommitted)
 
-Phase A's normal capture workflow is now owner-accepted. No Phase B work has been
-started in this task; the editor below remains the documented next direction.
+The Stage 6 owner review requested a compact revision: styles now live in compact,
+tool-anchored popovers rather than a permanent second row or generic Options button.
+The popovers use vertical form rows, an 4-by-2 shared-color grid, and viewport-margin
+collision placement (below their trigger where possible, otherwise above/clamped).
+The active tool stays highlighted after a popover closes. Text is now a source-pixel
+width-bounded box `{x, y, width, text, style}` with automatic wrapped height;
+width changes reflow text without scaling its font. A delegated two-click pointer
+candidate replaces reliance on native `dblclick` after selection rerendering, and
+the owner has now confirmed that candidate's physical double-click editing of
+existing Text in real Chrome.
 
-Editor in `src/preview/` on top of the claimed artifact: an annotation command
-list (crop, arrow, rectangle, ellipse, text, highlighter, blur/pixelation,
-numbered markers) rendered as an overlay, undo/redo via command stack, export by
-re-rendering onto a canvas (PNG first; JPEG quality setting; PDF later). Keep the
-original capture bitmap immutable. Add `jpeg`/`pdf` export behind explicit code,
-no new permissions needed for canvas encoding. Do not restructure the capture
-engine for the editor — it is downstream of the artifact only.
+Phase A's normal capture workflow and Editor Stages 1–3 are owner-accepted in real
+Chrome. Stages 1–4 are owner-accepted. Stage 5 Text Box and refined Stage 6 Editor
+UI + Style Foundation are now owner-accepted in real Chrome. Stage 7 Line + Ellipse
+are also owner-accepted in real Chrome. Physical HiDPI/DPR > 1 remains unverified.
+`editor-document.js`
+stores immutable source-pixel `cropRect` plus typed annotation objects;
+`editor-history.js` stores tiny document snapshots only; `editor-view-state.js`
+keeps zoom/tool/selection/drafts out of history; `editor-geometry.js` centralizes box,
+Ellipse, Line/Arrow endpoint, marker, and Text-anchor geometry; and `editor-export.js` keeps pristine exports direct while
+the preview creates one temporary flattened canvas for every edited Download/Copy.
+
+Arrow stores endpoints; Highlight stores a normalized rectangle with fixed translucent
+fill; Marker stores a center, radius, and immutable number. New marker numbers are
+`max(existing markers) + 1`, so deleting a marker does not renumber the others. Crop
+drafts and annotation drafts are not document edits. Crop Apply/Reset and every
+completed annotation create/move/resize/delete add exactly one history entry.
+Rectangle, Arrow, and Highlight are one-shot tools that return to Select with the new
+object selected; Marker placement also returns to Select. Text uses a top-left
+source-pixel anchor and explicit `\n` line breaks. Its real inline textarea is
+draft-only: Enter creates a newline, Ctrl+Enter commits, Escape cancels, and outside
+pointer commits; typing never creates history. Empty new text cancels; committing an
+empty existing Text deletes it. Text has an explicit source-pixel bounding box with
+eight resize handles; width reflows wrapped lines while manual extra height is retained.
+Crop never changes source
+geometry: it clips annotations in preview/export; an object partly hidden by a crop
+is selectable but intentionally non-editable until the crop is expanded or reset.
+The capture-to-preview/editor contract remains unchanged: visible-area root-gutter
+cleanup occurs upstream as a natural source PNG, so a pristine editor export remains
+direct and editor coordinates use the cleaned image. Active annotation interactions
+keep an immutable pointer-down geometry snapshot, derive each draft from the current
+pointer against that snapshot, and present it in the stable `editorOverlay` under
+pointer capture. Drafts can use fractional source coordinates for smooth Fit/custom-
+zoom motion; source-pixel rounding happens only at the single pointer-up
+document/history commit.
+
+Stage 6 established the accessible Shapes menu and compact contextual options beside
+the selected tool; Stage 7 extends that menu to contain Rectangle, Ellipse, Line,
+and Arrow. Selected annotations edit document style and receive one
+Undo/Redo snapshot per discrete selection; an active styleable tool with no selection
+edits only its independent session-lifetime next-object default. The shared palette is
+Red `#ef4444`, Orange `#f97316`, Yellow `#facc15`, Green `#22c55e`, Blue `#2563eb`,
+Purple `#8b5cf6`, Black `#111827`, and White `#ffffff`. Rectangle supports stroke,
+None/Solid fill, and 2/4/6/8 px stroke; Arrow color and 2/4/6/8 px stroke; Highlight
+color with fixed 0.36 alpha; Marker color with deterministic black/white number
+contrast; and Text Arial/Verdana/Georgia/Courier New, 16/20/24/32/40/48/64 px, and
+color. Preview and the shared flattened export renderer use the same document style.
+Tool-default changes never edit a document or invalidate pristine direct-PNG export.
+
+### Stage 7 — Straight Line + Ellipse (owner-accepted)
+
+Stage 7 adds Straight Line and Ellipse as Shapes subtypes without changing the
+capture, background, content-bridge, permission, or privacy contracts. Line stores
+immutable source-pixel endpoints and supports creation, continuous movement, start
+and end endpoint editing, hit-tolerant selection, independent color/thickness
+defaults, Crop clipping, history, and shared export. Ellipse stores a normalized
+source-pixel bounding box and supports reverse creation, continuous movement,
+all eight resize handles, Rectangle-style stroke/fill/thickness controls, independent
+defaults, Crop clipping, history, and shared export. Both use the existing stable
+overlay/pointer-capture path, one history snapshot per completed gesture, and the
+single flattened renderer; their tool defaults remain session-only and independent.
+Shift-drag circle constraint is intentionally omitted as a future convenience, not
+a Stage 7 completion requirement.
+
+The Stage 7 baseline automated evidence is **104/104 unit** and **29/29 E2E** in headless
+Edge/Chromium 151 at DPR 1, including Shapes menu state, mixed Line/Ellipse
+workflows, Crop/Reset, tall-editor source alignment, and flattened export. The
+owner has also accepted Stage 7 in real Google Chrome (M-32). Physical HiDPI/DPR > 1
+remains unverified.
+
+### Stage 8 — Blur + Pixelate + Redact (owner-accepted, committed)
+
+Stage 8 adds only the top-level Privacy menu and three non-destructive source-pixel
+box annotations: Blur (Light/Medium/Strong), Pixelate (Small/Medium/Large), and
+opaque Black/White Redact. Creation uses the established reverse-drag, move, and
+eight-handle resize path; geometry, Crop/Reset, Undo/Redo, selected-object styles,
+and session-only next-object defaults use the existing document/history seams.
+Blur and Pixelate build only the selected source-region raster for preview; they are
+visual obscuration, not secure redaction. Redact fills the covered area opaquely in
+the flattened PNG/clipboard export, and privacy annotations render before normal
+annotations so later markup remains sharp on top. The immutable captured PNG remains
+the editor source until Download/Copy. Capture/background/content/manifest/
+permissions/persistence behavior is unchanged.
+
+Stage 8 is committed at `765e56c` and owner real-Google-Chrome review is accepted at
+**M-33**. Physical HiDPI/DPR > 1 remains
+unverified. Blur and Pixelate remain visual obscuration rather than secure redaction;
+Redact is reversible inside the editor because the original local source remains
+immutable, while exported/copied Redact pixels are flattened opaque replacements.
+
+The latest current unit result is 123/123 and the fresh complete E2E result is
+**34/34** (2026-08-22, headless Edge/Chromium 151, DPR 1). The earlier combined-suite
+timeout was diagnosed with per-scenario progress beacons and a runner heartbeat: the
+runner page stays hidden (fixture tabs must be active for captures), and headless
+Chromium intensively throttles hidden pages' timers to ~1/min — or suspends them
+entirely — after a couple of minutes, stalling any single-session run of the grown
+34-scenario suite. This was purely a harness condition; no scenario or shipping code
+hangs. Fix (test harness only): `node tools/e2e/run-e2e.js --parts=6` runs the
+unchanged scenario list as six contiguous parts, each in a fresh browser session
+(short enough to finish before throttling engages), and merges the reports — every
+scenario still executes exactly once. A CDP keepalive (background throttling off +
+periodic active-lifecycle nudge) and live progress beacons remain in the harness for
+diagnosability. Owner real-Chrome validation accepts Stage 5 Text Box and refined
+Stage 6 UI + Style Foundation, Stage 7 Line + Ellipse, Stage 8 Privacy Tools, and the
+Stage 8 privacy live-resize refinement (M-35, 2026-08-22). Physical HiDPI/DPR > 1
+remains unverified; browser zoom is not equivalent evidence.
+
+### Stage 9 — Capture Area (owner-accepted in real Google Chrome, M-34 2026-08-22; intentionally uncommitted; do not commit)
+
+Popup **Capture Area** closes into a lightweight fixed page overlay. The bridge owns
+Pointer Events, blocks page input/scrolling, supports reverse drag, rejects selections
+under 8 CSS pixels, and uses explicit drawing → adjusting → confirming states. Initial
+pointer-up keeps the selection visible; its body moves, eight handles resize, Enter or
+the Capture button confirms, and Escape removes all UI/session state. Confirmation
+removes all UI, waits two animation frames, and then sends one token-bearing completion message. The worker persists only the token,
+originating tab/window/URL, and viewport/content/scroll geometry in
+`chrome.storage.session`; completion revalidates all of it, consumes the token before
+starting the normal single capture, and refuses an inactive tab.
+
+The direct source crop maps viewport CSS pixels through actual bitmap dimensions and
+the existing left/right native-scrollbar content rectangle. It floors left/top and
+ceils right/bottom (with floating-point-noise tolerance), then clamps. The selected PNG
+is the editor's immutable source: editor Crop can only crop further within it. This is
+not Focus Zoom, screen capture, or a scrolling-area feature. No permission, network,
+or permanent screenshot storage was added. Owner checks M-34 in `TEST_MATRIX.md`
+**PASSED in real Google Chrome on 2026-08-22**, covering the full checklist: initial
+draw, draw → adjust → explicit confirm, selection move, all eight resize handles,
+Enter and Capture-button confirmation, Escape cancellation, reverse drag,
+80%/100%/125% browser zoom, a scrolled page, native/root scrollbar edge behavior,
+editor handoff/integration, Crop, Undo/Redo, Copy, and Download. Browser zoom is
+not physical-HiDPI evidence: DPR > 1 remains unverified.
+
+The Stage 9 refinement also fixes live Blur/Pixelate resize presentation. Root
+cause: live drafts are intentionally fractional (`round: false`), but the shared
+privacy renderer requires integer raster dimensions, so every pointermove threw
+after applying geometry and before replacing the raster — historically this abort
+also emptied the rebuilt annotation layer (the disappearing-handles defect), and
+in the interrupted state it left geometry live while the raster stayed stale.
+Fix: the raster boundary now samples the covering integer source-pixel region
+(identity for committed integer rects, so export/render output is unchanged),
+while the stable effect shell with its nested selection border and eight handles
+follows the live draft as one unit — only the raster canvas is replaced per
+pointermove, with one document/history commit at pointerup. Focused E2E asserts
+mid-pointermove geometry, raster refresh, selection-node stability, and the
+unchanged committed document. **Owner retested this in real Google Chrome on
+2026-08-22 and PASSED it** (M-35): Blur and Pixelate resize follows the cursor
+continuously, bounding box and all eight handles track the live draft, and there
+is no snap/teleport on pointer release.
+
+### Stage 10 — Capture & Editor Hardening (implemented; owner-accepted M-36, real Google Chrome, 2026-08-25; changes intentionally uncommitted)
+
+A bounded hardening pass closing the read-only current-state audit's findings.
+No new features; no interaction redesign. All changes remain intentionally
+uncommitted (no commit has been made); owner validation is complete (M-36 in
+`TEST_MATRIX.md`).
+
+- **Wrong-tab capture race closed** (`capture-job.js`): `capturePaced` now
+  re-fetches and revalidates the originating tab's active state immediately
+  before EVERY `captureVisibleTab` attempt — including retries after pacing or
+  quota backoff — instead of relying on an earlier assertion. A PNG-IHDR
+  dimension probe acts as secondary defense per full-page segment; on mismatch
+  one bridge ping distinguishes a real window resize (`WINDOW_RESIZED`) from
+  foreign pixels (`TAB_NOT_ACTIVE`). New E2E: switching tabs mid-capture aborts
+  with `TAB_NOT_ACTIVE` rather than stitching another tab's pixels.
+- **Synchronous capture reservation** (`capture-job.js`): the job slot is
+  reserved before the first `await` (phase `starting` → `running`), so two
+  interleaved starts cannot both proceed; every failure path releases the
+  reservation (unit-tested: no permanent stuck-busy state).
+- **Badge lifecycle** (`service-worker.js`): worker startup clears any busy
+  badge stranded by a mid-job termination.
+- **Capture Area status UX**: `GET_STATUS` reports `{busy: true, mode:
+  'area-selection'}` while a selection session is pending (the storage-backed
+  pending record, not worker memory, is the source of truth — the Stage 9
+  token architecture is unchanged). The popup then disables competing captures
+  with wording that describes the active selection instead of a generic
+  "capture running" error. E2E asserts the new status during adjustment and
+  `busy:false` again after Escape.
+- **Preview artifact ownership** (`preview-tracking.js`): the preview-tab →
+  capture map now lives exactly as long as each preview tab; the arbitrary
+  8-entry eviction (which silently disabled close-to-release for old tabs) is
+  gone. Artifact lifetime stays governed solely by the store's TTL/capacity
+  bounds, so an open preview never loses F5/session recovery to a tracking cap.
+- **Small UX corrections**: Undo/Redo accessible names are no longer
+  "Undo crop"/"Redo crop"; the manifest description now includes Capture Area;
+  the popup disables capture for `file://` tabs only when
+  `chrome.extension.isAllowedFileSchemeAccess()` is actually false (normal
+  http/https untouched; no permission change).
+- **New tests**: bridge/module geometry parity (the classic content script is
+  executed against identical fixtures — normalize/move/resize/clamp/min-size/
+  reverse/fractional), preview-tracking lifecycle, capture-start reservation,
+  and systematic fractional scale × gutter fixtures (1/1.25/1.5/2) for the
+  area bitmap planner. Pure geometry only — physical HiDPI/DPR > 1 remains
+  unverified.
+
+Fresh automation totals: 139/139 unit, 35/35 complete E2E (six fresh-browser
+parts, the recommended complete-suite method), 24/24 focused Stage 10, syntax
+and `git diff --check` clean. Owner checks: M-36 PASSED in real Google Chrome
+(2026-08-25). Physical HiDPI/DPR > 1 remains unverified.
+
+### Stage 11 — Focus Zoom (owner-accepted in real Google Chrome, M-37 PASS; committed at Stage 11 closure)
+
+One new editor annotation: a circular magnifier callout. The document stores
+two independent integer source-pixel squares — the source lens
+(`sourceX/sourceY/sourceSize`) and the display callout
+(`calloutX/calloutY/calloutDiameter`) — and derives magnification as
+`calloutDiameter / sourceSize` (default 2×, clamped 1.25–8). No zoom value,
+shape field, connector, or raster is stored. The lens supports move only; the
+callout supports move plus eight-handle resize that stays square. Creation is a
+one-shot drag (dominant-extent square normalization; tiny clicks make a default
+84 px lens) with deterministic right→left→below→above→corner callout placement;
+the object is selected and the tool returns to Select.
+
+- **Privacy-safe sampling** (`editor-focus-sampler.js`, new module): a lens is
+  never composed from raw pixels or from another callout. The sampler takes
+  base bytes plus the document's privacy annotations and replays the SAME pure
+  `renderPrivacyPixels` transform per annotation over its own canonical
+  covering rect (identical inputs to the primary privacy presentation, so blur
+  boundaries and pixelate block phase match exactly), compositing in document
+  order. Preview and export share this single path.
+- **Render order** (`editor-render-order.js`) is now privacy → Focus Zoom →
+  normal annotations in both pipelines; ordinary annotations stay sharp above
+  callouts and are never magnified by them.
+- **Non-nesting**: because export never samples its own output canvas, a later
+  callout can never magnify an earlier one; insertion order cannot change what
+  a lens samples.
+- **Pristine lockout**: any Focus Zoom makes the document non-pristine, so
+  Download/Copy always use the edited renderer.
+- **Editor integration**: three-group partition, union lens+callout bounds for
+  crop visibility policy (no rebasing), one history entry per completed gesture,
+  session-only border color/thickness defaults with selected-object style edits
+  entering history, keyboard-reachable toolbar button between Text and Crop.
+- **New tests**: `tests/unit/editor-stage11-focus.test.js` includes mandatory
+  pixel proofs — opaque Redact through a lens at tolerance 0, byte-exact Blur
+  composition including boundary context outside naive intersections, Pixelate
+  block-phase parity for lenses starting mid-region, overlapping-privacy
+  document-order composition, structural refusal to compose non-privacy
+  annotations, and the pristine-bypass lockout. E2E scenario "stage11 focus
+  zoom" drives creation/placement/move/live-resize/Undo/Redo/Crop/Delete and
+  downloads an export whose circle samples must all be opaque redacted at
+  tolerance 0.
+
+**Owner-feedback refinement (candidate fix; uncommitted):** real-Chrome
+testing (2026-08-25) confirmed the feature works but Focus Zoom interaction
+itself lags clearly even when it is the only active tool, and asked for two
+UX refinements — a softer source indicator and visible lens↔callout pairing.
+Profiling the code paths confirmed the root cause: every pointermove rebuilt
+BOTH circle subtrees (canvas, rim, eight grips) via `replaceWith`, and lens
+moves additionally recomposed the privacy-safe region once per event (each
+rounded lens position produced a fresh cache key). The refinement introduces:
+
+- One stable `.focus-shell` group per annotation (derived connector SVG →
+  source indicator → callout with canvas/rim/handles). Pointermoves update
+  styles/canvas/handles in place; no subtree recreation mid-gesture.
+- Callout move/resize never invoke the privacy-safe sampler (the lens does
+  not change). Lens moves warm the sample at pointerdown and coalesce
+  recomposition to at most one per animation frame holding ONLY the latest
+  pointer draft; geometry still updates immediately and history stays
+  pointerup-only (one entry per gesture).
+- The composed-region cache is a bounded Map (8 entries) keyed by the shared
+  pure `focusRegionCacheKey` — lens geometry plus document-order privacy
+  state ONLY; callout position/diameter and border style cannot invalidate
+  it, and multiple lenses no longer evict each other within one render pass.
+- Source indicator restyled secondary (thin dashed ring, reduced alpha,
+  shared border color) in both editor and flattened export; the callout rim
+  keeps its solid prominence.
+- A derived connector joins the two circle circumferences along the center
+  line (S + dir·rSource → C − dir·rCallout), hidden when circles touch,
+  overlap, or share a center, drawn below the rims, included in exports,
+  excluded from hit-testing, and NEVER stored in the document model, history,
+  or any new persistent field. Multiple Focus Zooms each pair their own
+  lens/callout/connector inside their own shell.
+
+**Live-preview magnification fix (second owner finding, same candidate):
+after the performance work landed, the owner still saw an effectively
+TRANSPARENT live callout while export was correct.** Two causes were proven:
+(1) the interaction repaint flag had been inverted for source moves — pixels
+only reached the canvas inside requestAnimationFrame, which never fires for
+hidden pages and left stale interiors after interrupted sessions; and
+(2) recomposition and repaint were conflated into one cache decision, so a
+diameter change could skip the rescale while a fresh sample could skip its
+own paint. Fixes: SAMPLE CACHE KEY (lens geometry + privacy state) and
+PRESENTATION PAINT STATE (`focusPaintState`: sample stamp + bitmap size) are
+now separate — diameter always rescales the cached sample, a new sample stamp
+always repaints even when geometry did not move, callout position repaints
+nothing, and the rAF flush explicitly composes once and paints the stable
+canvas. New E2E "stage11 focus magnification" reads the LIVE canvas bitmap:
+initial interior must be opaque, and with the lens parked on a fixture
+sentinel the black stripe must occupy roughly twice its unmagnified share of
+the callout (genuine 2×), excluding both pass-through (~half) and transparent
+(~0%). Behavior counters now track `focusCanvasPaints` alongside compositions:
+callout move = 0/0, resize = 0 recompositions + ≥1 guarded repaint, source
+move = rAF-deferred composition + post-release repaint, all without subtree
+recreation.
+
+**Owner acceptance (M-37 PASS, real Google Chrome):** the owner retested after
+the live-preview fix and PASSED every area — creation, live magnified preview,
+callout movement, callout resize, source movement, performance/smoothness,
+connector behavior, multiple Focus Zoom annotations, privacy-safe behavior,
+Download output, and Copy output. Both earlier findings (interaction lag;
+transparent live callout) are resolved. Stage 11 is accepted. One minor visual
+polish item is explicitly deferred as non-blocking: the source-region dashed
+ring can be difficult to see on white/light screenshot backgrounds; improve its
+contrast/visibility later in the consolidated minor UI/visual polish pass,
+without making it compete visually with the magnified callout. It is recorded
+in `KNOWN_ISSUES.md` and must not be fixed piecemeal before that pass.
+Physical HiDPI/DPR > 1 remains unverified.
+
+Fresh totals for the refinement candidate: 157+4=161/161 unit, 36+1=37/37
+complete E2E (six fresh-browser parts; the new part is "stage11 focus
+magnification"), both focused Stage 11 E2E scenarios PASS, syntax checks and
+`git diff --check` clean. Two earlier complete runs hit unrelated Stage 10
+capture-timing flakes in part 4 (a different scenario each time; both pass in
+isolation and in later clean runs) — noted for honesty, not worked around.
+Final closure run results are recorded in `TEST_MATRIX.md`; owner checks:
+M-37 PASSED in real Google Chrome (see M-37 in `TEST_MATRIX.md` for the full
+acceptance checklist).
+
+### Phase B Closure & Editor Hardening (PASS — owner-accepted in real Google Chrome, M-38, 2026-08-26)
+
+Formal closure of the Phase B screenshot editor, not a feature stage. The
+complete accepted workflow is: Capture (Full Page / Visible Area / Capture
+Area) → Edit/Explain (Crop, Rectangle, Ellipse, Line, Arrow, Highlight,
+Marker, Text Box, Focus Zoom, selection/move/resize, Undo/Redo/Delete) →
+Protect (Blur/Pixelate/Redact) → Export (PNG Download + Clipboard Copy).
+Scope decisions are recorded in D039: Freehand stays deferred; JPEG moves to a
+later Export Expansion effort; PDF moves to the Guide Creator /
+document-export context. None of these are defects — they are deliberate
+postponements.
+
+Changes in this milestone:
+
+- **Source-ring contrast treatment** (the one deferred Stage 11 polish item):
+  the dashed source indicator keeps its size/hierarchy but is now clearly
+  visible on white and dark content — live preview adds a hairline surface-
+  colored halo outside plus a faint dark veil inside the stroke and raises
+  opacity 0.55 → 0.85; flattened export draws two hairline veils hugging the
+  same dashed stroke. New E2E "stage11 ring contrast" captures a pure-white
+  fixture (`tests/fixtures/white.html`), asserts the live ring stays dashed/
+  backed/thinner-than-rim, proves the exported boundary band is non-white,
+  and confirms the connector is untouched.
+- **Keyboard accessibility**: every toolbar/menu/swatch button now shows a
+  consistent visible focus ring via `:focus-visible` (pointer users see no
+  change); the Shapes and Privacy menu triggers gained explicit
+  `aria-haspopup="menu"` + accessible names. Unit-tested by reading the real
+  HTML/CSS.
+- **M-38 owner-finding fixes (first review failed menu anchoring + keyboard;
+  retest confirmed Privacy fixed but Shapes still mis-anchored and a Privacy +
+  Highlight overlap)**: root cause of the anchoring defect was structural —
+  the absolutely-positioned menus need a containing block that CONTAINS their
+  own trigger. Both dropdowns now use one shared pattern: a
+  `.shapes-anchor-wrap` / `.privacy-anchor-wrap` (position:relative) holding
+  the trigger button AND its menu, with the inner menu wrapper static. A full
+  keyboard menu contract ships alongside: ArrowDown/ArrowUp on a closed trigger
+  open the menu focusing its first/last enabled item; open menus rove focus
+  with wrap-around plus Home/End; Escape closes and restores trigger focus;
+  Tab keeps normal flow (no trap). The second finding was a transient-UI rule:
+  the Privacy menu survived Highlight's options opening and the panels
+  overlapped. All toolbar openers now funnel through one
+  `closeToolbarTransientUI` seam so at most ONE panel — Shapes menu, Privacy
+  menu, or options popover — is ever open; opening any category closes both
+  others (no z-index masking). New E2E "stage6 menu anchoring" proves on a
+  wrapped narrow toolbar that each dropdown anchors within its OWN trigger's
+  horizontal span (explicitly failing if it sits closer to the next control),
+  each options popover anchors to its own trigger, the whole keyboard contract
+  holds via document.activeElement, and a transition matrix (Privacy→Highlight/
+  Marker/Text/Focus Zoom, Shapes↔Privacy, Shapes→Highlight, Highlight→Privacy)
+  always leaves exactly one panel open.
+- **Manual-matrix truth-up**: historical rows M-07/M-08/M-13/M-14/M-15/M-17
+  reclassified with honest evidence notes (automated coverage or superseded),
+  M-09/M-12/M-16 remain explicit pending spot-checks, M-10 HiDPI remains an
+  open non-blocking accepted gap per owner decision.
+
+Status: **Phase B CLOSED.** M-38 = PASS (owner, real Google Chrome,
+2026-08-26): source-ring contrast on light and dark screenshots, toolbar
+wrapping at narrower widths with Shapes/Privacy dropdowns anchoring under
+their own triggers, full mouse + keyboard menu contract (ArrowDown/ArrowUp,
+Home/End, Escape focus restoration), tool option popovers anchored to their
+own triggers, one-toolbar-transient-panel-at-a-time (Privacy closes when
+Highlight/Marker/Text/Focus Zoom options open; Shapes closes when another
+transient tool panel opens), ordinary annotation / privacy-tool / Focus Zoom
+regression clean, Clipboard Copy + PNG Download verified. HiDPI item E was not
+run (no suitable hardware) and remains an explicitly documented non-blocking
+accepted gap. Automation evidence: 163/163 unit, 39/39 complete E2E. Nothing
+here changes capture, permissions, persistence, or any Stage 1–11 interaction
+contract. Next preferred milestone: Guide Creator Planning & Locked Decisions
+(NOT started).
+
+### M-G3 — Guide Creator core (CLOSED — owner final acceptance PASS, real Google Chrome)
+
+M-G1 (persistence foundation, committed `a6c2051`) and M-G2 (My Guides
+workspace shell, committed `5f040d6`) are closed. M-G3 builds the complete v1
+Guide Creator workflow on top, in slices — all implemented and verified on
+branch `guide-creator/v1`, owner-accepted, committed as the M-G3 closure
+commit on top of `5f040d6`:
+
+- **Slice A — Real Step Reading & Rendering:** workspace reads real persisted
+  steps (`listStepsByGuide`, `stepOrder` authority), derived `Step N`
+  numbering, persisted thumbnails + placeholders, corruption placeholders,
+  covers, canonical `?guide=<id>&step=<id>` URLs, reload-stable selection,
+  flattened privacy-safe renders (never raw source), ObjectURL/Bitmap cleanup.
+- **Slice B — Active Guide + Guide-First Save as Step:** session-only Active
+  Guide (`chrome.storage.session`, D044), Capture Next Step, Guide Mode chip +
+  Exit, switch confirm, popup Active block, isolated `preview-guide.js` DI
+  owner, fail-open editor, submit-time revision with typed conflict + Retry.
+- **Slice C — Capture-First Add to Guide:** capture → Add to Guide →
+  existing/new target via anchored chooser; atomic `createGuideWithStep`
+  (guide+step+source+thumbnail in one mutate, no empty-guide residue); New
+  Guide never auto-activates; M-38 one-transient-panel rule extended to the
+  chooser.
+- **Slice D — Step Management (+ owner corrections):** title/instruction
+  keyed autosave (`guide` + `step:<id>` channels, snapshot identity, live
+  revision, typed conflicts block switching); ID-based selection with
+  `Step N — <title>` derived heading, both fields above the screenshot;
+  Keep-like reorder — dedicated 36px Move handle owns pointer drag (Pointer
+  Events + capture + threshold, 1:1 transform follow, live sibling gap,
+  exactly one CAS mutation on drop, centralized cleanup), card body only
+  selects, keyboard Move Up/Down untouched; ⋮ step menu (Move/Delete,
+  Escape/outside-close, focus return); delete with confirm + failure paths.
+- **Slice E — Hardening & UX Closure:** stable selected-step shell (no
+  teardown/rebuild shake; shell installed synchronously, screenshot swapped
+  when ready, generation-guarded, scroll preserved); popup stale-Active-Guide
+  defect fixed (clears ONLY the session, never the tab registry — D045);
+  two-row editor toolbar (editing row + Export-left/Guide-right action row,
+  guide controls out of the crowded row, chooser anchored to the relocated
+  button); storage-full mapped to a non-destructive message; document-level
+  listeners removed on workspace dispose; save-fallback button no longer
+  accumulates; `:focus-visible` ring extended to step-menu controls.
+
+Current capability: Guide → Capture Next Step → edit → Save as Step →
+Workspace; capture → Add to Guide (existing/new); Active Guide session with
+Exit; step title/instruction autosave; drag/keyboard reorder; ⋮ menu; delete
+with confirm; reload-stable canonical URLs. Preview/Print stay
+disabled/non-functional until M-G5; saved-step → editor roundtrip is M-G4.
+
+Locked semantics: Active Guide is session-only (D044/D045); saved renders are
+flattened privacy-safe pixels, raw source never shown; step identity is
+ID-based everywhere, `Step N` is derived display-only and never persisted;
+autosave drafts survive failures; conflicts block switching until resolved.
+
+Automation evidence (closure): **262/262 unit, 51/51 complete E2E** (six
+parts; part 3 executed in smaller foreground groups — 5 slow-editor + 2
+rectangle + 2 stage6 — because the combined session exceeds the
+environment/tool foreground time cap; every scenario executed exactly once);
+focused guide/popup/privacy/focus/menus suites green; capture pipeline
+(`src/background`, `src/content`, `src/shared`, `manifest.json`) zero-diff;
+`git diff --check` clean. Known environmental harness flakes (background-run
+`stdin is not a tty`, one isolation-only capture-timing miss that passed
+clean on rerun, one part-4 time-cap overrun that passed clean on rerun) were
+disclosed per policy with no product-code changes. Owner real-Chrome final
+acceptance PASS covers guide-first/capture-first, Active Guide, Add to
+Guide, atomic New Guide, autosave, step identity after reorder, Keep-like
+pointer reorder usability, keyboard reorder, ⋮ menu, delete, reload
+persistence, privacy-safe rendering, toolbar hierarchy, responsive sanity,
+shake fix, tab reuse, and stale-Active-Guide handling. Accepted gaps carried
+forward: physical HiDPI/DPR > 1 still unverified.
 
 ## Files to read first (in order)
 
-1. `HANDOFF.md` (this file) → `PROJECT_BRIEF.md` → `DECISIONS.md` (D001–D023)
+1. `HANDOFF.md` (this file) → `PROJECT_BRIEF.md` → `DECISIONS.md` (D001–D036)
 2. `CAPTURE_ENGINE_SPEC.md` → `src/background/capture-job.js`
 3. `src/content/capture-bridge.js` → `src/background/stitcher.js`
-4. `src/background/capture-store.js` → `src/preview/preview.js`
+4. `src/background/capture-store.js` → `src/preview/preview.js` → `src/preview/editor-document.js` → `src/preview/editor-geometry.js`
 5. `tools/e2e/runner.js` (what automation actually asserts)
 6. `TEST_MATRIX.md` (evidence ledger), `KNOWN_ISSUES.md`
 

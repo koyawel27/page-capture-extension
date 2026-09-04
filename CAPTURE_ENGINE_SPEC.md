@@ -8,9 +8,13 @@ review it. Code: `src/background/capture-job.js` (orchestration),
 ## Lifecycle
 
 ```
-validate → inject bridge → PC_PREPARE (save state, metrics)
-        → [ scroll → settle → guard-checks → captureVisibleTab ] × N
+full page: reserve → validate → inject bridge → PC_PREPARE (save state, metrics)
+        → [ scroll → settle → guard-checks → active-tab revalidate → captureVisibleTab ] × N
         → PC_RESTORE → stitch → cache → open preview → JOB_DONE
+
+visible area: validate → inject bridge → PC_PING (read-only metrics)
+        → captureVisibleTab → optional geometry-derived output crop
+        → cache → open preview → JOB_DONE
 ```
 
 Any failure at any step jumps to: broadcast JOB_DONE (ok:false) + open preview
@@ -85,7 +89,9 @@ is what prevents "captured the previous position" defects.
 
 ## Guard checks (per segment, before capture)
 
-- tab still exists and is active in its window (`TAB_NOT_ACTIVE` / `PAGE_UNLOADED`)
+- the originating tab is freshly re-fetched and active in its window immediately
+  before every real `captureVisibleTab` call, including retries after pacing or
+  quota backoff (`TAB_NOT_ACTIVE` / `PAGE_UNLOADED`)
 - viewport dimensions unchanged within 1 px (`WINDOW_RESIZED` — mismatched segment
   sizes cannot be stitched)
 - pacing: ≥ 600 ms since the last successful capture (Chrome quota: 2 calls/s),
@@ -103,13 +109,13 @@ canvasHeight = round(coveredHeightCss × scale)
 
 Deriving the scale from the **height** ratio self-corrects for browser zoom,
 fractional DPR, and vertical-scrollbar width (a vertical scrollbar changes the
-captured *width*, not the height — DECISIONS.md D007). For full-page captures,
-when the bitmap's CSS-equivalent width matches `innerWidth` more closely than the
-content viewport, the stitcher maps the CSS content rectangle to that bitmap's
-pixel width and uses the resulting source width as `canvasWidth`. If the bitmap
-already maps to the content viewport, it is not cropped. Zoom levels are reflected
-in the bitmap automatically; no direct DPR or fixed-scrollbar-width calculation is
-used.
+captured *width*, not the height — DECISIONS.md D007). For full-page and visible-
+area captures, when the bitmap's CSS-equivalent width matches `innerWidth` more
+closely than the content viewport, the service worker maps the CSS content rectangle
+to that bitmap's pixel width and uses the resulting source width as the output width.
+If the bitmap already maps to the content viewport, it is not cropped. Zoom levels
+are reflected in the bitmap automatically; no direct DPR or fixed-scrollbar-width
+calculation is used.
 
 ## Stitching
 
@@ -117,11 +123,15 @@ Segments are drawn on an `OffscreenCanvas` in ascending order at
 `drawImage(bitmap, sourceX, 0, sourceWidth, bitmapHeight, 0,
 round(yCss × scale), sourceWidth, bitmapHeight)` for full-page capture. The source
 and destination widths are identical, so this is a pixel crop—not resampling.
-Visible-area capture retains its original bitmap. Consequences:
+For visible-area capture, the same source rect is applied once to an otherwise
+viewport-height output bitmap only when the geometry proves that a root gutter is
+present. It first obtains `PC_PING` metrics, which are read-only: it never calls
+`PC_PREPARE`, changes scroll behavior, scrolls, hides a scrollbar, or changes layout.
+Consequences:
 
-- root classic-scrollbar pixels are excluded from every full-page source bitmap
-  without injecting CSS or altering the page's layout; zero-width overlay paths
-  retain their entire bitmap
+- root classic-scrollbar pixels are excluded from every full-page source bitmap and
+  from a visible bitmap when present, without injecting CSS or altering page layout;
+  zero-width overlay and already-content-width paths retain their entire original PNG
 - the final partial segment is clipped by the canvas automatically — there is no
   final-crop math to get wrong
 - intentional overlaps (final segment) repaint with the freshest pixels
@@ -163,10 +173,34 @@ restore attempt. A cancel affordance is Phase C work.
   segments ≈ a few MB total).
 - The stitch canvas is the dominant allocation (1176 × 10564 ≈ 50 MB at the e2e
   viewport); the area guard bounds it at ~1 GB worst case before the check rejects.
-- The final artifact (data URL) lives in SW memory until the preview claims it;
-  only the latest capture is retained.
+- The final artifact (data URL) is retained in the bounded capture store: at most
+  three captures, a 10-minute TTL, and a `chrome.storage.session` mirror when it
+  fits. A preview tab retains its close-to-release ownership until that tab closes;
+  store TTL/capacity remains the lifetime authority.
 
 ## Known limitations
 
 See KNOWN_ISSUES.md (repeated sticky/fixed elements, horizontal overflow, videos,
 iframes-as-viewport, etc.).
+
+## Capture Area (visible viewport only)
+
+`CAPTURE_START(area)` injects the bridge and starts a temporary fixed overlay. The
+bridge records `innerWidth`, `innerHeight`, root content width/left gutter, and page
+scroll position. Pointer capture normalizes all drag directions in viewport CSS pixels;
+the result is clamped to the content viewport and must be at least 8 × 8 CSS pixels.
+Initial pointer-up enters adjustment rather than capturing: the selected rect can move
+or resize through eight handles, Enter/Capture confirms, and Escape cancels without a
+capture. Wheel/touch/key scrolling, scroll events, resize,
+navigation, stale tokens, and inactive originating tabs cancel rather than guessing an
+offset. The overlay is removed before two `requestAnimationFrame` opportunities, then
+the completion message wakes the worker. The pending session record also makes
+`GET_STATUS` report busy `area-selection` until confirmation or Escape, even after an
+MV3 worker restart.
+
+At confirmation the worker captures exactly once, derives the existing root-content bitmap rect, and
+maps the CSS selection into it. Left/top use floor and right/bottom use ceil (with an
+epsilon only to suppress IEEE rounding noise), then bounds are clamped. The selected
+PNG itself—not the complete viewport plus an editor Crop—is stored and opened in the
+ordinary preview handoff. Capture Area never scrolls, uses no screen/window API, adds
+no permission, and has no Focus Zoom behavior.
