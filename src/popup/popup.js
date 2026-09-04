@@ -5,6 +5,7 @@ import { MSG, MODE } from '../shared/messages.js';
 import { analyzePageUrl } from '../shared/pages.js';
 
 import { clearAppTab, getRegisteredAppTab } from '../guide/guide-tab-registry.js';
+import { activeGuideViewModel } from '../guide/guide-ui.js';
 
 const btnFull = document.getElementById('btn-fullpage');
 const btnVisible = document.getElementById('btn-visible');
@@ -41,6 +42,56 @@ async function openGuides() {
 }
 
 btnGuides.addEventListener('click', openGuides);
+
+// Active Guide Mode context (M-G3): informational only, FAIL-OPEN — every
+// failure path leaves the capture controls fully functional. Stale/missing/
+// malformed active guides are cleared here; capture labels never change and
+// capture is never started automatically.
+const activeGuideBlock = document.getElementById('active-guide-block');
+const activeGuideTitle = document.getElementById('active-guide-title');
+const btnExitGuide = document.getElementById('btn-exit-guide');
+
+async function refreshActiveGuideBlock() {
+  try {
+    const { getActiveGuide } = await import('../guide/guide-session.js');
+    const sessionRecord = await getActiveGuide();
+    if (!sessionRecord) {
+      activeGuideBlock.hidden = true;
+      return;
+    }
+    const { openGuideStore } = await import('../guide/guide-store.js');
+    const store = await openGuideStore();
+    try {
+      const guide = await store.getGuide(sessionRecord.guideId);
+      const viewModel = activeGuideViewModel(guide);
+      if (!viewModel) {
+        // Slice E §6: a stale/missing/malformed Active Guide clears ONLY the
+        // Active Guide session. The Guide Creator app-tab registry is a
+        // separate concept (which tab to reuse) with its own validation in
+        // openGuides(); it must survive a stale Active Guide.
+        const { clearActiveGuide } = await import('../guide/guide-session.js');
+        await clearActiveGuide(); // stale/missing/malformed active guide
+        activeGuideBlock.hidden = true;
+        return;
+      }
+      activeGuideTitle.textContent = viewModel.title;
+      activeGuideBlock.hidden = false;
+    } finally {
+      store.close();
+    }
+  } catch {
+    // Guide DB/session unavailable: hide the block, capture remains normal.
+    activeGuideBlock.hidden = true;
+  }
+}
+
+btnExitGuide.addEventListener('click', async () => {
+  try {
+    const { clearActiveGuide } = await import('../guide/guide-session.js');
+    await clearActiveGuide();
+  } catch { /* best-effort */ }
+  activeGuideBlock.hidden = true;
+});
 
 function showStatus(text, { error = false } = {}) {
   statusEl.hidden = false;
@@ -163,4 +214,5 @@ async function init() {
   btnArea.addEventListener('click', () => startCapture(MODE.AREA, tab));
 }
 
+refreshActiveGuideBlock();
 init();

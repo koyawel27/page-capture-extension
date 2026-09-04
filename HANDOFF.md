@@ -655,6 +655,75 @@ here changes capture, permissions, persistence, or any Stage 1–11 interaction
 contract. Next preferred milestone: Guide Creator Planning & Locked Decisions
 (NOT started).
 
+### M-G3 — Guide Creator core (CLOSED — owner final acceptance PASS, real Google Chrome)
+
+M-G1 (persistence foundation, committed `a6c2051`) and M-G2 (My Guides
+workspace shell, committed `5f040d6`) are closed. M-G3 builds the complete v1
+Guide Creator workflow on top, in slices — all implemented and verified on
+branch `guide-creator/v1`, owner-accepted, committed as the M-G3 closure
+commit on top of `5f040d6`:
+
+- **Slice A — Real Step Reading & Rendering:** workspace reads real persisted
+  steps (`listStepsByGuide`, `stepOrder` authority), derived `Step N`
+  numbering, persisted thumbnails + placeholders, corruption placeholders,
+  covers, canonical `?guide=<id>&step=<id>` URLs, reload-stable selection,
+  flattened privacy-safe renders (never raw source), ObjectURL/Bitmap cleanup.
+- **Slice B — Active Guide + Guide-First Save as Step:** session-only Active
+  Guide (`chrome.storage.session`, D044), Capture Next Step, Guide Mode chip +
+  Exit, switch confirm, popup Active block, isolated `preview-guide.js` DI
+  owner, fail-open editor, submit-time revision with typed conflict + Retry.
+- **Slice C — Capture-First Add to Guide:** capture → Add to Guide →
+  existing/new target via anchored chooser; atomic `createGuideWithStep`
+  (guide+step+source+thumbnail in one mutate, no empty-guide residue); New
+  Guide never auto-activates; M-38 one-transient-panel rule extended to the
+  chooser.
+- **Slice D — Step Management (+ owner corrections):** title/instruction
+  keyed autosave (`guide` + `step:<id>` channels, snapshot identity, live
+  revision, typed conflicts block switching); ID-based selection with
+  `Step N — <title>` derived heading, both fields above the screenshot;
+  Keep-like reorder — dedicated 36px Move handle owns pointer drag (Pointer
+  Events + capture + threshold, 1:1 transform follow, live sibling gap,
+  exactly one CAS mutation on drop, centralized cleanup), card body only
+  selects, keyboard Move Up/Down untouched; ⋮ step menu (Move/Delete,
+  Escape/outside-close, focus return); delete with confirm + failure paths.
+- **Slice E — Hardening & UX Closure:** stable selected-step shell (no
+  teardown/rebuild shake; shell installed synchronously, screenshot swapped
+  when ready, generation-guarded, scroll preserved); popup stale-Active-Guide
+  defect fixed (clears ONLY the session, never the tab registry — D045);
+  two-row editor toolbar (editing row + Export-left/Guide-right action row,
+  guide controls out of the crowded row, chooser anchored to the relocated
+  button); storage-full mapped to a non-destructive message; document-level
+  listeners removed on workspace dispose; save-fallback button no longer
+  accumulates; `:focus-visible` ring extended to step-menu controls.
+
+Current capability: Guide → Capture Next Step → edit → Save as Step →
+Workspace; capture → Add to Guide (existing/new); Active Guide session with
+Exit; step title/instruction autosave; drag/keyboard reorder; ⋮ menu; delete
+with confirm; reload-stable canonical URLs. Preview/Print stay
+disabled/non-functional until M-G5; saved-step → editor roundtrip is M-G4.
+
+Locked semantics: Active Guide is session-only (D044/D045); saved renders are
+flattened privacy-safe pixels, raw source never shown; step identity is
+ID-based everywhere, `Step N` is derived display-only and never persisted;
+autosave drafts survive failures; conflicts block switching until resolved.
+
+Automation evidence (closure): **262/262 unit, 51/51 complete E2E** (six
+parts; part 3 executed in smaller foreground groups — 5 slow-editor + 2
+rectangle + 2 stage6 — because the combined session exceeds the
+environment/tool foreground time cap; every scenario executed exactly once);
+focused guide/popup/privacy/focus/menus suites green; capture pipeline
+(`src/background`, `src/content`, `src/shared`, `manifest.json`) zero-diff;
+`git diff --check` clean. Known environmental harness flakes (background-run
+`stdin is not a tty`, one isolation-only capture-timing miss that passed
+clean on rerun, one part-4 time-cap overrun that passed clean on rerun) were
+disclosed per policy with no product-code changes. Owner real-Chrome final
+acceptance PASS covers guide-first/capture-first, Active Guide, Add to
+Guide, atomic New Guide, autosave, step identity after reorder, Keep-like
+pointer reorder usability, keyboard reorder, ⋮ menu, delete, reload
+persistence, privacy-safe rendering, toolbar hierarchy, responsive sanity,
+shake fix, tab reuse, and stale-Active-Guide handling. Accepted gaps carried
+forward: physical HiDPI/DPR > 1 still unverified.
+
 ## Files to read first (in order)
 
 1. `HANDOFF.md` (this file) → `PROJECT_BRIEF.md` → `DECISIONS.md` (D001–D036)

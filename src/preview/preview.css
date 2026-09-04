@@ -85,6 +85,27 @@ body {
   flex-wrap: wrap;
 }
 
+/* Secondary action row (Slice E §9): Export left, Guide actions right — the
+   crowded primary editing row keeps only zoom + editing tools. The Guide
+   anchor-wrap moves with its trigger, so chooser geometry is unchanged. */
+.toolbar-secondary {
+  flex: 1 1 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+
+/* A wrapped Guide group still hugs the right edge, so its absolutely anchored
+   chooser (right:0 off the anchor-wrap) cannot hang past the viewport's left
+   edge at narrow editor widths. Desktop single-line layout is unchanged. */
+.toolbar-secondary .guide-controls {
+  margin-left: auto;
+}
+
 /* Each dropdown's containing block is the anchor wrapper that CONTAINS its
    trigger button, so the absolute menu opens directly beneath that trigger —
    never under the next toolbar control (M-38). */
@@ -253,6 +274,119 @@ body {
 .color-swatch:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+/* Guide actions (M-G3): restrained context + Save as Step next to export. */
+.guide-status {
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+/* Add to Guide chooser (M-G3 Slice C): same anchor-wrap convention as the
+   Shapes/Privacy menus — the panel opens directly beneath its trigger. */
+.guide-anchor-wrap {
+  position: relative;
+}
+
+.guide-chooser {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 5px);
+  right: 0;
+  display: grid;
+  gap: 8px;
+  width: min(300px, calc(100vw - 16px));
+  max-height: min(320px, calc(100vh - 120px));
+  overflow-y: auto;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+
+.guide-chooser[hidden] {
+  display: none;
+}
+
+.guide-chooser-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.guide-chooser-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.guide-chooser-target {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--btn-bg);
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.guide-chooser-target:hover {
+  background: var(--btn-hover);
+}
+
+.guide-chooser-target[aria-pressed="true"] {
+  border-color: var(--accent);
+}
+
+.guide-chooser-target:focus-visible,
+.guide-chooser .btn:focus-visible,
+.guide-chooser input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.guide-chooser-note {
+  margin: 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.guide-chooser-error {
+  margin: 0;
+  font-size: 12px;
+  color: var(--error, #b91c1c);
+}
+
+.guide-chooser-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.guide-chooser-label {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.guide-chooser-input {
+  font: inherit;
+  font-size: 12px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
 }
 
 .btn-primary {

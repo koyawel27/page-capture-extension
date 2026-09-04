@@ -25,8 +25,11 @@ test('popup gains one My Guides navigation control that opens/focuses the Guide 
   // The guide page registers its own tab id via the narrow extension-page API.
   assert.match(guideJs, /chrome\.tabs\.getCurrent/);
   assert.match(guideJs, /registerAppTab/);
-  // No guide-aware capture behavior may leak into the popup in M-G2.
-  assert.doesNotMatch(popupJs, /active-guide|ActiveGuide|Save as Step|Add to Guide|CAPTURE_START.*guide|guideId/);
+  // Slice B: the popup MAY show the active-guide context (fail-open block,
+  // Exit) — but never guide-aware capture behavior.
+  assert.match(popupJs, /activeGuideViewModel/);
+  assert.match(popupJs, /btn-exit-guide/);
+  assert.doesNotMatch(popupJs, /Save as Step|Add to Guide|CAPTURE_START.*guide|guideId:|activeGuideId = guideId/);
 });
 
 test('the existing popup capture controls remain present and wired', () => {

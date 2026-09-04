@@ -539,3 +539,12 @@ Append-only; never edit or delete an entry (supersede with a new entry instead).
   Alternatives: a timed TTL (rejected: arbitrary and weaker than the session
   boundary); worker-memory state (rejected: MV3 termination); long-lived guide
   records (rejected: turns a working session into persisted state).
+
+- **D045 — A stale/missing/malformed Active Guide clears ONLY the Active Guide
+  session, never the Guide Creator app-tab registry.** The two are separate
+  concepts: the session says which guide receives guide-first captures; the
+  registry says which Guide Creator browser tab is reused/focused. A stale
+  Active Guide does not imply the registered tab is stale, so the popup clears
+  the session (hiding its Active Guide block) and leaves the registry for its
+  own validation/staleness logic. Alternatives: clearing both together
+  (rejected: destroys a valid tab registration and forces duplicate tabs).

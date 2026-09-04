@@ -42,7 +42,12 @@ export function buildMyGuidesUrl() {
   return '/src/guide/guide.html';
 }
 
-export function buildWorkspaceUrl(guideId) {
+export function buildWorkspaceUrl(guideId, stepId = null) {
   if (!isValidGuideId(guideId)) throw new TypeError('workspace URL requires a valid guide id');
-  return `/src/guide/guide.html?guide=${encodeURIComponent(guideId)}`;
+  let url = `/src/guide/guide.html?guide=${encodeURIComponent(guideId)}`;
+  if (stepId != null) {
+    if (!isValidGuideId(stepId)) throw new TypeError('workspace URL step id must be a valid id');
+    url += `&step=${encodeURIComponent(stepId)}`;
+  }
+  return url;
 }

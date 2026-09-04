@@ -159,11 +159,38 @@ export function createAutosaveCoordinator({
     },
 
     /**
-     * Run every pending write now and await all in-flight writes. Used at
-     * navigation boundaries. Returns one outcome per touched key.
+     * Drop the QUEUED (debounced, not yet sent) write for a key without
+     * sending anything. An in-flight write is never recalled — it settles on
+     * its own and the return value says whether one exists so the caller can
+     * await it. Used before destructive mutations (step delete): a pending
+     * draft must not be saved merely to be deleted, while the visible draft
+     * stays in the inputs so a failed delete loses nothing.
+     *
+     * A conflict state is never cleared here: the stored record is newer and
+     * hiding that would be a lie. Dirty/failed states return to clean.
      */
-    async flush() {
-      const keys = [...entries.keys()];
+    cancel(key) {
+      const entry = entries.get(key);
+      if (!entry) return { hadInflight: false, hadPending: false };
+      cancelTimer(entry);
+      const hadPending = Boolean(entry.pending);
+      entry.pending = null;
+      if (entry.inflight) return { hadInflight: true, hadPending };
+      if (entry.status === AUTOSAVE_STATUS.DIRTY || entry.status === AUTOSAVE_STATUS.FAILED) {
+        setStatus(key, entry, AUTOSAVE_STATUS.CLEAN);
+      }
+      return { hadInflight: false, hadPending };
+    },
+
+    /**
+     * Run pending writes now and await in-flight writes. With a key, only
+     * that record is flushed (step switching must not wait on — or be
+     * blocked by — an unrelated guide write); without a key every touched
+     * record is flushed (navigation boundaries). Returns one outcome per
+     * flushed key.
+     */
+    async flush(key = null) {
+      const keys = key === null ? [...entries.keys()] : entries.has(key) ? [key] : [];
       const runs = keys.map(async (key) => {
         const entry = entryFor(key);
         if (entry.pending && !entry.inflight) {

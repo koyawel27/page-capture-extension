@@ -195,6 +195,19 @@ export async function openGuideStore(indexedDBFactory = globalThis.indexedDB) {
       return (await requestResult(db.transaction([GUIDE_STORES.THUMBNAILS], 'readonly').objectStore(GUIDE_STORES.THUMBNAILS).get(stepId), 'get thumbnail')) ?? null;
     },
 
+    /**
+     * All step records stored for one guide (byGuide index). Ordering is
+     * deliberately NOT applied here — guide.stepOrder remains the sole
+     * ordering authority; callers reconcile list results against it and
+     * surface inconsistencies visibly instead of repairing them.
+     */
+    async listStepsByGuide(guideId) {
+      return requestResult(
+        db.transaction([GUIDE_STORES.STEPS], 'readonly').objectStore(GUIDE_STORES.STEPS).index('byGuide').getAll(guideId),
+        'list steps by guide',
+      );
+    },
+
     /** CAS patch of guide-owned text fields only. */
     async renameGuide(id, { title, description } = {}, expectedRevision) {
       validateRevision(expectedRevision, 'expected guide revision');
@@ -239,6 +252,35 @@ export async function openGuideStore(indexedDBFactory = globalThis.indexedDB) {
         }
         await requestResult(guides.put(nextGuide), 'put guide');
         result = { guide: nextGuide, step };
+      });
+      return result;
+    },
+
+    /**
+     * Atomic Guide + first Step creation (M-G3 Slice C, capture-first New
+     * Guide path). ONE transaction across all four stores: the guide record
+     * (stepOrder preset to the new step id), the step record, the immutable
+     * source, and the thumbnail commit together or not at all — a step
+     * failure can never leave a useless empty guide, so no compensating
+     * delete exists. Title rules reuse createGuideRecord (required, bounded;
+     * duplicates allowed — no uniqueness check by design).
+     */
+    async createGuideWithStep({ title } = {}, { doc, title: stepTitle, instruction, shot, width, height, thumb } = {}) {
+      const guide = createGuideRecord({ title });
+      assertSourcePayload({ shot, width, height });
+      const thumbnailRecord = normalizeThumbnailRecord(null, thumb); // stepId filled below
+      let result = null;
+      await mutate(ALL_STORES, async (txn) => {
+        const step = createStepRecord({ guideId: guide.id, doc, title: stepTitle, instruction });
+        const sourceRecord = { stepId: step.id, shot, width, height, bytes: shot.size };
+        const guideWithStep = { ...guide, stepOrder: validateStepOrderShape([step.id]) };
+        await requestResult(txn.objectStore(GUIDE_STORES.SOURCES).put({ ...sourceRecord }), 'put source');
+        await requestResult(txn.objectStore(GUIDE_STORES.STEPS).put(step), 'put step');
+        if (thumbnailRecord) {
+          await requestResult(txn.objectStore(GUIDE_STORES.THUMBNAILS).put({ ...thumbnailRecord, stepId: step.id }), 'put thumbnail');
+        }
+        await requestResult(txn.objectStore(GUIDE_STORES.GUIDES).put(guideWithStep), 'put guide');
+        result = { guide: guideWithStep, step };
       });
       return result;
     },

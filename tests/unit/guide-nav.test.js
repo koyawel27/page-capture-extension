@@ -51,6 +51,16 @@ test('URL builders roundtrip through the parser', () => {
   assert.equal(url, `/src/guide/guide.html?guide=${UUID_A}`);
   assert.deepEqual(parseGuideLocation(url.slice(url.indexOf('?'))), { view: 'workspace', guideId: UUID_A, stepId: null });
   assert.throws(() => buildWorkspaceUrl('junk'), TypeError);
+  const withStep = buildWorkspaceUrl(UUID_A, UUID_B);
+  assert.equal(withStep, `/src/guide/guide.html?guide=${UUID_A}&step=${UUID_B}`);
+  assert.deepEqual(
+    parseGuideLocation(withStep.slice(withStep.indexOf('?'))),
+    { view: 'workspace', guideId: UUID_A, stepId: UUID_B },
+  );
+  // A malformed step id cannot be built into the canonical URL.
+  assert.throws(() => buildWorkspaceUrl(UUID_A, 'not-a-uuid'), TypeError);
+  // Omitting the step keeps the exact M-G2 canonical form (root-absolute).
+  assert.equal(buildWorkspaceUrl(UUID_A), `/src/guide/guide.html?guide=${UUID_A}`);
 });
 
 test('defect fix: navigation cycles never accumulate /src/guide path segments', () => {

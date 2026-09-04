@@ -57,9 +57,20 @@
         <button id="btn-reset-crop" class="btn" hidden>Reset Crop</button>
       </div>
 
-      <div class="toolbar-group export">
-        <button id="btn-copy" class="btn">Copy</button>
-        <button id="btn-download" class="btn btn-primary">Download PNG</button>
+      <div class="toolbar-secondary">
+        <div class="toolbar-group export">
+          <button id="btn-copy" class="btn">Copy</button>
+          <button id="btn-download" class="btn btn-primary">Download PNG</button>
+        </div>
+
+        <div id="guide-controls" class="toolbar-group guide-controls" aria-label="Guide actions" hidden>
+          <span id="guide-status" class="guide-status" role="status" hidden></span>
+          <button id="btn-save-step" class="btn btn-primary" hidden>Save as Step</button>
+          <span class="guide-anchor-wrap">
+            <button id="btn-add-to-guide" class="btn" hidden>Add to Guide</button>
+            <div id="guide-chooser" class="guide-chooser" role="dialog" aria-label="Add to Guide" hidden></div>
+          </span>
+        </div>
       </div>
     </header>
 

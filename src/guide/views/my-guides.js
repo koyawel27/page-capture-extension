@@ -6,7 +6,7 @@
 
 import { createGuideRecord, GUIDE_ERROR } from '../guide-domain.js';
 import { buildWorkspaceUrl } from '../guide-nav.js';
-import { classifyGuideRecords, formatUpdatedDate, sortGuidesByUpdatedDesc } from '../guide-ui.js';
+import { classifyGuideRecords, coverStepId, formatUpdatedDate, sortGuidesByUpdatedDesc } from '../guide-ui.js';
 
 const CONFIRM_DELETE_ALL_PREFIX = 'Delete all ';
 
@@ -150,8 +150,11 @@ export function renderMyGuides({ store, section, topbarActions, navigate, staleN
 
   function renderableCard(guide) {
     const open = () => navigate(buildWorkspaceUrl(guide.id));
+    const coverUrl = coverUrls.get(guide.id);
     return el('div', { class: 'card guide-row' }, [
-      el('span', { class: 'guide-thumb', 'aria-hidden': 'true' }),
+      coverUrl
+        ? el('img', { class: 'guide-thumb', src: coverUrl, alt: '' })
+        : el('span', { class: 'guide-thumb', 'aria-hidden': 'true' }),
       el('span', { class: 'guide-meta' }, [
         el('span', { class: 'guide-title', text: guide.title }),
         el('span', { class: 'guide-sub', text: `Updated ${formatUpdatedDate(guide.updatedAt)} · ${guide.stepOrder.length} step${guide.stepOrder.length === 1 ? '' : 's'}` }),
@@ -222,6 +225,28 @@ export function renderMyGuides({ store, section, topbarActions, navigate, staleN
     }
   }
 
+  // Cover thumbnails (M-G3): the first ordered step's stored thumbnail.
+  // Object URLs are tracked and revoked on every refresh/dispose; any
+  // missing/zero-step/malformed case falls back to the existing placeholder.
+  const coverUrls = new Map(); // guideId -> object URL
+
+  function revokeCoverUrls() {
+    for (const url of coverUrls.values()) URL.revokeObjectURL(url);
+    coverUrls.clear();
+  }
+
+  async function loadCovers(renderable) {
+    revokeCoverUrls();
+    await Promise.all(renderable.map(async (guide) => {
+      try {
+        const firstStepId = coverStepId(guide);
+        if (!firstStepId) return;
+        const thumb = await store.getThumbnail(firstStepId);
+        if (thumb?.thumb) coverUrls.set(guide.id, URL.createObjectURL(thumb.thumb));
+      } catch { /* cover falls back to the placeholder */ }
+    }));
+  }
+
   async function refresh() {
     let records;
     try {
@@ -239,6 +264,7 @@ export function renderMyGuides({ store, section, topbarActions, navigate, staleN
       return;
     }
     const { renderable, corrupt, unreadable } = classifyGuideRecords(records);
+    await loadCovers(renderable);
     listElement.replaceChildren();
 
     if (records.length === 0) {
@@ -299,7 +325,8 @@ export function renderMyGuides({ store, section, topbarActions, navigate, staleN
 
   const handle = {
     async dispose() {
-      return true; // My Guides holds no unsaved state
+      revokeCoverUrls(); // My Guides holds no unsaved state
+      return true;
     },
   };
 

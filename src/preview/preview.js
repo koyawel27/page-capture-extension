@@ -14,6 +14,7 @@ import { DEFAULT_TEXT_BOX_WIDTH, DEFAULT_TEXT_BOX_HEIGHT, MIN_TEXT_BOX_WIDTH, te
 import { placeToolPopover } from './editor-popover-position.js';
 import { partitionAnnotationsForRender } from './editor-render-order.js';
 import { focusRegionCacheKey } from './editor-focus-sampler.js';
+import { wireGuideCaptureContext } from './preview-guide.js';
 import {
   FOCUS_CONNECTOR_ALPHA,
   FOCUS_SOURCE_RING_ALPHA,
@@ -58,6 +59,10 @@ let shapesMenuOpen = false;
 let privacyMenuOpen = false;
 let optionsPopoverOpen = false;
 let popoverTool = null;
+// Add-to-Guide chooser closer (M-G3 Slice C): owned by preview-guide.js and
+// registered through capabilities — the one-panel rule closes it like any
+// other toolbar transient, without preview.js knowing guide internals.
+let guideTransientCloser = null;
 let pendingTextPointer = null;
 let lastShapeTool = TOOL.RECTANGLE;
 let lastPrivacyTool = TOOL.BLUR;
@@ -318,6 +323,10 @@ function closeToolbarTransientUI({ exceptPopoverTool = null, exceptMenu = null }
   if (exceptMenu !== 'shapes') setShapesMenuOpen(false);
   if (exceptMenu !== 'privacy') setPrivacyMenuOpen(false);
   if (!exceptPopoverTool || popoverTool !== exceptPopoverTool) setOptionsPopoverOpen(false);
+  // The guide chooser participates in the one-panel rule; preview-guide.js
+  // closes editor panels through this same function before opening it, so an
+  // unconditional close here can never fight an in-progress chooser open.
+  try { guideTransientCloser?.(); } catch { /* guide closer is best-effort */ }
 }
 
 function setShapesMenuOpen(open) {
@@ -328,6 +337,7 @@ function setShapesMenuOpen(open) {
     els.privacyMenu.hidden = true;
     els.privacy.setAttribute('aria-expanded', 'false');
     setOptionsPopoverOpen(false);
+    try { guideTransientCloser?.(); } catch { /* guide closer is best-effort */ }
   }
   els.shapesMenu.hidden = !shapesMenuOpen;
   els.shapes.setAttribute('aria-expanded', String(shapesMenuOpen));
@@ -395,6 +405,7 @@ function setPrivacyMenuOpen(open) {
     els.shapesMenu.hidden = true;
     els.shapes.setAttribute('aria-expanded', 'false');
     setOptionsPopoverOpen(false);
+    try { guideTransientCloser?.(); } catch { /* guide closer is best-effort */ }
   }
   els.privacyMenu.hidden = !privacyMenuOpen;
   els.privacy.setAttribute('aria-expanded', String(privacyMenuOpen));
@@ -1971,6 +1982,21 @@ async function init() {
   wireEditorControls();
   wireExportControls();
   render(reply);
+  // Guide integration (M-G3): additive and fail-open — a guide/IndexedDB/
+  // session failure can never affect normal editor initialization.
+  try {
+    wireGuideCaptureContext({
+      getSourceDataUrl: () => dataUrl,
+      getEditorDocument: () => currentEditorDocument(),
+      commitPendingEdits: () => { if (textEdit) commitTextEdit(); },
+      // Slice C transient seam: the guide chooser closes editor panels before
+      // opening, and registers its own closer so editor panels close it back.
+      closeEditorPanels: () => closeToolbarTransientUI({}),
+      registerGuidePanelCloser: (fn) => { guideTransientCloser = typeof fn === 'function' ? fn : null; },
+    });
+  } catch (error) {
+    console.warn('[PageCapture preview] guide integration unavailable:', error);
+  }
 }
 
 init();

@@ -269,10 +269,87 @@ test('deleteAllGuides clears all four stores atomically', async () => {
   store.close();
 });
 
+test('listStepsByGuide returns only the steps of the requested guide, unordered', async () => {
+  const store = await freshStore();
+  const other = await store.createGuide({ title: 'Other' });
+  await store.addStep(other.id, { doc: makeDoc(), shot: makeSourceBlob(), width: 320, height: 240 }, other.revision);
+  let guide = await store.createGuide({ title: 'G' });
+  const created = [];
+  for (let index = 0; index < 3; index += 1) {
+    const result = await store.addStep(guide.id, { doc: makeDoc(), shot: makeSourceBlob(), width: 320, height: 240 }, guide.revision);
+    guide = result.guide;
+    created.push(result.step);
+  }
+  const listed = await store.listStepsByGuide(guide.id);
+  assert.equal(listed.length, 3);
+  assert.deepEqual(new Set(listed.map((step) => step.id)), new Set(created.map((step) => step.id)));
+  // Ordering authority is guide.stepOrder, not the list: the store makes no
+  // ordering promise here.
+  assert.equal(await store.listStepsByGuide('no-such-guide').then((steps) => steps.length), 0);
+  store.close();
+});
+
 test('invalid guide input fails with typed errors before anything is written', async () => {
   const store = await freshStore();
   await assert.rejects(store.createGuide({ title: '   ' }), (error) => error.code === GUIDE_ERROR.GUIDE_TITLE_REQUIRED);
   await assert.rejects(store.createGuide({ title: 'ok', description: 42 }), (error) => error.code === GUIDE_ERROR.INVALID_INPUT);
+  assert.equal((await store.listGuides()).length, 0);
+  store.close();
+});
+
+// ---- M-G3 Slice C: atomic Guide + first Step creation ----------------------
+
+test('createGuideWithStep commits guide+step+source+thumbnail in one transaction', async () => {
+  const store = await freshStore();
+  const doc = makeDoc();
+  const shot = makeSourceBlob();
+  const thumbBlob = makeSourceBlob(64);
+  const { guide, step } = await store.createGuideWithStep({ title: '  Capture-first guide  ' }, {
+    doc, title: '', instruction: '', shot, width: 320, height: 240,
+    thumb: { thumb: thumbBlob, width: 32, height: 24 },
+  });
+  assert.equal(guide.title, 'Capture-first guide'); // domain normalization applies
+  assert.equal(guide.revision, 1);
+  assert.deepEqual(guide.stepOrder, [step.id]);
+  assert.equal(step.guideId, guide.id);
+  assert.equal(step.revision, 1);
+  const source = await store.getSource(step.id);
+  assert.deepEqual(new Uint8Array(await source.shot.arrayBuffer()), new Uint8Array(await shot.arrayBuffer()));
+  const thumb = await store.getThumbnail(step.id);
+  assert.equal(thumb.stepId, step.id);
+  assert.equal((await store.listGuides()).length, 1);
+  assert.equal((await store.listStepsByGuide(guide.id)).length, 1);
+  store.close();
+});
+
+test('createGuideWithStep allows duplicate titles but requires a valid title', async () => {
+  const store = await freshStore();
+  const payload = () => ({ doc: makeDoc(), shot: makeSourceBlob(), width: 320, height: 240 });
+  const first = await store.createGuideWithStep({ title: 'Same name' }, payload());
+  const second = await store.createGuideWithStep({ title: 'Same name' }, payload());
+  assert.notEqual(first.guide.id, second.guide.id);
+  assert.equal((await store.listGuides()).length, 2);
+  await assert.rejects(store.createGuideWithStep({ title: '   ' }, payload()), (error) => error.code === GUIDE_ERROR.GUIDE_TITLE_REQUIRED);
+  await assert.rejects(store.createGuideWithStep({ title: 'x'.repeat(201) }, payload()), (error) => error.code === GUIDE_ERROR.TEXT_TOO_LONG);
+  assert.equal((await store.listGuides()).length, 2); // rejected titles wrote nothing
+  store.close();
+});
+
+test('createGuideWithStep failure leaves no guide, step, source, or thumbnail', async () => {
+  const store = await freshStore();
+  // Invalid step payload (non-Blob shot): the single transaction aborts, so
+  // no empty guide may remain — no compensating delete exists or is needed.
+  await assert.rejects(
+    store.createGuideWithStep({ title: 'Doomed guide' }, { doc: makeDoc(), shot: 'not-a-blob', width: 320, height: 240 }),
+    (error) => error.code === GUIDE_ERROR.INVALID_INPUT,
+  );
+  assert.equal((await store.listGuides()).length, 0);
+  assert.equal((await store.listStepsByGuide('any-guide')).length, 0);
+  // Invalid document likewise aborts everything.
+  await assert.rejects(
+    store.createGuideWithStep({ title: 'Doomed guide 2' }, { doc: null, shot: makeSourceBlob(), width: 320, height: 240 }),
+    (error) => error.code === GUIDE_ERROR.INVALID_INPUT,
+  );
   assert.equal((await store.listGuides()).length, 0);
   store.close();
 });

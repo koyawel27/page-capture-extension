@@ -95,7 +95,12 @@ async function renderFromLocationInner() {
       return;
     }
     // Render BEFORE unhiding so an observed view is always fully built.
-    current = renderWorkspace(context({ section: els.workspace, guide }));
+    current = renderWorkspace(context({
+      section: els.workspace,
+      guide,
+      initialStepId: location.stepId,
+      replaceLocation: (url) => history.replaceState({}, '', url),
+    }));
     els.myGuides.hidden = true;
     els.workspace.hidden = false;
     current.focus?.();
@@ -150,6 +155,9 @@ async function boot() {
     return;
   }
   els.app.hidden = false;
+  window.addEventListener('pagehide', () => {
+    try { store?.close(); } catch { /* already closed */ }
+  });
   window.addEventListener('popstate', () => {
     renderFromLocation();
   });

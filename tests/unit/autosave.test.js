@@ -152,3 +152,57 @@ test('distinct records are independent; dispose cancels pending timers', async (
   autosave.dispose();
   assert.equal(autosave.state('guide-1').status, AUTOSAVE_STATUS.CLEAN);
 });
+
+test('flush(key) settles only that record; other keys are untouched', async () => {
+  const backend = makeBackend();
+  const autosave = createAutosaveCoordinator({ write: backend.write, debounceMs: 60000 });
+  autosave.submit('step:a', { value: { v: 1 }, expectedRevision: 1 });
+  autosave.submit('guide', { value: { v: 9 }, expectedRevision: 4 });
+  const outcomes = await autosave.flush('step:a');
+  assert.equal(outcomes.length, 1);
+  assert.deepEqual(outcomes[0], { key: 'step:a', ok: true, conflict: false, error: null });
+  assert.deepEqual(backend.calls.map((call) => call.key), ['step:a']);
+  assert.equal(autosave.state('guide').status, AUTOSAVE_STATUS.DIRTY);
+  assert.equal(autosave.state('guide').hasPending, true);
+  autosave.dispose();
+});
+
+test('flush of an unknown key is a clean no-op', async () => {
+  const backend = makeBackend();
+  const autosave = createAutosaveCoordinator({ write: backend.write });
+  assert.deepEqual(await autosave.flush('step:missing'), []);
+  assert.equal(backend.calls.length, 0);
+  autosave.dispose();
+});
+
+test('cancel drops the queued write without sending; a later submit re-arms', async () => {
+  const backend = makeBackend();
+  const autosave = createAutosaveCoordinator({ write: backend.write, debounceMs: 5 });
+  autosave.submit('step:a', { value: { v: 1 }, expectedRevision: 1 });
+  const result = autosave.cancel('step:a');
+  assert.deepEqual(result, { hadInflight: false, hadPending: true });
+  await sleep(30);
+  assert.equal(backend.calls.length, 0); // nothing was saved merely to be deleted
+  assert.equal(autosave.state('step:a').status, AUTOSAVE_STATUS.CLEAN);
+  // Failed deletes re-arm from the still-visible draft.
+  autosave.submit('step:a', { value: { v: 1 }, expectedRevision: 1 });
+  await sleep(30);
+  assert.equal(backend.calls.length, 1);
+  autosave.dispose();
+});
+
+test('cancel reports an in-flight write and never clears a conflict', async () => {
+  const backend = makeBackend({ conflictKeys: new Set(['step:a']), delayMs: 20 });
+  const autosave = createAutosaveCoordinator({ write: backend.write, debounceMs: 5 });
+  autosave.submit('step:a', { value: { v: 1 }, expectedRevision: 1 });
+  await sleep(12); // write in flight
+  const during = autosave.cancel('step:a');
+  assert.equal(during.hadInflight, true);
+  await sleep(40); // the in-flight write settles on its own
+  assert.equal(autosave.state('step:a').status, AUTOSAVE_STATUS.CONFLICT);
+  const after = autosave.cancel('step:a');
+  assert.deepEqual(after, { hadInflight: false, hadPending: false });
+  assert.equal(autosave.state('step:a').status, AUTOSAVE_STATUS.CONFLICT);
+  assert.equal(backend.calls.length, 1);
+  autosave.dispose();
+});

@@ -2651,12 +2651,14 @@ function readFocusCanvasPixels(doc, canvas) {
 }
 
 /**
- * Dedicated zoom-controlled magnification proof: set an exact zoom so every
- * source-pixel distance maps to a known viewport distance, park the lens
+ * Dedicated zoom-controlled magnification proof: at 100% zoom, park the lens
  * center on the fixture sentinel line (4px black between colored bands), and
- * measure the dark-stripe fraction inside the LIVE callout bitmap.
- *   genuine 2x -> stripe fills ~10% of the callout square (2*4/80)
- *   1x pass-through -> ~5%; transparent interior -> ~0%
+ * measure the dark-stripe RUN (bitmap rows, full-width-at-half-maximum so
+ * resampling smoothing cannot flip the count) inside the LIVE callout bitmap.
+ * The callout magnifies the display raster 2x, so at 100%:
+ *   genuine 2x -> ~8 bitmap rows (zoom-aware: ~8*viewZoom*DPR)
+ *   1x pass-through -> ~4 rows; transparent interior -> ~0 rows
+ * Row-based (not fraction-based) so the proof holds for any lens diameter.
  */
 async function testStage11FocusMagnification() {
   const name = 'preview: Stage 11 Focus Zoom live canvas shows genuinely magnified pixels (initial + after lens move)';
@@ -2680,14 +2682,14 @@ async function testStage11FocusMagnification() {
     const problems = [];
     const pointer = (target, type, pt, pointerId) => target.dispatchEvent(new win.PointerEvent(type, { bubbles: true, cancelable: true, clientX: pt.x, clientY: pt.y, pointerId, button: 0 }));
 
-    // Exact custom zoom: stage width fits the visible width; compute the fit
-    // factor first, then pick a clean custom zoom of exactly half the fit so
-    // viewport math stays simple. All assertions below are ratios in bitmap
-    // pixels, which are zoom-independent by construction.
-    doc.getElementById('zoom-fit').click();
-    await sleep(40);
-    doc.getElementById('zoom-out').click();
-    await sleep(40);
+    // Proof zoom: 100% (actual size). The callout magnifies the DISPLAY raster
+    // 2x by design, so the 4px sentinel spans 4*viewZoom display px and the
+    // proof's resolving power scales with zoom: at fit-zoom (~0.37) genuine
+    // 2x would paint ~3 bitmap rows versus ~1.5 for 1x pass-through —
+    // inseparable. At 100% it is ~8 rows versus ~4: clean separation.
+    // viewZoom is re-measured live below; nothing here assumes it.
+    doc.getElementById('zoom-full').click();
+    await sleep(60);
 
     // Create a Focus Zoom with a small drag near the upper-left content area.
     const stage = doc.getElementById('editor-stage').getBoundingClientRect();
@@ -2733,7 +2735,36 @@ async function testStage11FocusMagnification() {
     pointer(overlay, 'pointerup', { x: grab.x, y: grab.y + dyViewport }, 182);
     await sleep(50);
 
-    // Measure the dark-stripe fraction of the refreshed live callout.
+    // Corrective nudge (bounded, single): the coarse park above chains
+    // several CSS-to-source round-trips (live rects, viewZoom, the app's own
+    // integer stage rounding), each up to ~0.5 CSS px — several source px at
+    // small zooms, enough to leave the lens grazing the 4px sentinel's edge.
+    // Re-reading the lens center live and applying ONE residual move cancels
+    // the accumulated error. A residual under 0.75 source px is already
+    // centered on the 4px sentinel and needs no further gesture.
+    let nudgeInfo = 'nudge=skipped(lens missing)';
+    {
+      const lensNow = doc.querySelector('.focus-source:not(.is-draft)');
+      if (lensNow) {
+        const shotRect = shot.getBoundingClientRect();
+        const zoomNow = shotRect.width / shot.naturalWidth;
+        const lensRect = lensNow.getBoundingClientRect();
+        const centerNow = (lensRect.top + lensRect.height / 2 - shotRect.top) / zoomNow;
+        const residual = sentinelY - centerNow;
+        if (Math.abs(residual) > 0.75) {
+          const regrab = { x: lensRect.left + lensRect.width / 2, y: lensRect.top + lensRect.height / 2 };
+          pointer(lensNow, 'pointerdown', regrab, 183);
+          await sleep(30);
+          pointer(overlay, 'pointermove', { x: regrab.x, y: regrab.y + residual * zoomNow }, 183);
+          await sleep(20);
+          pointer(overlay, 'pointerup', { x: regrab.x, y: regrab.y + residual * zoomNow }, 183);
+          await sleep(50);
+          nudgeInfo = `nudge=fired(residual=${residual.toFixed(2)}src)`;
+        } else nudgeInfo = `nudge=skipped(residual=${residual.toFixed(2)}src)`;
+      }
+    }
+
+    // Measure the dark-stripe run on the refreshed live callout center column.
     // "Dark" = ALL channels low (the pure-black sentinel); luminance alone
     // would misclassify saturated band colors like #e11d48 as dark.
     const movedCanvas = doc.querySelector('.focus-callout .focus-canvas');
@@ -2741,24 +2772,38 @@ async function testStage11FocusMagnification() {
     let bestDark = 0;
     let darkRun = 0;
     let opaqueRows = 0;
+    // Full width at half-maximum: the sampler upscales with smoothing, so the
+    // 4px bar's bitmap edges are gray ramps whose exact <60 core width flips
+    // with sub-pixel sample phase. The <128 width is phase-stable (~8 rows)
+    // because resampling conserves it. 1x pass-through would show ~4 rows.
+    const HALF_MAX = 128;
     for (let py = 0; py < moved.side; py += 1) {
       const i = (py * moved.side + Math.floor(moved.side / 2)) * 4;
       if (moved.data[i + 3] < 200) continue;
       opaqueRows += 1;
       const channelMax = Math.max(moved.data[i], moved.data[i + 1], moved.data[i + 2]);
-      if (channelMax < 60) {
+      if (channelMax < HALF_MAX) {
         darkRun += 1;
         bestDark = Math.max(bestDark, darkRun);
       } else darkRun = 0;
     }
     if (opaqueRows < moved.side * 0.5) problems.push(`live callout is mostly transparent (${opaqueRows}/${moved.side} opaque rows on the center column)`);
     else {
-      const fraction = bestDark / moved.side;
-      // Lens is 84-120px wide depending on gesture; sentinel is 4px. True 2x
-      // puts the stripe at 2*4/lens px of the diameter (~6.7%-9.5%). Accept a
-      // generous band that still excludes 1x pass-through (~3.3-4.8%) and
-      // transparent (0%).
-      if (!(fraction >= 0.055 && fraction <= 0.16)) problems.push(`live magnified sentinel stripe is ${(fraction * 100).toFixed(1)}% of the callout bitmap; expected roughly double the unmagnified share (genuine 2x). Values near 0% mean transparent/unpainted`);
+      // Zoom-aware row proof: the sentinel is 4 source px = 4*viewZoom
+      // display px; genuine 2x of the display raster paints ~8*viewZoom
+      // bitmap rows (DPR-scaled via the bitmap/CSS ratio), whatever the lens
+      // diameter. 1x pass-through would show half that, transparent ~0.
+      const cssSide = movedCanvas.getBoundingClientRect().width;
+      const dprEff = cssSide > 0 ? moved.side / cssSide : 1;
+      const expectedRows = 8 * viewZoom * dprEff;
+      const lensFinal = doc.querySelector('.focus-source:not(.is-draft)');
+      let finalInfo = 'lens=gone';
+      if (lensFinal) {
+        const sr = shot.getBoundingClientRect();
+        const lr = lensFinal.getBoundingClientRect();
+        finalInfo = `lensCenter=${((lr.top + lr.height / 2 - sr.top) / (sr.width / shot.naturalWidth)).toFixed(1)}src sentinel=${sentinelY}`;
+      }
+      if (Math.abs(bestDark - expectedRows) > 2) problems.push(`live magnified sentinel stripe is ${bestDark} bitmap rows (side=${moved.side}, opaque=${opaqueRows}/${moved.side}, viewZoom=${viewZoom.toFixed(3)}, ${nudgeInfo}, ${finalInfo}); expected ~${expectedRows.toFixed(0)} rows for genuine 2x of the 4px sentinel`);
     }
     record(name, problems.length === 0, problems.join('; '), 'live-canvas magnification parity proof');
   } catch (err) {
@@ -3978,7 +4023,1692 @@ async function testPopupGuidesEntry() {
   record(name, problems.length === 0, problems.join('; '));
 }
 
-// ---------------------------------------------------------------- main// ---------------------------------------------------------------- main
+// ---- Slice E §6–§7: stale Active Guide clears the session, NOT the tab registry.
+async function testPopupStaleActivePreservesRegistry() {
+  const name = 'popup: stale active guide clears the session block, preserves the tab registry';
+  const problems = [];
+  let popupIframe = null;
+  const createdTabs = [];
+  let registry = null;
+  let session = null;
+  try {
+    registry = await import('../guide/guide-tab-registry.js');
+    session = await import('../guide/guide-session.js');
+    await resetGuidesDatabase();
+    await registry.clearAppTab();
+    try { await session.clearActiveGuide(); } catch { /* no session yet */ }
+    let guideId = null;
+    await withProbeStore(async (store) => {
+      guideId = (await store.createGuide({ title: 'Registry target' })).id;
+    });
+    async function openPopup() {
+      popupIframe?.remove();
+      popupIframe = openExtensionPageIframe('src/popup/popup.html', '', 248, 400);
+      await sleep(400);
+      return popupIframe.contentDocument;
+    }
+    // Register a REAL tab id (this runner tab) so the focus path is exercisable.
+    const [selfTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    await registry.registerAppTab(selfTab.id);
+    // Stale Active Guide: points at a guide that does not exist.
+    await session.setActiveGuide('stale-guide-id-that-does-not-exist');
+    const doc = await openPopup();
+    const blockHidden = await pollFor(() => {
+      try { return doc.getElementById('active-guide-block')?.hidden === true; } catch { return false; }
+    }, 5000);
+    if (!blockHidden) problems.push('stale Active Guide did not hide the popup block');
+    try {
+      if (await session.getActiveGuide() !== null) problems.push('stale Active Guide session was not cleared');
+    } catch { /* session read failure is fail-open, not this defect */ }
+    const kept = await registry.getRegisteredAppTab();
+    if (kept?.tabId !== selfTab.id) problems.push('stale Active Guide cleared the app-tab registry');
+    // My Guides must focus the registered tab, creating no duplicate.
+    const before = new Set((await chrome.tabs.query({})).map((tab) => tab.id));
+    doc.getElementById('btn-guides').click();
+    await sleep(800); // registry read + tab activation
+    const after = await chrome.tabs.query({});
+    const added = after.map((tab) => tab.id).filter((id) => !before.has(id));
+    if (added.length !== 0) problems.push(`My Guides created ${added.length} duplicate tab(s) instead of focusing the registry tab`);
+    createdTabs.push(...added);
+    // A valid Active Guide still shows its status; Exit still works; capture intact.
+    await session.setActiveGuide(guideId);
+    const doc2 = await openPopup();
+    const shown = await pollFor(() => {
+      try {
+        const block = doc2.getElementById('active-guide-block');
+        return block && !block.hidden && doc2.getElementById('active-guide-title')?.textContent === 'Registry target';
+      } catch { return false; }
+    }, 5000);
+    if (!shown) problems.push('valid Active Guide status did not appear');
+    doc2.getElementById('btn-exit-guide').click();
+    const exited = await pollFor(() => {
+      try { return doc2.getElementById('active-guide-block')?.hidden === true; } catch { return false; }
+    }, 5000);
+    if (!exited) problems.push('Exit Guide Mode did not hide the block');
+    try {
+      if (await session.getActiveGuide() !== null) problems.push('Exit Guide Mode did not clear the session');
+    } catch { /* fail-open */ }
+    for (const id of ['btn-fullpage', 'btn-visible', 'btn-area', 'btn-guides']) {
+      if (!doc2.getElementById(id)) problems.push(`popup control ${id} missing after stale/valid transitions`);
+    }
+  } catch (err) {
+    problems.push(`exception: ${err?.message ?? err}`);
+  } finally {
+    popupIframe?.remove();
+    for (const id of createdTabs) await chrome.tabs.remove(id).catch(() => {});
+    await registry?.clearAppTab?.();
+    try { await session?.clearActiveGuide?.(); } catch { /* best-effort */ }
+  }
+  record(name, problems.length === 0, problems.join('; '));
+}
+
+// ---- M-G3 Slice A: real-step reading & workspace rendering ------------------
+//
+// Steps are seeded through the REAL production persistence API (guide-store
+// addStep + generateThumbnail) with deterministic fixture Blobs and semantic
+// documents. No production hooks, no test modes.
+
+async function seedStepFixture(generateThumbnail, store, guideId, { doc, paint, title = '', withThumbnail = true, corruptDoc = false }, expectedGuideRevision) {
+  const shot = await new Promise((resolve, reject) => paint.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('paint toBlob failed'))), 'image/png'));
+  let thumbnail = null;
+  if (withThumbnail) {
+    thumbnail = await generateThumbnail(shot, doc);
+  }
+  return store.addStep(guideId, {
+    doc: corruptDoc ? { junk: true } : doc,
+    title,
+    shot,
+    width: paint.width,
+    height: paint.height,
+    thumb: thumbnail ? { thumb: thumbnail.thumb, width: thumbnail.width, height: thumbnail.height } : undefined,
+  }, expectedGuideRevision);
+}
+
+function makeStepPaint(leftColor, rightColor) {
+  const paint = document.createElement('canvas');
+  paint.width = 64;
+  paint.height = 48;
+  const context = paint.getContext('2d');
+  context.fillStyle = leftColor;
+  context.fillRect(0, 0, 32, 48);
+  context.fillStyle = rightColor;
+  context.fillRect(32, 0, 32, 48);
+  return paint;
+}
+
+async function testGuideStepsWorkspace() {
+  const name = 'guide-steps: real steps render privacy-safe, selection/URL canonical, covers, reconciliation';
+  const problems = [];
+  await resetGuidesDatabase();
+  let iframe = null;
+  // Imports live at function scope so the seeded-fixture helper can use them.
+  const { parseEditorDocument } = await import('../preview/editor-document-io.js');
+  const docs = await import('../preview/editor-document.js');
+  const { generateThumbnail } = await import('../guide/thumbnails.js');
+  try {
+
+    // Deterministic fixture steps through the REAL persistence API.
+    let guide = null;
+    let step1 = null;
+    let step3 = null;
+    await withProbeStore(async (store) => {
+      guide = await store.createGuide({ title: 'Slice A guide' });
+      // Step 1: white/black source, Redact over the right half.
+      let doc1 = docs.createEditorDocument({ imageWidth: 64, imageHeight: 48 });
+      doc1 = { ...doc1, annotations: [docs.createRedactAnnotation({ id: 'redact-1', x: 32, y: 0, width: 32, height: 48, style: { color: '#000000' } }, doc1)] };
+      const result1 = await seedStepFixture(generateThumbnail, store, guide.id, {
+        doc: doc1,
+        paint: makeStepPaint('#ffffff', '#000000'),
+        title: 'Redacted step',
+      }, guide.revision);
+      guide = result1.guide;
+      step1 = result1.step;
+      // Step 2: corrupt semantic document (persisted through the real API).
+      const result2 = await seedStepFixture(generateThumbnail, store, guide.id, {
+        doc: docs.createEditorDocument({ imageWidth: 64, imageHeight: 48 }),
+        paint: makeStepPaint('#10b981', '#10b981'),
+        corruptDoc: true,
+      }, guide.revision);
+      guide = result2.guide;
+      // Step 3: pristine green source (no annotations).
+      const result3 = await seedStepFixture(generateThumbnail, store, guide.id, {
+        doc: docs.createEditorDocument({ imageWidth: 64, imageHeight: 48 }),
+        paint: makeStepPaint('#10b981', '#10b981'),
+        title: 'Green step',
+      }, guide.revision);
+      guide = result3.guide;
+      step3 = result3.step;
+      // Step 4: no stored thumbnail (placeholder case).
+      const result4 = await seedStepFixture(generateThumbnail, store, guide.id, {
+        doc: docs.createEditorDocument({ imageWidth: 64, imageHeight: 48 }),
+        paint: makeStepPaint('#3b82f6', '#3b82f6'),
+        withThumbnail: false,
+      }, guide.revision);
+      guide = result4.guide;
+      void step1;
+    });
+
+    // Workspace at the plain guide URL: first ordered step selected, sidebar
+    // shows 4 ordered rows with derived numbers.
+    iframe = openExtensionPageIframe('src/guide/guide.html', `?guide=${guide.id}`);
+    await waitForGuideView(iframe, 10000, 'workspace');
+    let doc = iframe.contentDocument;
+    const rowsReady = await pollFor(() => doc.querySelectorAll('#steps-sidebar .step-row').length === 4, 4000);
+    if (!rowsReady) problems.push(`expected 4 step rows, got ${doc.querySelectorAll('#steps-sidebar .step-row').length}`);
+    const rowNumbers = [...doc.querySelectorAll('#steps-sidebar .step-num')].map((element) => element.textContent);
+    if (JSON.stringify(rowNumbers) !== JSON.stringify(['Step 1', 'Step 2', 'Step 3', 'Step 4'])) problems.push(`derived step numbers wrong: ${rowNumbers.join(',')}`);
+    const rowTitles = [...doc.querySelectorAll('#steps-sidebar .step-row-title')].map((element) => element.textContent);
+    if (rowTitles[0] !== 'Redacted step') problems.push('step 1 title missing');
+    if (rowTitles[2] !== 'Green step') problems.push('step 3 title missing');
+    if (rowTitles[1] !== 'Untitled step') problems.push('untitled fallback missing');
+    // Sidebar thumbnails come from the thumbnails store (row 4 = placeholder).
+    const rowImages = [...doc.querySelectorAll('#steps-sidebar .step-row img.step-thumb')];
+    if (rowImages.length !== 3) problems.push(`expected 3 thumbnail images, got ${rowImages.length}`);
+    const allRows = [...doc.querySelectorAll('#steps-sidebar .step-row')];
+    if (!allRows[3]?.querySelector('.step-thumb.is-empty')) problems.push('missing-thumbnail placeholder not rendered');
+    if (allRows[3]?.getAttribute('role') !== null) problems.push('step buttons must not override their button role with role=listitem');
+    if (!allRows[3]?.closest('[role="listitem"]') || !allRows[3]?.closest('[role="list"]')) problems.push('step buttons must sit inside listitem/list semantics');
+
+    // Default selection: first ordered step; the main render is the
+    // privacy-safe FLATTENED image (Redact opaque at tolerance 0).
+    const renderCanvas = () => doc.querySelector('.step-main-render');
+    await pollFor(() => Boolean(renderCanvas()), 4000);
+    const url1 = new URL(iframe.contentWindow.location.href);
+    if (url1.pathname !== '/src/guide/guide.html') problems.push(`workspace path not canonical: ${url1.pathname}`);
+    if (url1.searchParams.get('step') !== step1.id) problems.push(`URL step param not canonicalized to step 1: ${url1.searchParams.get('step')}`);
+    const pixelAt = (canvas, x, y) => [...canvas.getContext('2d').getImageData(x, y, 1, 1).data];
+    let canvas = renderCanvas();
+    if (!canvas) problems.push('main flattened render missing for step 1');
+    else {
+      const redacted = pixelAt(canvas, 48, 24);
+      const clear = pixelAt(canvas, 16, 24);
+      if (JSON.stringify(redacted) !== '[0,0,0,255]') problems.push(`redacted main-render pixel is not opaque black: ${redacted}`);
+      if (clear[0] < 250) problems.push(`clear main-render pixel lost source content: ${clear}`);
+    }
+
+    // Select the corrupt step: bounded placeholder, and the raw source is
+    // NEVER substituted (no renderable canvas/image appears for it).
+    doc.querySelectorAll('#steps-sidebar .step-row')[1].click();
+    await pollFor(() => Boolean(doc.querySelector('.render-unavailable')), 4000);
+    if (renderCanvas()) problems.push('corrupt-document step rendered a canvas (must show the placeholder)');
+    const url2 = new URL(iframe.contentWindow.location.href);
+    if (!url2.search || !url2.searchParams.get('step')) problems.push('selection did not canonicalize the URL step param');
+
+    // Select the green step: main render corresponds to the selected step.
+    doc.querySelectorAll('#steps-sidebar .step-row')[2].click();
+    await pollFor(() => Boolean(renderCanvas()), 4000);
+    canvas = renderCanvas();
+    if (canvas) {
+      const green = pixelAt(canvas, 16, 24);
+      if (green[1] < 140 || green[0] > 80) problems.push(`main render does not correspond to the green step: ${green}`);
+    }
+    const selectedRow = doc.querySelector('#steps-sidebar .step-row.is-selected');
+    if (!selectedRow || selectedRow.querySelector('.step-row-title')?.textContent !== 'Green step') {
+      const state = [...doc.querySelectorAll('#steps-sidebar .step-row')].map((row) => `${row.dataset.stepId}:${row.classList.contains('is-selected') ? 'SEL' : 'uns'}:${row.querySelector('.step-row-title')?.textContent}`).join(' ; ');
+      problems.push(`selected row state not updated (selectedStepUrl=${new URL(iframe.contentWindow.location.href).searchParams.get('step')}; rows: ${state})`);
+    }
+
+    // Reload: selection restores from the canonical URL.
+    iframe.contentWindow.location.reload();
+    await waitForGuideView(iframe, 10000, 'workspace');
+    doc = iframe.contentDocument;
+    await pollFor(() => doc.querySelector('#steps-sidebar .step-row.is-selected')?.querySelector('.step-row-title')?.textContent === 'Green step', 4000);
+    const reloadedUrl = new URL(iframe.contentWindow.location.href);
+    if (reloadedUrl.searchParams.get('step') !== step3.id) problems.push('reload did not preserve the selected step param');
+
+    // A missing/deleted step param falls back and canonicalizes.
+    const missingStepUrl = new URL(iframe.contentWindow.location.href);
+    missingStepUrl.searchParams.set('step', '99999999-9999-4999-8999-999999999999');
+    iframe.contentWindow.history.replaceState({}, '', missingStepUrl.pathname + missingStepUrl.search);
+    iframe.contentWindow.dispatchEvent(new PopStateEvent('popstate'));
+    await waitForGuideView(iframe, 10000, 'workspace');
+    await pollFor(() => new URL(iframe.contentWindow.location.href).searchParams.get('step') === step1.id, 4000);
+    if (new URL(iframe.contentWindow.location.href).searchParams.get('step') !== step1.id) problems.push('missing step param did not fall back to the first valid step');
+
+    // Narrow width with real rows: no horizontal overflow.
+    iframe.style.width = '650px';
+    await sleep(250);
+    if (doc.documentElement.scrollWidth > doc.documentElement.clientWidth + 1) problems.push('horizontal overflow at 650px with real step rows');
+    iframe.style.width = '980px';
+    await sleep(250);
+
+    // My Guides cover: first ordered step's thumbnail; zero-step guide keeps
+    // the placeholder.
+    iframe.contentDocument.getElementById('view-workspace').querySelector('.workspace-header .btn').click();
+    await waitForGuideView(iframe, 10000, 'my-guides');
+    doc = iframe.contentDocument;
+    await pollFor(() => Boolean(doc.querySelector('#view-my-guides .guide-row img.guide-thumb')), 4000);
+    const coverImage = doc.querySelector('#view-my-guides .guide-row img.guide-thumb');
+    if (!coverImage) problems.push('cover thumbnail missing for a guide with steps');
+    await withProbeStore(async (store) => {
+      const empty = await store.createGuide({ title: 'Empty guide' });
+      void empty;
+    });
+    iframe.remove();
+    iframe = openExtensionPageIframe('src/guide/guide.html', '');
+    await waitForGuideView(iframe, 10000, 'my-guides');
+    doc = iframe.contentDocument;
+    await pollFor(() => doc.querySelectorAll('#view-my-guides .guide-row').length === 2, 4000);
+    const coverRows = [...doc.querySelectorAll('#view-my-guides .guide-row')];
+    const emptyGuideRow = coverRows.find((row) => row.textContent.includes('Empty guide'));
+    if (!emptyGuideRow || !emptyGuideRow.querySelector('.guide-thumb.is-empty, span.guide-thumb')) {
+      problems.push('zero-step guide must keep the placeholder cover');
+    }
+
+    // Reconciliation visibility: an order reference without a record shows an
+    // unavailable row; unreferenced records surface the consistency warning.
+    const rawRequest = indexedDB.open('pagecapture-guides');
+    await new Promise((resolve) => { rawRequest.onsuccess = resolve; });
+    const rawDb = rawRequest.result;
+    await new Promise((resolve) => {
+      const txn = rawDb.transaction(['guides'], 'readwrite');
+      const storeObject = txn.objectStore('guides');
+      const getRequest = storeObject.get(guide.id);
+      getRequest.onsuccess = () => {
+        const record = getRequest.result;
+        record.stepOrder = [step1.id, 'ghost-id'];
+        storeObject.put(record);
+      };
+      txn.oncomplete = () => resolve();
+      txn.onerror = () => resolve();
+    });
+    rawDb.close();
+    iframe.remove();
+    iframe = openExtensionPageIframe('src/guide/guide.html', `?guide=${guide.id}`);
+    await waitForGuideView(iframe, 10000, 'workspace');
+    doc = iframe.contentDocument;
+    await pollFor(() => doc.querySelectorAll('#steps-sidebar .step-row').length === 2, 4000);
+    if (!doc.querySelector('#steps-sidebar .step-row.is-unavailable')) problems.push('missing-order step must show an unavailable row');
+    if (!doc.querySelector('#steps-sidebar .steps-notice, #steps-sidebar .notice')?.textContent.includes('not part of this guide')) {
+      problems.push('unreferenced steps must surface the data-consistency warning');
+    }
+  } catch (err) {
+    problems.push(`exception: ${err?.message ?? err}`);
+  } finally {
+    iframe?.remove();
+    await new Promise((resolve) => {
+      const req = indexedDB.deleteDatabase('pagecapture-guides');
+      req.onsuccess = req.onerror = req.onblocked = () => resolve();
+    });
+  }
+  record(name, problems.length === 0, problems.join('; '));
+}
+
+async function testGuideFirstSaveAsStep() {
+  // M-G3 Slice B guide-first chain, end to end with real IndexedDB:
+  // Workspace -> Capture Next Step -> active session -> popup context ->
+  // real capture -> editor -> annotate -> Save as Step -> persistence ->
+  // workspace return with the new step selected. A second save proves the
+  // latest-guide-revision read (workspace autosave advanced the revision).
+  const name = 'guide-first: Capture Next Step, editor Save as Step, persistence, workspace return';
+  const problems = [];
+  await resetGuidesDatabase();
+  let iframe = null;
+  let guideTabId = null;
+  let captureTab = null;
+  let done = null;
+  const createdEditors = [];
+  const session = await import('../guide/guide-session.js');
+  try {
+    // 1-2. Create the guide and open the workspace (zero steps: main CTA).
+    let guide = null;
+    await withProbeStore(async (store) => {
+      guide = await store.createGuide({ title: 'Guide-first guide' });
+    });
+    iframe = openExtensionPageIframe('src/guide/guide.html', `?guide=${guide.id}`);
+    await waitForGuideView(iframe, 10000, 'workspace');
+    let doc = iframe.contentDocument;
+    const mainCta = [...doc.querySelectorAll('.workspace-main .empty-state button')]
+      .find((button) => button.textContent === 'Capture Next Step');
+    if (!mainCta) problems.push('zero-step workspace lacks the Capture Next Step CTA');
+
+    // 3. Capture Next Step sets the active-guide session.
+    mainCta.click();
+    await pollFor(() => doc.querySelector('.active-guide-chip') && !doc.querySelector('.active-guide-chip').hidden, 3000);
+    const sessionAfterActivate = await session.getActiveGuide();
+    if (sessionAfterActivate?.guideId !== guide.id) problems.push('Capture Next Step did not set the active-guide session');
+
+    // 4. Workspace shows the active state.
+    if (!doc.querySelector('.active-guide-chip')?.textContent.includes('Guide mode active')) problems.push('workspace active chip missing');
+
+    // 5-6. Popup shows the active guide title; capture controls intact.
+    const popupIframe = openExtensionPageIframe('src/popup/popup.html', '', 248, 420);
+    const popupBlockReady = await pollFor(() => {
+      try {
+        const block = popupIframe.contentDocument.getElementById('active-guide-block');
+        return block && !block.hidden && popupIframe.contentDocument.getElementById('active-guide-title')?.textContent === 'Guide-first guide';
+      } catch { return false; }
+    }, 5000);
+    const popupDoc = popupIframe.contentDocument;
+    if (!popupBlockReady) problems.push(`popup active-guide block did not become ready (hidden: ${popupDoc.getElementById('active-guide-block')?.hidden}, title: "${popupDoc.getElementById('active-guide-title')?.textContent ?? ''}")`);
+    if (!popupDoc.getElementById('btn-fullpage') || !popupDoc.getElementById('btn-guides')) problems.push('popup capture/entry controls missing');
+    popupIframe.remove();
+
+    // 7. A REAL existing capture on the fixture (pipeline untouched).
+    ({ tab: captureTab, done } = await captureFixture('visible', 'short.html'));
+    if (!done.ok) {
+      problems.push(`capture failed: ${done.code}`);
+      return;
+    }
+    const captureDataUrl = (await chrome.runtime.sendMessage({ type: 'GET_CAPTURE', captureId: done.captureId })).dataUrl;
+    const originalSourceBytes = new Uint8Array(await (await fetch(captureDataUrl)).arrayBuffer());
+
+    // 8-9. Editor opens through the normal claim and shows Save as Step.
+    let editorIframe = null;
+    for (let loadAttempt = 0; loadAttempt < 2; loadAttempt += 1) {
+      editorIframe?.remove();
+      editorIframe = openExtensionPageIframe('src/preview/preview.html', `?id=${encodeURIComponent(done.captureId)}`);
+      createdEditors.push(editorIframe);
+      const ready = await pollFor(() => {
+        try {
+          const shot = editorIframe.contentDocument.getElementById('shot');
+          return shot && !shot.hidden && shot.complete && shot.naturalWidth > 0;
+        } catch { return false; }
+      }, 12000);
+      if (ready) break;
+      if (loadAttempt === 1) problems.push(`editor page did not render after a retry (body: ${editorIframe.contentDocument?.body?.innerHTML.slice(0, 120) ?? 'none'})`);
+    }
+    doc = editorIframe.contentDocument;
+    // Timeline probe: how does the editor's guide context state evolve?
+    let guideTimeline = '';
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      await sleep(500);
+      const controls = doc.getElementById('guide-controls');
+      const status = doc.getElementById('guide-status');
+      const save = doc.getElementById('btn-save-step');
+      guideTimeline += ` t${attempt}:controls=${controls?.hidden ? 'H' : 'V'},status=${JSON.stringify(status?.textContent ?? null)},save=${save?.hidden ? 'H' : 'V'}`;
+      if (save && !save.hidden) break;
+    }
+    if (guideTimeline && !/save=V/.test(guideTimeline)) {
+      problems.push(`editor guide context timeline:${guideTimeline}`);
+    }
+    await pollFor(() => {
+      const save = doc.getElementById('btn-save-step');
+      return save && !save.hidden && doc.getElementById('guide-status')?.textContent.includes('Guide-first guide');
+    }, 5000);
+    // 10. A normal editor tool still works (Select is the default active tool).
+    if (!doc.getElementById('btn-select')) problems.push('editor Select control missing');
+
+    // 11. Redact via the real privacy menu + overlay drag.
+    doc.getElementById('btn-privacy').click();
+    doc.getElementById('btn-redact').click();
+    const overlay = doc.getElementById('editor-overlay');
+    const rect = overlay.getBoundingClientRect();
+    const drag = (type, x, y) => overlay.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, isPrimary: true, clientX: rect.left + x, clientY: rect.top + y }));
+    drag('pointerdown', 300, 40);
+    drag('pointermove', 340, 80);
+    drag('pointerup', 340, 80);
+    // 12. One ordinary annotation: a Numbered Marker click-place.
+    doc.getElementById('btn-marker').click();
+    const markerOptions = doc.getElementById('options-popover');
+    if (markerOptions && !markerOptions.hidden) {
+      // options popover may open; place the marker regardless by clicking the overlay
+    }
+    overlay.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 8, isPrimary: true, clientX: rect.left + 120, clientY: rect.top + 30 }));
+    overlay.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 8, isPrimary: true, clientX: rect.left + 120, clientY: rect.top + 30 }));
+
+    // 13. Save as Step.
+    const saveButton = doc.getElementById('btn-save-step');
+    const tabsBeforeSave = new Set((await chrome.tabs.query({})).map((tabItem) => tabItem.id));
+    saveButton.click();
+    // 14-25. Persistence + workspace return asserted through real state.
+    const newGuideTab = await (async () => {
+      const deadline = Date.now() + 8000;
+      while (Date.now() < deadline) {
+        await sleep(250);
+        const after = await chrome.tabs.query({});
+        const added = after.map((tabItem) => tabItem.id).filter((id) => !tabsBeforeSave.has(id));
+        if (added.length >= 1) return added[0];
+      }
+      return null;
+    })();
+    if (newGuideTab == null) {
+      problems.push(`Save as Step did not open/focus a Guide Workspace tab (editor url: ${editorIframe.contentWindow.location.href}, status: "${doc.getElementById('guide-status')?.textContent ?? ''}", save hidden: ${doc.getElementById('btn-save-step')?.hidden}, page error: ${editorIframe.__lastError ?? 'none'})`);
+    } else guideTabId = newGuideTab;
+
+    await withProbeStore(async (store) => {
+      const freshGuide = await store.getGuide(guide.id);
+      if (!freshGuide) { problems.push('guide missing after save'); return; }
+      if (freshGuide.revision !== 2) problems.push(`expected guide revision 2 after save, got ${freshGuide.revision}`);
+      if (freshGuide.stepOrder.length !== 1) problems.push(`expected 1 step in stepOrder, got ${freshGuide.stepOrder.length}`);
+      const stepId = freshGuide.stepOrder[0];
+      const step = await store.getStep(stepId);
+      if (!step) { problems.push('saved step record missing'); return; }
+      const annotations = Array.isArray(step.doc?.annotations) ? step.doc.annotations : [];
+      if (!annotations.some((annotation) => annotation.type === 'redact')) problems.push('saved document lacks the Redact annotation');
+      if (!annotations.some((annotation) => annotation.type === 'marker')) problems.push('saved document lacks the Marker annotation');
+      const source = await store.getSource(stepId);
+      if (!source) { problems.push('saved source missing'); return; }
+      const savedBytes = new Uint8Array(await source.shot.arrayBuffer());
+      if (savedBytes.length !== originalSourceBytes.length || savedBytes.some((value, index) => value !== originalSourceBytes[index])) {
+        problems.push('persisted source Blob does not equal the original capture source');
+      }
+      const thumb = await store.getThumbnail(stepId);
+      if (!thumb?.thumb) { problems.push('stored thumbnail missing'); return; }
+      const bitmap = await createImageBitmap(thumb.thumb);
+      const thumbCanvas = document.createElement('canvas');
+      thumbCanvas.width = bitmap.width;
+      thumbCanvas.height = bitmap.height;
+      thumbCanvas.getContext('2d').drawImage(bitmap, 0, 0);
+      // The fixture body is dark; the thumbnail must NOT be all-white, proving
+      // a real flattened render exists.
+      const sample = [...thumbCanvas.getContext('2d').getImageData(Math.floor(bitmap.width / 2), Math.floor(bitmap.height / 2), 1, 1).data];
+      if (sample[0] > 250 && sample[1] > 250 && sample[2] > 250) problems.push(`thumbnail looks blank: ${sample}`);
+      bitmap.close();
+      // 20. Active Guide session unchanged after save.
+      const stillActive = await session.getActiveGuide();
+      if (stillActive?.guideId !== guide.id) problems.push('active-guide session changed after save');
+      void stepId;
+    });
+
+    // 21-23. The opened/focused Guide tab shows the workspace with the new
+    // step selected at the canonical URL.
+    if (guideTabId != null) {
+      let workspaceView = null;
+      const deadline = Date.now() + 8000;
+      while (Date.now() < deadline && !workspaceView) {
+        await sleep(300);
+        workspaceView = chrome.extension.getViews({ type: 'tab' })
+          .find((view) => (view.location.search || '').includes(`guide=${guide.id}`)) ?? null;
+      }
+      if (!workspaceView) problems.push('the returned Guide Workspace view is not reachable');
+      else {
+        const viewUrl = new URL(workspaceView.location.href);
+        if (viewUrl.pathname !== '/src/guide/guide.html') problems.push(`returned workspace path not canonical: ${viewUrl.pathname}`);
+        if (viewUrl.searchParams.get('step') == null) problems.push('returned workspace URL lacks the step param');
+        const selectedReady = await pollFor(() => {
+          const selected = workspaceView.document.querySelector('#steps-sidebar .step-row.is-selected');
+          return Boolean(selected);
+        }, 4000);
+        if (!selectedReady) problems.push('returned workspace did not select the new step');
+        const registry = await import('../guide/guide-tab-registry.js');
+        if ((await registry.getRegisteredAppTab())?.tabId !== guideTabId) problems.push('the returned workspace tab did not register itself');
+      }
+    }
+
+    // 25. Editor (embedded in the harness) shows the saved-success fallback
+    // instead of closing; a top-level editor would have closed.
+    const editorStatus = doc.getElementById('guide-status');
+    if (!editorStatus?.textContent.includes('Step saved successfully')) problems.push(`editor did not report saved success: "${editorStatus?.textContent ?? ''}"`);
+
+    // 26-30. Second save: workspace autosave advances the guide revision; the
+    // editor must still save by reading the LATEST revision at save time.
+    const workspaceView = chrome.extension.getViews({ type: 'tab' })
+      .find((view) => (view.location.search || '').includes(`guide=${guide.id}`));
+    if (!workspaceView) {
+      problems.push('workspace view unavailable for the second-save revision check');
+    } else {
+      const titleInput = workspaceView.document.getElementById('workspace-guide-title');
+      titleInput.value = 'Guide-first guide (renamed)';
+      titleInput.dispatchEvent(new workspaceView.Event('input', { bubbles: true }));
+      await sleep(1100); // autosave debounce + write: guide revision advances
+    }
+    ({ tab: captureTab, done } = await captureFixture('visible', 'short.html'));
+    if (!done.ok) {
+      problems.push(`second capture failed: ${done.code}`);
+      return;
+    }
+    let secondEditor = null;
+    for (let loadAttempt = 0; loadAttempt < 2; loadAttempt += 1) {
+      secondEditor?.remove();
+      secondEditor = openExtensionPageIframe('src/preview/preview.html', `?id=${encodeURIComponent(done.captureId)}`);
+      createdEditors.push(secondEditor);
+      const ready = await pollFor(() => {
+        try {
+          const shot = secondEditor.contentDocument.getElementById('shot');
+          return shot && !shot.hidden && shot.complete && shot.naturalWidth > 0;
+        } catch { return false; }
+      }, 12000);
+      if (ready) break;
+    }
+    const secondDoc = secondEditor.contentDocument;
+    await pollFor(() => {
+      const save = secondDoc.getElementById('btn-save-step');
+      return save && !save.hidden;
+    }, 5000);
+    secondDoc.getElementById('btn-save-step').click();
+    let secondSaved = false;
+    const secondDeadline = Date.now() + 8000;
+    while (Date.now() < secondDeadline && !secondSaved) {
+      await sleep(250);
+      secondSaved = secondDoc.getElementById('guide-status')?.textContent.includes('Step saved successfully');
+    }
+    if (!secondSaved) problems.push(`second save failed or false-conflicted: "${secondDoc.getElementById('guide-status')?.textContent ?? ''}"`);
+    await withProbeStore(async (store) => {
+      const freshGuide = await store.getGuide(guide.id);
+      if (freshGuide.stepOrder.length !== 2) problems.push(`expected 2 steps after the second save, got ${freshGuide.stepOrder.length}`);
+      if (freshGuide.title !== 'Guide-first guide (renamed)') problems.push('workspace rename did not persist');
+    });
+
+    // 31. Stale active guide: editor opens normally, no Save as Step, session cleared.
+    await session.setActiveGuide('99999999-9999-4999-8999-999999999999');
+    ({ tab: captureTab, done } = await captureFixture('visible', 'short.html'));
+    if (!done.ok) {
+      problems.push(`stale-session capture failed: ${done.code}`);
+      return;
+    }
+    const staleEditor = openExtensionPageIframe('src/preview/preview.html', `?id=${encodeURIComponent(done.captureId)}`);
+    createdEditors.push(staleEditor);
+    await pollFor(() => {
+      try {
+        const shot = staleEditor.contentDocument.getElementById('shot');
+        return shot && !shot.hidden && shot.complete && shot.naturalWidth > 0;
+      } catch { return false; }
+    }, 10000);
+    await sleep(600); // guide context settles (stale clearing is async)
+    if (!staleEditor.contentDocument.getElementById('btn-save-step')?.hidden) problems.push('stale active guide still offered Save as Step');
+    if (await session.getActiveGuide()) problems.push('stale active-guide session was not cleared');
+    // Copy/PNG controls unaffected (fail-open contract surface).
+    if (!staleEditor.contentDocument.getElementById('btn-copy') || !staleEditor.contentDocument.getElementById('btn-download')) problems.push('editor Copy/Download controls missing in the stale-guide case');
+  } catch (err) {
+    problems.push(`exception: ${err?.message ?? err}`);
+  } finally {
+    iframe?.remove();
+    createdEditors.forEach((editor) => editor.remove());
+    if (guideTabId != null) await chrome.tabs.remove(guideTabId).catch(() => {});
+    if (captureTab) await cleanupTab(captureTab).catch?.(() => {});
+    await session.clearActiveGuide().catch(() => {});
+    await new Promise((resolve) => {
+      const req = indexedDB.deleteDatabase('pagecapture-guides');
+      req.onsuccess = req.onerror = req.onblocked = () => resolve();
+    });
+  }
+  record(name, problems.length === 0, problems.join('; '));
+}
+
+// ---- M-G3 Slice C: capture-first Add to Guide --------------------------------
+//
+// Normal capture -> editor -> Add to Guide -> existing guide, active-guide
+// preservation (A active, add to B), New Guide atomic creation (+ duplicate
+// title), cancel writes nothing, deleted-target failure, all against real
+// IndexedDB with the capture pipeline untouched.
+async function testCaptureFirstAddToGuide() {
+  const name = 'guide-first: capture-first Add to Guide (existing, preservation, new, cancel, failure)';
+  const problems = [];
+  await resetGuidesDatabase();
+  const createdEditors = [];
+  const guideTabs = [];
+  let captureTab = null;
+  const session = await import('../guide/guide-session.js');
+  const findButton = (doc, text) => [...doc.querySelectorAll('button')].find((button) => button.textContent === text);
+
+  async function openEditorForFreshCapture() {
+    const { tab, done } = await captureFixture('visible', 'short.html');
+    captureTab = tab;
+    if (!done.ok) return { editor: null, captureId: null, dataUrl: null };
+    const dataUrl = (await chrome.runtime.sendMessage({ type: 'GET_CAPTURE', captureId: done.captureId })).dataUrl;
+    let editor = null;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      editor?.remove();
+      editor = openExtensionPageIframe('src/preview/preview.html', `?id=${encodeURIComponent(done.captureId)}`);
+      createdEditors.push(editor);
+      const ready = await pollFor(() => {
+        try {
+          const shot = editor.contentDocument.getElementById('shot');
+          return shot && !shot.hidden && shot.complete && shot.naturalWidth > 0;
+        } catch { return false; }
+      }, 12000);
+      if (ready) break;
+    }
+    return { editor, captureId: done.captureId, dataUrl };
+  }
+
+  async function waitForAddReady(editor) {
+    const doc = editor.contentDocument;
+    return pollFor(() => {
+      try {
+        const add = doc.getElementById('btn-add-to-guide');
+        return add && !add.hidden;
+      } catch { return false; }
+    }, 8000);
+  }
+
+  async function saveViaChooserToExisting(editor, title) {
+    const doc = editor.contentDocument;
+    doc.getElementById('btn-add-to-guide').click();
+    const rowsReady = await pollFor(() => {
+      try { return doc.querySelectorAll('#guide-chooser .guide-chooser-target').length > 0; } catch { return false; }
+    }, 5000);
+    if (!rowsReady) return { ok: false, reason: 'chooser rows never rendered' };
+    // Slice E §11: the relocated chooser still opens anchored within the
+    // viewport (it positions off its own anchor-wrap, which moved with it).
+    try {
+      const rect = doc.getElementById('guide-chooser').getBoundingClientRect();
+      const win = editor.contentWindow;
+      if (rect.right > win.innerWidth + 1 || rect.left < -1 || rect.bottom > win.innerHeight + 1) {
+        return { ok: false, reason: `chooser escapes the viewport (${Math.round(rect.left)},${Math.round(rect.top)},${Math.round(rect.right)},${Math.round(rect.bottom)} vs ${win.innerWidth}x${win.innerHeight})` };
+      }
+    } catch { /* viewport geometry is best-effort */ }
+    // One-transient-panel both directions: Shapes closes the chooser, and
+    // reopening the chooser closes Shapes again.
+    doc.getElementById('btn-shapes').click();
+    const chooserClosed = await pollFor(() => {
+      try { return doc.getElementById('guide-chooser')?.hidden === true; } catch { return false; }
+    }, 5000);
+    if (!chooserClosed) return { ok: false, reason: 'opening Shapes did not close the chooser (one-panel rule)' };
+    doc.getElementById('btn-add-to-guide').click();
+    const rowsAgain = await pollFor(() => {
+      try { return doc.querySelectorAll('#guide-chooser .guide-chooser-target').length > 0; } catch { return false; }
+    }, 5000);
+    if (!rowsAgain) return { ok: false, reason: 'chooser did not reopen after the one-panel check' };
+    if (doc.getElementById('shapes-menu')?.hidden === false) return { ok: false, reason: 'reopening the chooser left the Shapes menu open' };
+    const row = [...doc.querySelectorAll('#guide-chooser .guide-chooser-target')].find((button) => button.textContent === title);
+    if (!row) return { ok: false, reason: `chooser row missing for "${title}"` };
+    row.click();
+    const submit = doc.querySelector('#guide-chooser .guide-chooser-actions .btn-primary');
+    if (!submit || submit.disabled) return { ok: false, reason: 'chooser submit not enabled after selection' };
+    const tabsBefore = new Set((await chrome.tabs.query({})).map((tabItem) => tabItem.id));
+    submit.click();
+    const deadline = Date.now() + 10000;
+    while (Date.now() < deadline) {
+      await sleep(250);
+      const after = await chrome.tabs.query({});
+      const added = after.map((tabItem) => tabItem.id).filter((id) => !tabsBefore.has(id));
+      if (added.length >= 1) {
+        guideTabs.push(added[0]);
+        return { ok: true, tabId: added[0] };
+      }
+      if (doc.getElementById('guide-status')?.textContent.includes('Step saved successfully')) return { ok: true, tabId: null };
+    }
+    return { ok: false, reason: `no workspace tab and no saved status (status: "${doc.getElementById('guide-status')?.textContent ?? ''}")` };
+  }
+
+  try {
+    // Setup: two guides, B newer than A (recency sort puts B first).
+    let guideA = null;
+    let guideB = null;
+    await withProbeStore(async (store) => {
+      guideA = await store.createGuide({ title: 'Slice C guide A' });
+      guideB = await store.createGuide({ title: 'Slice C guide B' });
+    });
+
+    // ---- Phase 1: existing guide, NO active guide. ----
+    let first = await openEditorForFreshCapture();
+    if (!first.editor) { problems.push('phase 1 capture/editor failed'); record(name, false, problems.join('; ')); return; }
+    let doc = first.editor.contentDocument;
+    if (!await waitForAddReady(first.editor)) problems.push('phase 1: Add to Guide not visible without an active guide');
+    if (!doc.getElementById('btn-save-step')?.hidden) problems.push('phase 1: Save as Step offered without an active guide');
+    // ---- Slice E §21: toolbar hierarchy (secondary action row) ---------------
+    {
+      const secondary = doc.querySelector('.toolbar-secondary');
+      if (!secondary) problems.push('phase 1: editor is missing the secondary action row');
+      else {
+        if (doc.getElementById('guide-controls')?.parentElement !== secondary) problems.push('phase 1: Guide actions are not in the secondary action row');
+        for (const id of ['btn-copy', 'btn-download']) {
+          if (doc.getElementById(id)?.closest('.toolbar-secondary') == null) problems.push(`phase 1: ${id} is not in the secondary action row`);
+        }
+      }
+      if (doc.querySelector('.toolbar-group.editor-controls #guide-controls, .toolbar-group.editor-controls #btn-add-to-guide, .toolbar-group.editor-controls #btn-save-step')) {
+        problems.push('phase 1: Guide actions leaked into the primary editing row');
+      }
+      for (const id of ['btn-select', 'btn-shapes', 'btn-privacy', 'btn-highlight', 'btn-marker', 'btn-text', 'btn-focus', 'btn-crop', 'btn-undo', 'btn-redo']) {
+        if (!doc.getElementById(id)) problems.push(`phase 1: primary editing control missing after restructure: ${id}`);
+      }
+    }
+    // Narrow editor width: rows wrap intentionally, no toolbar overflow.
+    // (Restore the 980px harness width explicitly: clearing the inline width
+    // would fall back to the 300px replaced-element default, not the CSS.)
+    first.editor.style.width = '500px';
+    await sleep(400);
+    try {
+      const overflow = doc.documentElement.scrollWidth - doc.documentElement.clientWidth;
+      if (overflow > 1) problems.push(`phase 1: editor horizontal overflow (${overflow}px) at 500px width`);
+    } catch { /* best-effort geometry */ }
+    first.editor.style.width = '980px';
+    await sleep(200);
+    const originalBytes = new Uint8Array(await (await fetch(first.dataUrl)).arrayBuffer());
+    const saved = await saveViaChooserToExisting(first.editor, 'Slice C guide B');
+    if (!saved.ok) { problems.push(`phase 1 add failed: ${saved.reason}`); record(name, false, problems.join('; ')); return; }
+    await withProbeStore(async (store) => {
+      const freshB = await store.getGuide(guideB.id);
+      if (!freshB || freshB.revision !== 2) { problems.push(`phase 1: expected B revision 2, got ${freshB?.revision}`); return; }
+      if (freshB.stepOrder.length !== 1) { problems.push(`phase 1: expected 1 step, got ${freshB.stepOrder.length}`); return; }
+      const stepId = freshB.stepOrder[0];
+      const step = await store.getStep(stepId);
+      if (!step?.doc || typeof step.doc !== 'object') problems.push('phase 1: semantic document missing');
+      const source = await store.getSource(stepId);
+      const savedBytes = new Uint8Array(await source?.shot.arrayBuffer());
+      if (savedBytes.length !== originalBytes.length || savedBytes.some((v, i) => v !== originalBytes[i])) {
+        problems.push('phase 1: persisted source differs from the original capture');
+      }
+      if (!(await store.getThumbnail(stepId))?.thumb) problems.push('phase 1: thumbnail missing');
+      guideB = freshB;
+    });
+    // Workspace return: canonical URL, new step selected, main render present.
+    if (saved.tabId != null) {
+      let view = null;
+      const deadline = Date.now() + 8000;
+      while (Date.now() < deadline && !view) {
+        await sleep(300);
+        view = chrome.extension.getViews({ type: 'tab' })
+          .find((v) => (v.location.search || '').includes(`guide=${guideB.id}`)) ?? null;
+      }
+      if (!view) problems.push('phase 1: returned workspace view not reachable');
+      else {
+        const url = new URL(view.location.href);
+        if (url.searchParams.get('guide') !== guideB.id || !url.searchParams.get('step')) {
+          problems.push(`phase 1: workspace URL not canonical: ${url.search}`);
+        }
+        const selected = await pollFor(() => view.document.querySelector('#steps-sidebar .step-row.is-selected'), 4000);
+        if (!selected) problems.push('phase 1: new step not selected in workspace');
+        const rendered = await pollFor(() => view.document.querySelector('.step-main-render'), 4000);
+        if (!rendered) problems.push('phase 1: no privacy-safe main render for the new step');
+      }
+    }
+
+    // ---- Phase 2: active-guide preservation (A active, add to B). ----
+    await session.setActiveGuide(guideA.id);
+    first = await openEditorForFreshCapture();
+    if (!first.editor) { problems.push('phase 2 capture/editor failed'); record(name, false, problems.join('; ')); return; }
+    doc = first.editor.contentDocument;
+    const coexistence = await pollFor(() => {
+      try {
+        const save = doc.getElementById('btn-save-step');
+        const add = doc.getElementById('btn-add-to-guide');
+        return save && !save.hidden && add && !add.hidden
+          && doc.getElementById('guide-status')?.textContent.includes('Slice C guide A');
+      } catch { return false; }
+    }, 8000);
+    if (!coexistence) problems.push('phase 2: Save as Step (A) + Add to Guide do not coexist');
+    const saved2 = await saveViaChooserToExisting(first.editor, 'Slice C guide B');
+    if (!saved2.ok) { problems.push(`phase 2 add failed: ${saved2.reason}`); record(name, false, problems.join('; ')); return; }
+    await withProbeStore(async (store) => {
+      const freshB = await store.getGuide(guideB.id);
+      if (freshB.stepOrder.length !== 2) problems.push(`phase 2: expected 2 steps in B, got ${freshB.stepOrder.length}`);
+      guideB = freshB;
+    });
+    const stillActive = await session.getActiveGuide();
+    if (stillActive?.guideId !== guideA.id) problems.push('phase 2: active guide changed by Add to Guide (must remain A)');
+
+    // ---- Phase 3: New Guide (atomic), active untouched, duplicate allowed. ----
+    for (const [label, title] of [['new', 'Slice C fresh guide'], ['duplicate', 'Slice C fresh guide']]) {
+      first = await openEditorForFreshCapture();
+      if (!first.editor) { problems.push(`phase 3 ${label} capture/editor failed`); record(name, false, problems.join('; ')); return; }
+      doc = first.editor.contentDocument;
+      if (!await waitForAddReady(first.editor)) { problems.push(`phase 3 ${label}: Add to Guide not visible`); record(name, false, problems.join('; ')); return; }
+      doc.getElementById('btn-add-to-guide').click();
+      const newReady = await pollFor(() => {
+        try { return [...doc.querySelectorAll('#guide-chooser button')].some((b) => b.textContent === 'New Guide'); } catch { return false; }
+      }, 5000);
+      if (!newReady) { problems.push(`phase 3 ${label}: chooser never offered New Guide`); record(name, false, problems.join('; ')); return; }
+      findButton(doc, 'New Guide').click();
+      const inputReady = await pollFor(() => {
+        try { return Boolean(doc.querySelector('#guide-chooser .guide-chooser-input')); } catch { return false; }
+      }, 3000);
+      if (!inputReady) { problems.push(`phase 3 ${label}: new-guide form never rendered`); record(name, false, problems.join('; ')); return; }
+      const input = doc.querySelector('#guide-chooser .guide-chooser-input');
+      const create = [...doc.querySelectorAll('#guide-chooser .guide-chooser-actions .btn-primary')][0];
+      if (!create?.disabled) problems.push(`phase 3 ${label}: blank title submittable (must be gated)`);
+      input.value = title;
+      input.dispatchEvent(new first.editor.contentWindow.Event('input', { bubbles: true }));
+      await sleep(150);
+      if (create.disabled) { problems.push(`phase 3 ${label}: valid title left submit disabled`); record(name, false, problems.join('; ')); return; }
+      const tabsBefore = new Set((await chrome.tabs.query({})).map((tabItem) => tabItem.id));
+      create.click();
+      let newTabId = null;
+      const deadline = Date.now() + 10000;
+      while (Date.now() < deadline && newTabId == null) {
+        await sleep(250);
+        const added = (await chrome.tabs.query({})).map((t) => t.id).filter((id) => !tabsBefore.has(id));
+        if (added.length >= 1) { newTabId = added[0]; guideTabs.push(newTabId); }
+      }
+      if (newTabId == null && !doc.getElementById('guide-status')?.textContent.includes('Step saved successfully')) {
+        problems.push(`phase 3 ${label}: no workspace return after New Guide save`);
+        return;
+      }
+      await withProbeStore(async (store) => {
+        const matches = (await store.listGuides()).filter((g) => g.title === title);
+        const expected = label === 'new' ? 1 : 2;
+        if (matches.length !== expected) { problems.push(`phase 3 ${label}: expected ${expected} guide(s) titled "${title}", got ${matches.length}`); return; }
+        const created = matches[matches.length - 1];
+        if (created.revision !== 1) problems.push(`phase 3 ${label}: new guide revision must be 1, got ${created.revision}`);
+        if (created.stepOrder.length !== 1) { problems.push(`phase 3 ${label}: new guide must hold exactly its first step`); return; }
+        const stepId = created.stepOrder[0];
+        if (!(await store.getStep(stepId))?.doc) problems.push(`phase 3 ${label}: first-step document missing`);
+        if (!(await store.getSource(stepId))?.shot) problems.push(`phase 3 ${label}: first-step source missing`);
+        if (!(await store.getThumbnail(stepId))?.thumb) problems.push(`phase 3 ${label}: first-step thumbnail missing`);
+      });
+      const activeAfterNew = await session.getActiveGuide();
+      if (activeAfterNew?.guideId !== guideA.id) problems.push(`phase 3 ${label}: New Guide changed the active session (must remain A)`);
+    }
+
+    // ---- Phase 4: cancel writes nothing. ----
+    let countsBefore = null;
+    await withProbeStore(async (store) => {
+      const guides = await store.listGuides();
+      let steps = 0;
+      for (const guide of guides) steps += (await store.listStepsByGuide(guide.id)).length;
+      countsBefore = { guides: guides.length, steps };
+    });
+    first = await openEditorForFreshCapture();
+    if (!first.editor) { problems.push('phase 4 capture/editor failed'); record(name, false, problems.join('; ')); return; }
+    doc = first.editor.contentDocument;
+    if (!await waitForAddReady(first.editor)) { problems.push('phase 4: Add to Guide not visible'); record(name, false, problems.join('; ')); return; }
+    doc.getElementById('btn-add-to-guide').click();
+    const cancelReady = await pollFor(() => {
+      try { return Boolean([...doc.querySelectorAll('#guide-chooser button')].find((b) => b.textContent === 'Cancel')); } catch { return false; }
+    }, 5000);
+    if (!cancelReady) problems.push('phase 4: chooser cancel missing');
+    else {
+      [...doc.querySelectorAll('#guide-chooser button')].find((b) => b.textContent === 'Cancel').click();
+      await sleep(300);
+      if (!doc.getElementById('guide-chooser')?.hidden) problems.push('phase 4: chooser did not close on cancel');
+    }
+    await withProbeStore(async (store) => {
+      const guides = await store.listGuides();
+      let steps = 0;
+      for (const guide of guides) steps += (await store.listStepsByGuide(guide.id)).length;
+      if (guides.length !== countsBefore.guides || steps !== countsBefore.steps) {
+        problems.push(`phase 4: cancel mutated storage (was ${countsBefore.guides} guides/${countsBefore.steps} steps)`);
+      }
+    });
+
+    // ---- Phase 5: deleted target -> bounded error, editor intact. ----
+    let doomed = null;
+    await withProbeStore(async (store) => { doomed = await store.createGuide({ title: 'Slice C doomed' }); });
+    first = await openEditorForFreshCapture();
+    if (!first.editor) { problems.push('phase 5 capture/editor failed'); record(name, false, problems.join('; ')); return; }
+    doc = first.editor.contentDocument;
+    if (!await waitForAddReady(first.editor)) { problems.push('phase 5: Add to Guide not visible'); record(name, false, problems.join('; ')); return; }
+    doc.getElementById('btn-add-to-guide').click();
+    const doomedReady = await pollFor(() => {
+      try { return [...doc.querySelectorAll('#guide-chooser .guide-chooser-target')].some((b) => b.textContent === 'Slice C doomed'); } catch { return false; }
+    }, 5000);
+    const doomedRow = [...doc.querySelectorAll('#guide-chooser .guide-chooser-target')].find((b) => b.textContent === 'Slice C doomed');
+    if (!doomedReady || !doomedRow) problems.push('phase 5: doomed row never listed');
+    else {
+      await withProbeStore(async (store) => store.deleteGuide(doomed.id));
+      doomedRow.click();
+      doc.querySelector('#guide-chooser .guide-chooser-actions .btn-primary').click();
+      const bounded = await pollFor(() => {
+        try { return doc.querySelector('#guide-chooser .guide-chooser-error-slot')?.textContent.includes('no longer exists'); } catch { return false; }
+      }, 5000);
+      if (!bounded) problems.push(`phase 5: missing-target error not bounded (slot: "${doc.querySelector('#guide-chooser .guide-chooser-error-slot')?.textContent ?? ''}")`);
+      if (!doc.getElementById('btn-copy') || !doc.getElementById('btn-download')) {
+        problems.push('phase 5: Copy/Download missing after failed add (fail-open broken)');
+      }
+      const activeAfterFailure = await session.getActiveGuide();
+      if (activeAfterFailure?.guideId !== guideA.id) problems.push('phase 5: failed add disturbed the active session');
+    }
+  } catch (err) {
+    problems.push(`exception: ${err?.message ?? err}`);
+  } finally {
+    createdEditors.forEach((editor) => editor.remove());
+    for (const tabId of guideTabs) await chrome.tabs.remove(tabId).catch(() => {});
+    if (captureTab) await cleanupTab(captureTab).catch?.(() => {});
+    await session.clearActiveGuide().catch(() => {});
+    await new Promise((resolve) => {
+      const req = indexedDB.deleteDatabase('pagecapture-guides');
+      req.onsuccess = req.onerror = req.onblocked = () => resolve();
+    });
+  }
+  record(name, problems.length === 0, problems.join('; '));
+}
+
+// ---- M-G3 Slice D: step text autosave, switch flush, conflict --------------
+async function testStepTextAutosave() {
+  const name = 'guide-step-management: step text autosave, switch flush, conflict';
+  const problems = [];
+  await resetGuidesDatabase();
+  let iframe = null;
+  const { parseEditorDocument } = await import('../preview/editor-document-io.js');
+  const docs = await import('../preview/editor-document.js');
+  const { generateThumbnail } = await import('../guide/thumbnails.js');
+  const dropIframe = () => { if (iframe) { iframe.remove(); iframe = null; } };
+  try {
+    let guide = null;
+    const stepIds = [];
+    await withProbeStore(async (store) => {
+      guide = await store.createGuide({ title: 'Slice D text guide' });
+      for (const title of ['Alpha', '', 'Gamma']) {
+        const doc = docs.createEditorDocument({ imageWidth: 64, imageHeight: 48 });
+        const result = await seedStepFixture(generateThumbnail, store, guide.id, {
+          doc, paint: makeStepPaint('#ffffff', '#000000'), title,
+        }, guide.revision);
+        guide = result.guide;
+        stepIds.push(result.step.id);
+      }
+    });
+    const [stepA, stepB, stepC] = stepIds;
+    const guideId = guide.id;
+    const guideRevAfterSeeds = guide.revision;
+
+    const openWorkspace = async (stepParam) => {
+      dropIframe();
+      iframe = openExtensionPageIframe('src/guide/guide.html', `?guide=${encodeURIComponent(guideId)}${stepParam ? `&step=${encodeURIComponent(stepParam)}` : ''}`);
+      await waitForGuideView(iframe, 15000, 'workspace');
+      const doc = iframe.contentDocument;
+      const ready = await pollFor(() => {
+        try { return doc.querySelectorAll('#steps-sidebar .step-row').length === 3; } catch { return false; }
+      }, 8000);
+      if (!ready) problems.push('workspace did not render 3 step rows');
+      // The main panel renders asynchronously after the rows (thumbnail +
+      // flatten); wait for the selected step's editor before interacting.
+      const editorReady = await pollFor(() => {
+        try { return Boolean(doc.querySelector('#workspace-step-title')); } catch { return false; }
+      }, 8000);
+      if (!editorReady) problems.push('workspace did not render the step text editor');
+      return doc;
+    };
+    const typeInto = (win, element, text) => {
+      element.focus();
+      element.value = text;
+      element.dispatchEvent(new win.Event('input', { bubbles: true }));
+    };
+    const selectedIdOf = (doc) => doc.querySelector('#steps-sidebar .step-row.is-selected')?.dataset.stepId ?? null;
+
+    // ---- Step text edit + real autosave ------------------------------------
+    let doc = await openWorkspace(stepA);
+    let win = iframe.contentWindow;
+    const titleInput = doc.getElementById('workspace-step-title');
+    const instructionInput = doc.getElementById('workspace-step-instruction');
+    if (!titleInput || !instructionInput) problems.push('selected step has no title/instruction editor');
+    else {
+      typeInto(win, titleInput, 'Alpha edited');
+      typeInto(win, instructionInput, 'Do this\nThen that');
+      const saved = await pollFor(() => {
+        try { return doc.querySelector('.step-autosave-status')?.textContent.includes('Saved locally'); } catch { return false; }
+      }, 8000);
+      if (!saved) problems.push('step autosave never showed Saved locally');
+      await withProbeStore(async (store) => {
+        const steps = await store.listStepsByGuide(guideId);
+        const stored = steps.find((step) => step.id === stepA);
+        if (stored?.title !== 'Alpha edited') problems.push(`stored title mismatch: ${stored?.title}`);
+        if (stored?.instruction !== 'Do this\nThen that') problems.push('stored instruction lost its newline');
+        if (stored?.revision !== 2) problems.push(`step revision should advance to 2, got ${stored?.revision}`);
+        const freshGuide = await store.getGuide(guideId);
+        if (freshGuide.revision !== guideRevAfterSeeds) problems.push(`step text save must not advance the guide revision (${guideRevAfterSeeds} -> ${freshGuide.revision})`);
+      });
+      const rowTitle = doc.querySelector(`.step-row-wrap[data-step-id="${stepA}"] .step-row-title`)?.textContent;
+      if (rowTitle !== 'Alpha edited') problems.push(`sidebar title did not follow typing (got ${rowTitle})`);
+      // Correction 2: heading tracks the same step identity while typing.
+      const headingNow = await pollFor(() => {
+        try { return doc.querySelector('.step-main-title')?.textContent === 'Step 1 — Alpha edited'; } catch { return false; }
+      }, 8000);
+      if (!headingNow) problems.push(`heading did not track the edited title (got "${doc.querySelector('.step-main-title')?.textContent}")`);
+      // Correction 2: both authoring fields sit above the screenshot.
+      {
+        const shot = doc.querySelector('.step-main-render');
+        const instructionEl = doc.getElementById('workspace-step-instruction');
+        if (shot && instructionEl && !(instructionEl.compareDocumentPosition(shot) & win.Node.DOCUMENT_POSITION_FOLLOWING)) {
+          problems.push('instruction field must come before the screenshot in DOM order');
+        }
+      }
+    }
+
+    // ---- Reload preserves title/instruction/newlines ------------------------
+    doc = await openWorkspace(stepA);
+    win = iframe.contentWindow;
+    if (doc.getElementById('workspace-step-title')?.value !== 'Alpha edited') problems.push('reload lost the step title');
+    if (doc.getElementById('workspace-step-instruction')?.value !== 'Do this\nThen that') problems.push('reload lost the instruction/newline');
+
+    // ---- Switch flushes pending text first ----------------------------------
+    typeInto(win, doc.getElementById('workspace-step-title'), 'Alpha v3');
+    doc.querySelector(`.step-row-wrap[data-step-id="${stepB}"] .step-row`).click();
+    const switched = await pollFor(() => { try { return selectedIdOf(doc) === stepB; } catch { return false; } }, 8000);
+    if (!switched) problems.push('step switch did not happen after flush');
+    await withProbeStore(async (store) => {
+      const steps = await store.listStepsByGuide(guideId);
+      if (steps.find((step) => step.id === stepA)?.title !== 'Alpha v3') problems.push('switch did not flush the pending step-1 text first');
+    });
+
+    // ---- Step conflict: surfaced, draft kept, switch refused -----------------
+    await withProbeStore(async (store) => {
+      const steps = await store.listStepsByGuide(guideId);
+      const current = steps.find((step) => step.id === stepB);
+      await store.updateStepText(stepB, { title: 'Beta remote', instruction: 'remote text' }, current.revision);
+    });
+    typeInto(win, doc.getElementById('workspace-step-instruction'), 'Beta local draft');
+    const conflicted = await pollFor(() => {
+      try {
+        const box = doc.querySelector('.step-status-box');
+        return box && !box.hidden && box.textContent.includes('This step changed in another PageCapture tab.');
+      } catch { return false; }
+    }, 8000);
+    if (!conflicted) problems.push('step revision conflict did not surface the scoped conflict state');
+    if (doc.getElementById('workspace-step-instruction')?.value !== 'Beta local draft') problems.push('conflict discarded the unsaved local draft');
+    // Clicking another step must NOT leave the conflicted step.
+    doc.querySelector(`.step-row-wrap[data-step-id="${stepA}"] .step-row`).click();
+    await sleep(1200); // a flush attempt runs; the switch must still refuse
+    if (selectedIdOf(doc) !== stepB) problems.push('switch abandoned the conflicted step instead of refusing');
+    if (!iframe.contentWindow.location.search.includes(stepB)) problems.push('canonical step URL left the conflicted step');
+    // Explicit recovery: Reload step restores the stored text.
+    const reloadBtn = [...doc.querySelectorAll('.step-status-box button')].find((b) => b.textContent === 'Reload step');
+    if (!reloadBtn) problems.push('no Reload step recovery offered on conflict');
+    else {
+      reloadBtn.click();
+      const recovered = await pollFor(() => {
+        try { return doc.getElementById('workspace-step-instruction')?.value === 'remote text'; } catch { return false; }
+      }, 5000);
+      if (!recovered) problems.push('Reload step did not restore the stored text');
+    }
+
+    // ---- Slice E §20: selection installs the stable shell --------------------
+    // The text editor must survive the whole async screenshot load: every
+    // poll between the row click and the NEW canvas arrival still finds the
+    // title input (the old "Rendering…" teardown failed exactly this).
+    const oldCanvas = doc.querySelector('.step-shot-slot .step-main-render');
+    doc.querySelector(`.step-row-wrap[data-step-id="${stepA}"] .step-row`).click();
+    let shellTornDown = false;
+    let canvasArrived = false;
+    for (let attempt = 0; attempt < 120 && !canvasArrived; attempt += 1) {
+      await sleep(30);
+      try {
+        if (!doc.getElementById('workspace-step-title')) shellTornDown = true;
+        const now = doc.querySelector('.step-shot-slot .step-main-render');
+        if (now && now !== oldCanvas) canvasArrived = true;
+      } catch { /* document gone mid-navigation */ }
+    }
+    if (shellTornDown) problems.push('step selection tore down the text editor shell during the screenshot load');
+    if (!canvasArrived) problems.push('step A screenshot never arrived after selection');
+    // Stale async render: switching again mid-load must settle on the latest
+    // selection only (one full selected render at a time).
+    doc.querySelector(`.step-row-wrap[data-step-id="${stepC}"] .step-row`).click();
+    const onC = await pollFor(() => { try { return selectedIdOf(doc) === stepC; } catch { return false; } }, 8000);
+    if (!onC) problems.push('switch to step C did not register');
+    else {
+      doc.querySelector(`.step-row-wrap[data-step-id="${stepA}"] .step-row`).click();
+      const settledA = await pollFor(() => {
+        try {
+          return selectedIdOf(doc) === stepA
+            && (doc.querySelector('.step-main-title')?.textContent.startsWith('Step 1 — ') ?? false)
+            && Boolean(doc.querySelector('.step-shot-slot .step-main-render'));
+        } catch { return false; }
+      }, 8000);
+      if (!settledA) problems.push('rapid step switch did not settle on the latest selection');
+    }
+  } catch (error) {
+    problems.push(`exception: ${error?.message ?? error}`);
+  } finally {
+    dropIframe();
+    await resetGuidesDatabase();
+  }
+  record(name, problems.length === 0, problems.join('; '));
+}
+
+// ---- M-G3 Slice D: reorder, delete, cover, responsive ---------------------
+async function testStepReorderDelete() {
+  const name = 'guide-step-management: reorder, delete, cover, responsive';
+  const problems = [];
+  await resetGuidesDatabase();
+  let iframe = null;
+  const docs = await import('../preview/editor-document.js');
+  const { generateThumbnail } = await import('../guide/thumbnails.js');
+  const dropIframe = () => { if (iframe) { iframe.remove(); iframe = null; } };
+  const typeInto = (win, element, text) => {
+    element.focus();
+    element.value = text;
+    element.dispatchEvent(new win.Event('input', { bubbles: true }));
+  };
+  try {
+    let guide = null;
+    const stepIds = [];
+    await withProbeStore(async (store) => {
+      guide = await store.createGuide({ title: 'Slice D reorder guide' });
+      for (const title of ['Alpha', 'Beta', 'Gamma']) {
+        const doc = docs.createEditorDocument({ imageWidth: 64, imageHeight: 48 });
+        const result = await seedStepFixture(generateThumbnail, store, guide.id, {
+          doc, paint: makeStepPaint('#ffffff', '#000000'), title,
+        }, guide.revision);
+        guide = result.guide;
+        stepIds.push(result.step.id);
+      }
+    });
+    const guideId = guide.id;
+    const revAfterSeeds = guide.revision;
+    const probeOrder = async () => withProbeStore(async (store) => (await store.getGuide(guideId)).stepOrder);
+    const findGuideCard = (root) => [...root.querySelectorAll('.guide-row')]
+      .find((card) => card.querySelector('.guide-title')?.textContent === 'Slice D reorder guide');
+
+    // ---- My Guides cover shows the first step's thumbnail ----------------------
+    iframe = openExtensionPageIframe('src/guide/guide.html', '');
+    await waitForGuideView(iframe, 15000, 'my-guides');
+    const coverDoc = iframe.contentDocument;
+    const coverReady = await pollFor(() => { try { return Boolean(findGuideCard(coverDoc)); } catch { return false; } }, 8000);
+    if (!coverReady) problems.push('My Guides did not list the seeded guide');
+    else if (!findGuideCard(coverDoc).querySelector('img.guide-thumb')) problems.push('My Guides cover missing while steps exist');
+    dropIframe();
+
+    iframe = openExtensionPageIframe('src/guide/guide.html', `?guide=${encodeURIComponent(guideId)}&step=${encodeURIComponent(stepIds[0])}`);
+    await waitForGuideView(iframe, 15000, 'workspace');
+    let doc = iframe.contentDocument;
+    let win = iframe.contentWindow;
+    const rowsReady = await pollFor(() => {
+      try { return doc.querySelectorAll('#steps-sidebar .step-row').length === 3; } catch { return false; }
+    }, 8000);
+    if (!rowsReady) problems.push('workspace did not render 3 step rows');
+    const selectedIdOf = () => doc.querySelector('#steps-sidebar .step-row.is-selected')?.dataset.stepId ?? null;
+    const orderOf = () => [...doc.querySelectorAll('#steps-sidebar .step-row-wrap')].map((w) => w.dataset.stepId);
+
+    // ---- Layout: Step N — title heading, title+instruction above screenshot --
+    const mainTitle = () => doc.querySelector('.step-main-title')?.textContent ?? '';
+    if (mainTitle() !== 'Step 1 — Alpha') problems.push(`main heading must be "Step 1 — Alpha", got "${mainTitle()}"`);
+    {
+      const titleField = doc.querySelector('#workspace-step-title');
+      const instructionField = doc.querySelector('#workspace-step-instruction');
+      const shot = doc.querySelector('.step-main-render');
+      if (!titleField || !instructionField || !shot) problems.push('step title/instruction field or screenshot missing');
+      else {
+        if (!(titleField.compareDocumentPosition(shot) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+          problems.push('step title field must come before the screenshot in DOM order');
+        }
+        if (!(instructionField.compareDocumentPosition(shot) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+          problems.push('instruction field must come before the screenshot in DOM order');
+        }
+      }
+    }
+    // ---- Actions menu: restrained ⋮ with Move up / Move down / Delete ------
+    {
+      const menuButton = doc.querySelector('.step-menu-button');
+      if (!menuButton) problems.push('step actions ⋮ button missing');
+      else {
+        if (menuButton.getAttribute('aria-label') !== 'Step actions') problems.push('⋮ button needs aria-label="Step actions"');
+        if (menuButton.getAttribute('aria-haspopup') !== 'menu') problems.push('⋮ button needs aria-haspopup="menu"');
+        if (doc.querySelectorAll('.step-actions').length) problems.push('bottom Move/Delete action row must be replaced by the ⋮ menu');
+      }
+    }
+
+    // ---- Click (no drag): press + release on a card selects, no mutation ---
+    const cardOf = (id) => doc.querySelector(`.step-row-wrap[data-step-id="${id}"] .step-row`);
+    const revBeforeClick = (await withProbeStore(async (store) => (await store.getGuide(guideId)).revision));
+    {
+      const card = cardOf(stepIds[1]);
+      const rect = card.getBoundingClientRect();
+      const pressY = rect.top + rect.height / 2;
+      card.dispatchEvent(new win.PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 11, button: 0, clientY: pressY }));
+      card.dispatchEvent(new win.PointerEvent('pointerup', { bubbles: true, cancelable: true, pointerId: 11, button: 0, clientY: pressY }));
+      card.click(); // native click follows a real sub-threshold press
+      const clicked = await pollFor(() => { try { return selectedIdOf() === stepIds[1]; } catch { return false; } }, 8000);
+      if (!clicked) problems.push('click on a step card did not select it');
+      await withProbeStore(async (store) => {
+        if ((await store.getGuide(guideId)).revision !== revBeforeClick) problems.push('plain click mutated the guide revision');
+      });
+      if (orderOf().join(',') !== stepIds.join(',')) problems.push('plain click changed the step order');
+      cardOf(stepIds[0]).click(); // restore: selected back to the first step
+      await pollFor(() => { try { return selectedIdOf() === stepIds[0]; } catch { return false; } }, 8000);
+    }
+
+    // ---- Handle-only contract (final reorder correction) ----------------------
+    // Row markup: .step-row-wrap holds TWO sibling buttons (never nested) —
+    // the Move handle and the select card. The handle hit area must be
+    // comfortably large (~32-40px) even though the grip icon stays compact.
+    const handleOf = (id) => doc.querySelector(`.step-row-wrap[data-step-id="${id}"] .step-move-handle`);
+    const host = () => doc.querySelector('#steps-sidebar .stack');
+    const wrapTransforms = () => [...doc.querySelectorAll('#steps-sidebar .step-row-wrap')].map((w) => w.style.transform || '');
+    const liveInsertion = () => host()?.dataset.liveInsertion ?? null;
+    {
+      const handles = [...doc.querySelectorAll('#steps-sidebar .step-move-handle')];
+      if (handles.length !== 3) problems.push(`expected 3 Move handles, got ${handles.length}`);
+      const grips = [...doc.querySelectorAll('#steps-sidebar .step-move-handle .step-drag-grip')];
+      if (grips.length !== 3) problems.push(`expected 3 grip affordances inside the handles, got ${grips.length}`);
+      stepIds.forEach((id, index) => {
+        const handle = handleOf(id);
+        if (!handle) { problems.push(`Move handle missing for step ${index + 1}`); return; }
+        if (handle.getAttribute('aria-label') !== `Move Step ${index + 1}`) problems.push(`handle needs aria-label="Move Step ${index + 1}" (got "${handle.getAttribute('aria-label')}")`);
+        if (handle.closest('.step-row')) problems.push('Move handle must not be nested inside the select card');
+        const rect = handle.getBoundingClientRect();
+        if (rect.width < 32 || rect.height < 32) problems.push(`handle hit area too small: ${Math.round(rect.width)}x${Math.round(rect.height)} (want >= 32px)`);
+        if (handle.tagName !== 'BUTTON' || handle.getAttribute('type') !== 'button') problems.push('Move handle must be a real button');
+      });
+      if (cardOf(stepIds[0]).querySelector('.step-move-handle')) problems.push('select card must not contain the Move handle');
+    }
+
+    // ---- Card body movement NEVER arms reorder --------------------------------
+    // Thumbnail, title text, number, and blank card area: press + move past
+    // the threshold must not start a drag (no classes, no transforms, no
+    // live index); release + click still selects with zero mutation.
+    {
+      const origins = [
+        ['thumbnail', '.step-thumb'],
+        ['title text', '.step-row-title'],
+        ['number', '.step-num'],
+        ['blank card', null],
+      ];
+      for (const [label, selector] of origins) {
+        const card = cardOf(stepIds[0]);
+        const origin = selector ? card.querySelector(selector) : card;
+        if (!origin) { problems.push(`card origin missing: ${label}`); continue; }
+        const rect = card.getBoundingClientRect();
+        const startY = rect.top + rect.height / 2;
+        const pid = 100 + origins.findIndex(([name]) => name === label);
+        card.dispatchEvent(new win.PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: pid, button: 0, clientY: startY }));
+        card.dispatchEvent(new win.PointerEvent('pointermove', { bubbles: true, cancelable: true, pointerId: pid, button: 0, clientY: startY + 30 }));
+        if (host()?.classList.contains('is-reordering')) problems.push(`card ${label} movement armed reorder`);
+        if (doc.querySelector('.step-row-wrap.is-dragging')) problems.push(`card ${label} movement lifted a row`);
+        if (wrapTransforms().some(Boolean)) problems.push(`card ${label} movement moved a row`);
+        if (liveInsertion() !== null) problems.push(`card ${label} movement published a live insertion`);
+        card.dispatchEvent(new win.PointerEvent('pointerup', { bubbles: true, cancelable: true, pointerId: pid, button: 0, clientY: startY + 30 }));
+        card.click();
+        await sleep(200);
+        if (selectedIdOf() !== stepIds[0]) problems.push(`card ${label} click did not select`);
+        if (orderOf().join(',') !== stepIds.join(',')) problems.push(`card ${label} gesture changed the order`);
+      }
+      await withProbeStore(async (store) => {
+        if ((await store.getGuide(guideId)).revision !== revBeforeClick) problems.push('card body probes mutated the guide revision');
+      });
+    }
+
+    // ---- Handle drag: Alpha down past Gamma, LIVE feedback before drop ------
+    // Grab Alpha's visible Move handle, drag down: the dragged wrap follows
+    // the pointer via transform, siblings shift live, the insertion index is
+    // observable — all with ZERO persistence writes until release.
+    const revBeforeDrag = (await withProbeStore(async (store) => (await store.getGuide(guideId)).revision));
+    {
+      cardOf(stepIds[0]).click(); // Alpha selected: identity must survive the drag
+      await pollFor(() => { try { return selectedIdOf() === stepIds[0]; } catch { return false; } }, 8000);
+      const handle = handleOf(stepIds[0]);
+      const lastWrapRect = doc.querySelector(`.step-row-wrap[data-step-id="${stepIds[2]}"]`).getBoundingClientRect();
+      const handleRect = handle.getBoundingClientRect();
+      const startY = handleRect.top + handleRect.height / 2;
+      const dropY = lastWrapRect.top + lastWrapRect.height + 20;
+      handle.dispatchEvent(new win.PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 7, button: 0, clientX: handleRect.left + handleRect.width / 2, clientY: startY }));
+      handle.dispatchEvent(new win.PointerEvent('pointermove', { bubbles: true, cancelable: true, pointerId: 7, button: 0, clientY: dropY }));
+      await sleep(300); // transforms apply synchronously; settle only
+      if (!host()?.classList.contains('is-reordering')) problems.push('handle drag did not enter the reordering state');
+      const draggedWrap = doc.querySelector(`.step-row-wrap[data-step-id="${stepIds[0]}"]`);
+      if (!draggedWrap?.classList.contains('is-dragging')) problems.push('handle drag did not lift the dragged row');
+      if (!draggedWrap?.style.transform.includes('translate')) problems.push('dragged row does not follow the pointer via transform');
+      if (liveInsertion() === null) problems.push('no live insertion feedback during the drag');
+      else if (liveInsertion() !== '2') problems.push(`live insertion should be 2 past Gamma, got ${liveInsertion()}`);
+      const shifted = [...doc.querySelectorAll('#steps-sidebar .step-row-wrap')].filter((w) => w !== draggedWrap && w.style.transform.includes('translate'));
+      if (!shifted.length) problems.push('sibling rows did not move out of the way before drop');
+      if (orderOf().join(',') !== stepIds.join(',')) problems.push('DOM order changed mid-gesture (must stay put until drop)');
+      await withProbeStore(async (store) => {
+        const fresh = await store.getGuide(guideId);
+        if (fresh.revision !== revBeforeDrag) problems.push('pointermove caused a persistence write (must be zero until drop)');
+        if (fresh.stepOrder.join(',') !== stepIds.join(',')) problems.push('pointermove changed the persisted order');
+      });
+      handle.dispatchEvent(new win.PointerEvent('pointerup', { bubbles: true, cancelable: true, pointerId: 7, button: 0, clientY: dropY }));
+      const reordered = await pollFor(() => {
+        try { return orderOf()[2] === stepIds[0]; } catch { return false; }
+      }, 8000);
+      if (!reordered) problems.push(`handle drag did not move Alpha last (order ${orderOf().join(',')})`);
+      await withProbeStore(async (store) => {
+        const fresh = await store.getGuide(guideId);
+        if (fresh.stepOrder.join(',') !== [stepIds[1], stepIds[2], stepIds[0]].join(',')) problems.push(`persisted stepOrder wrong after drag: ${fresh.stepOrder.join(',')}`);
+        if (fresh.revision !== revBeforeDrag + 1) problems.push(`reorder must be exactly one guide revision (${revBeforeDrag} -> ${fresh.revision})`);
+      });
+      if (selectedIdOf() !== stepIds[0]) problems.push('drag changed the selected step id');
+      // Correction 2 identity: the moved step keeps its title, inputs,
+      // revision, screenshot binding, and URL — only the number derives.
+      if (mainTitle() !== 'Step 3 — Alpha') problems.push(`main heading did not follow the moved step identity (got "${mainTitle()}")`);
+      if (doc.getElementById('workspace-step-title')?.value !== 'Alpha') problems.push('title input lost the moved step identity after drag');
+      if (!iframe.contentWindow.location.search.includes(stepIds[0])) problems.push('canonical URL left the moved step after drag');
+      if (host()?.classList.contains('is-reordering')) problems.push('stale is-reordering after drop');
+      if (doc.querySelector('.step-row-wrap.is-dragging')) problems.push('stale is-dragging after drop');
+      if (wrapTransforms().some(Boolean)) problems.push('stale row transforms after drop');
+      if (liveInsertion() !== null) problems.push('stale live insertion after drop');
+      if (doc.querySelector('#steps-sidebar [data-drag-shift]')) problems.push('stale sibling shift markers after drop');
+      if (doc.activeElement !== handleOf(stepIds[0])) problems.push('focus did not land on the moved step handle after drop');
+      await withProbeStore(async (store) => {
+        const steps = await store.listStepsByGuide(guideId);
+        const moved = steps.find((step) => step.id === stepIds[0]);
+        if (moved?.title !== 'Alpha') problems.push(`DB title lost identity after drag (got ${moved?.title})`);
+        if (moved?.revision !== 1) problems.push(`drag must not touch the step revision (got ${moved?.revision})`);
+      });
+      const numbers = [...doc.querySelectorAll('#steps-sidebar .step-num')].map((element) => element.textContent);
+      if (numbers.join(',') !== 'Step 1,Step 2,Step 3') problems.push(`derived numbers wrong after drag: ${numbers.join(',')}`);
+      const live = doc.querySelector('[aria-live="polite"]')?.textContent ?? '';
+      if (!live.includes('position 3')) problems.push(`no polite move announcement (got "${live}")`);
+    }
+
+    // ---- Handle drag upward: Gamma above Beta --------------------------------
+    // Order is now [Beta, Gamma, Alpha], Alpha selected. Drag Gamma's handle
+    // up: expect [Gamma, Beta, Alpha], selection still Alpha.
+    {
+      const revBeforeUp = (await withProbeStore(async (store) => (await store.getGuide(guideId)).revision));
+      const handle = handleOf(stepIds[2]);
+      const firstWrapRect = doc.querySelector(`.step-row-wrap[data-step-id="${stepIds[1]}"]`).getBoundingClientRect();
+      const handleRect = handle.getBoundingClientRect();
+      const startY = handleRect.top + handleRect.height / 2;
+      handle.dispatchEvent(new win.PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 17, button: 0, clientY: startY }));
+      handle.dispatchEvent(new win.PointerEvent('pointermove', { bubbles: true, cancelable: true, pointerId: 17, button: 0, clientY: firstWrapRect.top - 20 }));
+      await sleep(300);
+      if (liveInsertion() !== '0') problems.push(`upward drag live insertion should be 0, got ${liveInsertion()}`);
+      handle.dispatchEvent(new win.PointerEvent('pointerup', { bubbles: true, cancelable: true, pointerId: 17, button: 0, clientY: firstWrapRect.top - 20 }));
+      const moved = await pollFor(() => {
+        try { const order = orderOf(); return order[0] === stepIds[2] && order[2] === stepIds[0]; } catch { return false; }
+      }, 8000);
+      if (!moved) problems.push(`upward handle drag failed (order ${orderOf().join(',')})`);
+      await withProbeStore(async (store) => {
+        if ((await store.getGuide(guideId)).revision !== revBeforeUp + 1) problems.push('upward drag was not exactly one revision');
+      });
+      if (selectedIdOf() !== stepIds[0]) problems.push('upward drag changed the selected step id');
+      if (mainTitle() !== 'Step 3 — Alpha') problems.push(`heading lost identity after upward drag (got "${mainTitle()}")`);
+    }
+
+    // ---- pointercancel: preview reverts, zero mutation ----------------------
+    {
+      const persisted = orderOf().join(',');
+      const revBeforeCancel = (await withProbeStore(async (store) => (await store.getGuide(guideId)).revision));
+      const handle = handleOf(stepIds[1]);
+      const rect = handle.getBoundingClientRect();
+      handle.dispatchEvent(new win.PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 13, button: 0, clientY: rect.top + 4 }));
+      handle.dispatchEvent(new win.PointerEvent('pointermove', { bubbles: true, cancelable: true, pointerId: 13, button: 0, clientY: rect.top + rect.height + 60 }));
+      if (!host()?.classList.contains('is-reordering')) problems.push('handle drag did not arm before pointercancel');
+      handle.dispatchEvent(new win.PointerEvent('pointercancel', { bubbles: true, cancelable: true, pointerId: 13, button: 0, clientY: rect.top + rect.height + 60 }));
+      await sleep(400); // cleanup is synchronous DOM work; settle only
+      if (orderOf().join(',') !== persisted) problems.push('pointercancel did not restore the persisted order');
+      if (wrapTransforms().some(Boolean)) problems.push('stale row transforms after pointercancel');
+      if (liveInsertion() !== null) problems.push('stale live insertion after pointercancel');
+      if (host()?.classList.contains('is-reordering') || doc.querySelector('.step-row-wrap.is-dragging')) problems.push('stale drag classes after pointercancel');
+      await withProbeStore(async (store) => {
+        if ((await store.getGuide(guideId)).revision !== revBeforeCancel) problems.push('pointercancel mutated the guide revision');
+      });
+    }
+
+    // ---- Escape abandons an armed drag, zero mutation -----------------------
+    {
+      const persisted = orderOf().join(',');
+      const revBeforeEscape = (await withProbeStore(async (store) => (await store.getGuide(guideId)).revision));
+      const handle = handleOf(stepIds[1]);
+      const rect = handle.getBoundingClientRect();
+      handle.dispatchEvent(new win.PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 19, button: 0, clientY: rect.top + 10 }));
+      handle.dispatchEvent(new win.PointerEvent('pointermove', { bubbles: true, cancelable: true, pointerId: 19, button: 0, clientY: rect.top + 80 }));
+      if (!host()?.classList.contains('is-reordering')) problems.push('handle drag did not arm before Escape');
+      doc.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }));
+      await sleep(300);
+      if (orderOf().join(',') !== persisted) problems.push('Escape did not restore the persisted order');
+      if (wrapTransforms().some(Boolean)) problems.push('stale row transforms after Escape');
+      if (liveInsertion() !== null) problems.push('stale live insertion after Escape');
+      if (host()?.classList.contains('is-reordering') || doc.querySelector('.step-row-wrap.is-dragging')) problems.push('stale drag classes after Escape');
+      if (doc.activeElement !== handleOf(stepIds[1])) problems.push('Escape did not return focus to the handle');
+      await withProbeStore(async (store) => {
+        if ((await store.getGuide(guideId)).revision !== revBeforeEscape) problems.push('Escape mutated the guide revision');
+      });
+    }
+
+    // ---- Same-position drop: real movement, home release, zero mutation -----
+    {
+      const persisted = orderOf().join(',');
+      const revBeforeSame = (await withProbeStore(async (store) => (await store.getGuide(guideId)).revision));
+      const handle = handleOf(stepIds[1]);
+      const rect = handle.getBoundingClientRect();
+      const startY = rect.top + rect.height / 2;
+      handle.dispatchEvent(new win.PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 23, button: 0, clientY: startY }));
+      handle.dispatchEvent(new win.PointerEvent('pointermove', { bubbles: true, cancelable: true, pointerId: 23, button: 0, clientY: startY + 120 }));
+      await sleep(200);
+      const away = liveInsertion();
+      if (away !== '2') problems.push(`same-position drag never left home (live insertion ${away}, want 2)`);
+      handle.dispatchEvent(new win.PointerEvent('pointermove', { bubbles: true, cancelable: true, pointerId: 23, button: 0, clientY: startY }));
+      await sleep(200);
+      handle.dispatchEvent(new win.PointerEvent('pointerup', { bubbles: true, cancelable: true, pointerId: 23, button: 0, clientY: startY }));
+      const settled = await pollFor(() => {
+        try { return !host()?.classList.contains('is-reordering'); } catch { return false; }
+      }, 8000);
+      if (!settled) problems.push('same-position drop never settled');
+      if (orderOf().join(',') !== persisted) problems.push('same-position drop changed the order');
+      await withProbeStore(async (store) => {
+        if ((await store.getGuide(guideId)).revision !== revBeforeSame) problems.push(`same-position drop mutated the guide revision (live path ${away} -> home)`);
+      });
+      if (selectedIdOf() !== stepIds[0]) problems.push('same-position drop changed the selection');
+    }
+
+    // ---- lostpointercapture abandons an armed drag, zero mutation ------------
+    {
+      const persisted = orderOf().join(',');
+      const revBeforeLost = (await withProbeStore(async (store) => (await store.getGuide(guideId)).revision));
+      const handle = handleOf(stepIds[2]);
+      const rect = handle.getBoundingClientRect();
+      handle.dispatchEvent(new win.PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 29, button: 0, clientY: rect.top + 10 }));
+      handle.dispatchEvent(new win.PointerEvent('pointermove', { bubbles: true, cancelable: true, pointerId: 29, button: 0, clientY: rect.top + 90 }));
+      if (!host()?.classList.contains('is-reordering')) problems.push('handle drag did not arm before lostpointercapture');
+      handle.dispatchEvent(new win.PointerEvent('lostpointercapture', { bubbles: true, cancelable: false, pointerId: 29, button: 0, clientY: rect.top + 90 }));
+      await sleep(300);
+      if (orderOf().join(',') !== persisted) problems.push('lostpointercapture did not restore the persisted order');
+      if (wrapTransforms().some(Boolean)) problems.push('stale row transforms after lostpointercapture');
+      if (host()?.classList.contains('is-reordering') || doc.querySelector('.step-row-wrap.is-dragging')) problems.push('stale drag classes after lostpointercapture');
+      await withProbeStore(async (store) => {
+        if ((await store.getGuide(guideId)).revision !== revBeforeLost) problems.push('lostpointercapture mutated the guide revision');
+      });
+    }
+
+    // ---- Native drag never starts inside the step list ----------------------
+    {
+      const thumb = doc.querySelector('#steps-sidebar .step-row img.step-thumb');
+      if (thumb && thumb.getAttribute('draggable') !== 'false') problems.push('step thumbnail must be draggable=false');
+      const card = cardOf(stepIds[1]);
+      const prevented = !card.dispatchEvent(new win.DragEvent('dragstart', { bubbles: true, cancelable: true }));
+      if (!prevented) problems.push('native dragstart inside the step list was not prevented');
+    }
+
+    // ---- Step menu behavior: open, Escape close + focus return ----------------
+    const menuButton = () => doc.querySelector('.step-menu-button');
+    const menuOpen = () => { const menu = doc.querySelector('.step-menu'); return menu && !menu.hidden; };
+    const openMenu = () => { if (!menuOpen()) menuButton().click(); };
+    const menuItem = (text) => [...doc.querySelectorAll('.step-menu .step-menu-item')].find((b) => b.textContent === text);
+    openMenu();
+    if (!menuOpen()) problems.push('⋮ menu did not open');
+    else {
+      const items = [...doc.querySelectorAll('.step-menu .step-menu-item')].map((b) => b.textContent);
+      if (items.join(',') !== 'Move up,Move down,Delete step') problems.push(`menu items wrong: ${items.join(',')}`);
+      const destructive = doc.querySelector('.step-menu .step-menu-delete');
+      if (!destructive || destructive.textContent !== 'Delete step') problems.push('destructive Delete step not distinguished in the menu');
+      doc.querySelector('.step-menu').dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }));
+      // The workspace listens on document: dispatch there for the real path.
+      doc.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }));
+      await sleep(200);
+      if (menuOpen()) problems.push('Escape did not close the ⋮ menu');
+      if (doc.activeElement !== menuButton()) problems.push('Escape did not return focus to the ⋮ opener');
+    }
+
+    // ---- Keyboard reorder via the menu: Move up + boundaries ----------------
+    const moveDown = () => { openMenu(); return menuItem('Move down'); };
+    const moveUp = () => { openMenu(); return menuItem('Move up'); };
+    // Selected is stepIds[0] (now last). Move up -> middle.
+    moveUp().click();
+    const kbMoved = await pollFor(() => { try { return orderOf()[1] === stepIds[0]; } catch { return false; } }, 8000);
+    if (!kbMoved) problems.push('Move up did not reorder');
+    if (selectedIdOf() !== stepIds[0]) problems.push('keyboard reorder lost the selection');
+    if (mainTitle() !== 'Step 2 — Alpha') problems.push(`heading did not follow keyboard reorder (got "${mainTitle()}")`);
+    // Boundaries: move to first, then Move up must disable; last row Move down disables.
+    // (Entering order is [Gamma, Beta, Alpha] after the upward handle drag,
+    // so the last step here is Beta.)
+    moveUp().click();
+    await pollFor(() => { try { return orderOf()[0] === stepIds[0]; } catch { return false; } }, 8000);
+    if (moveUp().disabled !== true) problems.push('Move up not disabled on the first step');
+    doc.querySelector(`.step-row-wrap[data-step-id="${stepIds[1]}"] .step-row`).click();
+    await pollFor(() => { try { return selectedIdOf() === stepIds[1]; } catch { return false; } }, 8000);
+    if (moveDown().disabled !== true) problems.push('Move down not disabled on the last step');
+
+    // ---- Reload preserves the reordered state --------------------------------
+    const orderBeforeReload = orderOf().join(',');
+    iframe.src = `${chrome.runtime.getURL('src/guide/guide.html')}?guide=${encodeURIComponent(guideId)}&step=${encodeURIComponent(stepIds[1])}`;
+    await waitForGuideView(iframe, 15000, 'workspace');
+    doc = iframe.contentDocument;
+    win = iframe.contentWindow;
+    await pollFor(() => {
+      try { return doc.querySelectorAll('#steps-sidebar .step-row').length === 3; } catch { return false; }
+    }, 8000);
+    await sleep(800); // let the reloaded selection settle
+    if (orderOf().join(',') !== orderBeforeReload) problems.push('reload did not preserve the reordered steps');
+
+    // ---- Slice E §13: narrow workspace with REAL steps ----------------------
+    // Same live doc (3 titled steps, stepIds[1] selected): 820/650/500 must
+    // not overflow; toggle + title + instruction + ⋮ stay in the viewport;
+    // at 500px the ⋮ menu opens without clipping and Escape closes it.
+    const narrowReady = await pollFor(() => { try { return Boolean(doc.getElementById('workspace-step-title')); } catch { return false; } }, 8000);
+    if (!narrowReady) problems.push('selected-step editor never rendered after reload');
+    else {
+      for (const width of [820, 650, 500]) {
+        iframe.style.width = `${width}px`;
+        await sleep(400);
+        const overflow = doc.documentElement.scrollWidth - doc.documentElement.clientWidth;
+        if (overflow > 1) problems.push(`horizontal overflow (${overflow}px) at ${width}px viewport with steps`);
+        if (width === 500) {
+          const toggle = doc.querySelector('.toggle-sidebar');
+          if (!toggle || toggle.getBoundingClientRect().width === 0) problems.push('sidebar toggle unusable at 500px');
+          for (const selector of ['#workspace-step-title', '#workspace-step-instruction', '.step-menu-button']) {
+            const node = doc.querySelector(selector);
+            if (!node) { problems.push(`${selector} missing at 500px`); continue; }
+            if (node.getBoundingClientRect().right > doc.documentElement.clientWidth + 1) problems.push(`${selector} extends past the viewport at 500px`);
+          }
+          openMenu();
+          await sleep(200);
+          if (!menuOpen()) problems.push('⋮ menu did not open at 500px');
+          else {
+            const menuRect = doc.querySelector('.step-menu').getBoundingClientRect();
+            if (menuRect.right > doc.documentElement.clientWidth + 1 || menuRect.left < -1) problems.push('⋮ menu clips offscreen at 500px');
+            doc.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }));
+            await sleep(200);
+            if (menuOpen()) problems.push('Escape did not close the ⋮ menu at 500px');
+          }
+        }
+      }
+      iframe.style.width = '';
+      await sleep(300);
+    }
+
+    // ---- Reorder conflict: external advance -> stale commit reverts -----------
+    const orderBeforeConflict = orderOf().join(',');
+    await withProbeStore(async (store) => {
+      const fresh = await store.getGuide(guideId);
+      await store.reorderSteps(guideId, [...fresh.stepOrder].reverse(), fresh.revision);
+    });
+    moveUp().click();
+    const conflictShown = await pollFor(() => {
+      try {
+        const banner = doc.querySelector('.conflict-banner');
+        return banner && !banner.hidden && banner.textContent.includes('This guide changed in another PageCapture tab.');
+      } catch { return false; }
+    }, 8000);
+    if (!conflictShown) problems.push('stale reorder did not surface the guide conflict');
+    await withProbeStore(async (store) => {
+      const fresh = await store.getGuide(guideId);
+      if (orderBeforeConflict.split(',').reverse().join(',') !== fresh.stepOrder.join(',')) problems.push('conflicted reorder mutated the persisted order');
+    });
+    // Recovery: banner Reload restores the persisted order locally.
+    doc.querySelector('.conflict-banner .btn').click();
+    const persistedAfterReload = await probeOrder();
+    const reverted = await pollFor(() => { try { return orderOf().join(',') === persistedAfterReload.join(','); } catch { return false; } }, 8000);
+    if (!reverted) problems.push('conflict Reload did not restore the persisted order');
+    void revAfterSeeds;
+
+    // ---- Delete middle step: cancel, then confirm -> next selected ------------
+    const currentOrder = await probeOrder();
+    const middleId = currentOrder[1];
+    doc.querySelector(`.step-row-wrap[data-step-id="${middleId}"] .step-row`).click();
+    await pollFor(() => { try { return selectedIdOf() === middleId; } catch { return false; } }, 5000);
+    const deleteBtn = () => { openMenu(); return menuItem('Delete step'); };
+    deleteBtn().click();
+    const cancelDelete = [...doc.querySelectorAll('.step-danger-zone .btn')].find((b) => b.textContent === 'Cancel');
+    if (!cancelDelete) problems.push('no Cancel in the step delete confirmation');
+    else {
+      cancelDelete.click();
+      const count = await withProbeStore(async (store) => (await store.listStepsByGuide(guideId)).length);
+      if (count !== 3) problems.push('delete Cancel mutated storage');
+    }
+    deleteBtn().click();
+    const confirmDelete = [...doc.querySelectorAll('.step-danger-zone .btn')].find((b) => b.textContent.startsWith('Delete Step'));
+    if (!confirmDelete) problems.push('no confirm button in the step delete confirmation');
+    else {
+      confirmDelete.click();
+      const deleted = await pollFor(() => {
+        try { return doc.querySelectorAll('#steps-sidebar .step-row').length === 2; } catch { return false; }
+      }, 8000);
+      if (!deleted) problems.push('confirmed delete did not remove the row');
+      const afterOrder = await probeOrder();
+      if (afterOrder.join(',') !== [currentOrder[0], currentOrder[2]].join(',')) problems.push(`stepOrder wrong after delete: ${afterOrder.join(',')}`);
+      const expectedNext = currentOrder[2];
+      if (selectedIdOf() !== expectedNext) problems.push(`post-delete selection should be the next step (got ${selectedIdOf()})`);
+      if (!iframe.contentWindow.location.search.includes(expectedNext)) problems.push('canonical URL missing the post-delete step');
+      await withProbeStore(async (store) => {
+        const source = await store.getSource(middleId).catch(() => null);
+        if (source) problems.push('deleted step source was not removed');
+        const thumb = await store.getThumbnail(middleId).catch(() => null);
+        if (thumb) problems.push('deleted step thumbnail was not removed');
+        const steps = await store.listStepsByGuide(guideId);
+        if (steps.some((step) => step.id === middleId)) problems.push('deleted step record still present');
+      });
+    }
+
+    // ---- Delete failure keeps the step and the visible draft -------------------
+    const remaining = await probeOrder();
+    const victimId = remaining[0];
+    doc.querySelector(`.step-row-wrap[data-step-id="${victimId}"] .step-row`).click();
+    await pollFor(() => { try { return selectedIdOf() === victimId; } catch { return false; } }, 5000);
+    typeInto(win, doc.getElementById('workspace-step-title'), 'Doomed draft');
+    await withProbeStore(async (store) => {
+      const fresh = await store.getGuide(guideId);
+      await store.renameGuide(guideId, { title: fresh.title, description: fresh.description }, fresh.revision);
+    });
+    deleteBtn().click();
+    [...doc.querySelectorAll('.step-danger-zone .btn')].find((b) => b.textContent.startsWith('Delete Step')).click();
+    const deleteFailed = await pollFor(() => {
+      try {
+        const failure = doc.querySelector('.step-delete-error');
+        return failure && failure.textContent.includes('This step could not be deleted.');
+      } catch { return false; }
+    }, 8000);
+    if (!deleteFailed) problems.push('stale delete did not surface the delete failure');
+    if (doc.getElementById('workspace-step-title')?.value !== 'Doomed draft') problems.push('failed delete lost the visible draft');
+    const stillThere = await withProbeStore(async (store) => (await store.listStepsByGuide(guideId)).some((step) => step.id === victimId));
+    if (!stillThere) problems.push('failed delete removed the step');
+
+    // ---- Recover revision, delete to zero: previous, then empty state -----------
+    doc.querySelector('.conflict-banner .btn').click(); // Reload refreshes knownGuideRevision
+    await pollFor(() => {
+      try { return doc.querySelector('.conflict-banner').hidden; } catch { return false; }
+    }, 8000);
+    // Activate Guide Mode first: deleting must never exit it.
+    doc.querySelector('.capture-next').click();
+    await pollFor(() => { try { return !doc.querySelector('.active-guide-chip').hidden; } catch { return false; } }, 5000);
+    const twoLeft = await probeOrder();
+    // Delete the last in order -> previous selected.
+    doc.querySelector(`.step-row-wrap[data-step-id="${twoLeft[1]}"] .step-row`).click();
+    await pollFor(() => { try { return selectedIdOf() === twoLeft[1]; } catch { return false; } }, 5000);
+    deleteBtn().click();
+    [...doc.querySelectorAll('.step-danger-zone .btn')].find((b) => b.textContent.startsWith('Delete Step')).click();
+    const prevSelected = await pollFor(() => { try { return selectedIdOf() === twoLeft[0]; } catch { return false; } }, 8000);
+    if (!prevSelected) problems.push('deleting the last step did not select the previous step');
+    // Delete the only remaining step -> zero-step empty state.
+    deleteBtn().click();
+    [...doc.querySelectorAll('.step-danger-zone .btn')].find((b) => b.textContent.startsWith('Delete Step')).click();
+    const emptied = await pollFor(() => {
+      try { return doc.querySelector('.workspace-main .empty-state strong')?.textContent.includes('no steps yet'); } catch { return false; }
+    }, 8000);
+    if (!emptied) problems.push('deleting the only step did not reach the zero-step empty state');
+    if (!doc.querySelector('.workspace-main .capture-next')) problems.push('Capture Next Step missing in the zero-step state');
+    if (iframe.contentWindow.location.search.includes('step=')) problems.push('stale step param survived the delete-to-zero');
+    if (doc.querySelector('.active-guide-chip').hidden) problems.push('delete exited the active Guide Mode');
+    const zeroSteps = await withProbeStore(async (store) => (await store.listStepsByGuide(guideId)).length);
+    if (zeroSteps !== 0) problems.push('storage still lists steps after delete-to-zero');
+
+    // ---- My Guides cover falls back to the placeholder at zero steps ------------
+    dropIframe();
+    iframe = openExtensionPageIframe('src/guide/guide.html', '');
+    await waitForGuideView(iframe, 15000, 'my-guides');
+    const zeroCoverDoc = iframe.contentDocument;
+    const zeroCardReady = await pollFor(() => { try { return Boolean(findGuideCard(zeroCoverDoc)); } catch { return false; } }, 8000);
+    if (!zeroCardReady) problems.push('My Guides did not list the guide after delete-to-zero');
+    else {
+      const zeroCard = findGuideCard(zeroCoverDoc);
+      if (zeroCard.querySelector('img.guide-thumb')) problems.push('My Guides still shows a cover after all steps were deleted');
+      if (!zeroCard.querySelector('span.guide-thumb')) problems.push('My Guides cover placeholder missing at zero steps');
+    }
+
+    // ---- Responsive: editing surface at 650px and 500px ---------------------------
+    dropIframe();
+    iframe = openExtensionPageIframe('src/guide/guide.html', `?guide=${encodeURIComponent(guideId)}`);
+    const narrowDoc = iframe.contentDocument;
+    await pollFor(() => {
+      try { return narrowDoc.querySelector('.workspace-main .empty-state, #steps-sidebar .step-row'); } catch { return false; }
+    }, 8000);
+    for (const width of [650, 500]) {
+      iframe.style.width = `${width}px`;
+      await sleep(400);
+      const overflow = narrowDoc.documentElement.scrollWidth - narrowDoc.documentElement.clientWidth;
+      if (overflow > 1) problems.push(`horizontal overflow (${overflow}px) at ${width}px viewport`);
+    }
+    iframe.style.width = '';
+  } catch (error) {
+    problems.push(`exception: ${error?.message ?? error}`);
+  } finally {
+    dropIframe();
+    await resetGuidesDatabase();
+  }
+  record(name, problems.length === 0, problems.join('; '));
+}
 
 async function main() {
   log('runner starting; base =', BASE, 'focus =', FOCUS || 'all', 'part =', PART ? `${PART}/${PARTS}` : '-');
@@ -4047,11 +5777,17 @@ async function main() {
     ['preview stale id', testPreviewStaleId],
     ['service-worker restart', testServiceWorkerRestartHandoff],
     ['guide store idb', testGuideStoreIdb],
+    ['guide-steps workspace', testGuideStepsWorkspace],
+    ['guide-first save as step', testGuideFirstSaveAsStep],
+    ['guide-first capture-first add to guide', testCaptureFirstAddToGuide],
     ['guides-ui core', testGuidesUiCore],
     ['guides-ui autosave + conflict', testGuidesUiAutosaveConflict],
     ['guides-ui deletion + corrupt + stale', testGuidesUiDeletionCorruptStale],
     ['guides-ui layout + keyboard', testGuidesUiLayoutKeyboard],
     ['popup guides entry', testPopupGuidesEntry],
+    ['popup stale active preserves registry', testPopupStaleActivePreservesRegistry],
+    ['guide-step-management text', testStepTextAutosave],
+    ['guide-step-management reorder delete', testStepReorderDelete],
   ];
   let scenarios = FULL_SCENARIOS;
   if (FOCUS === 'privacy') {
@@ -4063,8 +5799,12 @@ async function main() {
   } else if (FOCUS === 'ring') {
     // Diagnostic isolation: run the ring-contrast closure proof alone.
     scenarios = FULL_SCENARIOS.filter(([label]) => label === 'stage11 ring contrast');
+  } else if (FOCUS === 'guide-steps') {
+    scenarios = FULL_SCENARIOS.filter(([label]) => label.startsWith('guide-steps') || label.startsWith('guide-first'));
+  } else if (FOCUS === 'guide-step-management') {
+    scenarios = FULL_SCENARIOS.filter(([label]) => label.startsWith('guide-step-management'));
   } else if (FOCUS === 'guides-ui') {
-    scenarios = FULL_SCENARIOS.filter(([label]) => label.startsWith('guides-ui') || label === 'popup guides entry');
+    scenarios = FULL_SCENARIOS.filter(([label]) => label.startsWith('guides-ui') || label.startsWith('popup '));
   } else if (FOCUS === 'guide-idb') {
     scenarios = FULL_SCENARIOS.filter(([label]) => label === 'guide store idb');
   } else if (FOCUS === 'rect') {

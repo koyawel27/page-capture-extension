@@ -159,7 +159,9 @@ body {
 .btn:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
-.toggle-sidebar:focus-visible {
+.toggle-sidebar:focus-visible,
+.step-menu-button:focus-visible,
+.step-menu .step-menu-item:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -419,6 +421,408 @@ textarea {
   min-height: 240px;
 }
 
+/* Real step rows (M-G3 Slice A). The whole row is one selectable button. */
+.step-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--btn-border);
+  border-radius: 8px;
+  background: var(--btn-bg);
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.step-row:hover {
+  background: var(--btn-hover);
+}
+
+.step-row.is-selected {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--btn-bg));
+}
+
+.step-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.step-row.is-unavailable {
+  cursor: default;
+}
+
+.step-thumb {
+  width: 56px;
+  height: 36px;
+  flex: none;
+  object-fit: contain;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background:
+    repeating-linear-gradient(45deg, transparent 0 5px, color-mix(in srgb, var(--muted) 8%, transparent) 5px 10px),
+    var(--btn-hover);
+}
+
+.step-meta {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.step-num {
+  font-weight: 650;
+}
+
+.step-row-title {
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+/* Selected-step main render: fills the panel width, tall images stay
+   inspectable through the normal page scroll, never overflow horizontally. */
+.step-main-render {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--checker-a, #ffffff);
+}
+
+.step-main-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+/* Selected-step head: derived heading left, restrained ⋮ actions right. */
+.step-main-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.step-menu-wrap {
+  position: relative;
+  flex: none;
+}
+
+.step-menu-button {
+  padding: 4px 10px;
+  font-size: 16px;
+  line-height: 1.2;
+}
+
+.step-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 30;
+  display: grid;
+  gap: 2px;
+  min-width: 160px;
+  padding: 4px;
+  border: 1px solid var(--btn-border);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+}
+
+.step-menu[hidden] {
+  display: none;
+}
+
+.step-menu .step-menu-item {
+  justify-content: flex-start;
+  width: 100%;
+  border-color: transparent;
+  background: transparent;
+}
+
+.step-menu .step-menu-item:hover:not(:disabled) {
+  background: var(--btn-hover);
+}
+
+.step-menu-separator {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--btn-border);
+}
+
+.step-menu .step-menu-delete {
+  color: var(--error);
+}
+
+.step-menu .step-menu-delete:hover:not(:disabled) {
+  background: var(--error-bg);
+  border-color: var(--error);
+}
+
+/* Selected-step text editor (M-G3 Slice D). Title/instruction are optional;
+   the sidebar falls back to "Untitled step" for empty titles. Rhythm: the
+   head owns the 10px below it, so the title field adds none (Slice E §12). */
+.step-title-field {
+  margin-top: 0;
+}
+
+.step-instruction-field {
+  margin-top: 10px;
+}
+
+.step-title-input,
+.step-instruction-input {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  color: var(--fg);
+  background: var(--input-bg, var(--btn-bg));
+  border: 1px solid var(--btn-border);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+
+.step-instruction-input {
+  resize: vertical;
+  min-height: 64px;
+  line-height: 1.4;
+}
+
+/* Screenshot slot (Slice E §4): the stable shell's loading state. A restrained
+   shaded box — never the previous step's pixels — with the previous canvas
+   height reserved inline (min-height only, so tall/short captures still size
+   naturally once decoded). No animation project. */
+.step-shot-slot {
+  margin-top: 10px;
+}
+
+.step-shot-slot.is-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 200px;
+  padding: 16px;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  background: var(--btn-hover);
+}
+
+.step-shot-loading {
+  font-size: 13px;
+}
+
+.step-autosave-status {
+  margin: 6px 0 0;
+}
+
+.step-status-box {
+  margin-top: 8px;
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  border: 1px solid var(--error);
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+
+/* Step delete confirmation / failure (M-G3 Slice D; actions live in the ⋮ menu). */
+
+.step-danger-zone,
+.step-delete-error {
+  margin-top: 10px;
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  border: 1px solid var(--error);
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+
+.step-danger-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Sidebar reorder — dedicated Move handle (final M-G3 correction,
+   Google Keep-like split). The row container holds TWO sibling buttons,
+   never nested: a roomy 36px Move handle (the ONLY drag surface) plus the
+   select card. Card clicks only select; only the handle arms reorder.
+   Native image/text dragging is disabled so gestures never escape to the
+   browser's HTML5 drag. */
+.step-row-wrap {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+
+/* The VISIBLE grip stays compact; the INTERACTIVE hit area is the full
+   36px button around it (no visual bulk added to the sidebar). */
+.step-move-handle {
+  flex: none;
+  align-self: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 4px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.step-move-handle:hover {
+  background: var(--btn-hover);
+  border-color: var(--btn-border);
+}
+
+.step-move-handle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Six-dot affordance (2 cols x 3 rows) inside the roomy hit area. Small by
+   design — the button around it is the target, not these dots. */
+.step-move-handle .step-drag-grip {
+  flex: none;
+  width: 12px;
+  height: 21px;
+  border-radius: 4px;
+  background:
+    radial-gradient(circle, var(--muted) 1.2px, transparent 1.3px) center / 6px 7px repeat;
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.step-move-handle:hover .step-drag-grip {
+  opacity: 1;
+}
+
+.step-row-wrap .step-row {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.step-row-wrap .step-row img {
+  -webkit-user-drag: none;
+  pointer-events: none;
+}
+
+/* Direct-manipulation drag: the dragged wrap follows the pointer 1:1 via
+   its inline transform (NO transition — tracking must feel attached);
+   siblings glide one slot via a short transform transition (FLIP-style), so
+   the drop gap is visible before release. DOM order never changes
+   mid-gesture; elevation is a restrained shadow, never a wash-out. */
+.steps-sidebar .is-reordering {
+  user-select: none;
+}
+
+.steps-sidebar .is-reordering .step-row-wrap {
+  transition: transform 120ms ease;
+}
+
+.step-row-wrap.is-dragging {
+  position: relative;
+  z-index: 2;
+  transition: none;
+}
+
+.step-row-wrap.is-dragging .step-row {
+  border-color: var(--accent);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.22);
+}
+
+.step-row-wrap.is-dragging .step-move-handle {
+  cursor: grabbing;
+  background: var(--btn-hover);
+  border-color: var(--btn-border);
+}
+
+.steps-error {
+  margin: 8px 0 0;
+  color: var(--error);
+}
+
+/* Polite announcements (move/delete) for screen readers. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.step-instruction {
+  margin: 10px 0 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.render-unavailable {
+  border-left: 3px solid var(--error);
+}
+
+/* Capture Next Step / Active Guide Mode (M-G3 Slice B). */
+.steps-footer {
+  margin-top: 10px;
+  display: grid;
+  gap: 8px;
+}
+
+.steps-footer .capture-next {
+  width: 100%;
+}
+
+.active-guide-chip {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+}
+
+.active-guide-chip[hidden] {
+  display: none !important;
+}
+
+.switch-confirm {
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--notice-border);
+  border-radius: 8px;
+  background: var(--notice-bg);
+  color: var(--notice-fg);
+  font-size: 12px;
+}
+
+.switch-confirm[hidden] {
+  display: none !important;
+}
+
 /* ---- Full-page message card ------------------------------------------------ */
 
 .message-view {
@@ -502,5 +906,22 @@ textarea {
 
   .guide-actions {
     margin-left: auto;
+  }
+}
+
+/* Very narrow workspace (Slice E §13): the control row wraps instead of
+   overflowing — destructive action drops to its own trailing row. Sidebar,
+   cards, fields, menu, and screenshot already flow single-column here. */
+@media (max-width: 560px) {
+  .workspace-header {
+    grid-template-columns: auto auto 1fr;
+  }
+
+  .workspace-header .guide-actions {
+    grid-column: 1 / -1;
+  }
+
+  .step-menu {
+    min-width: 140px;
   }
 }
