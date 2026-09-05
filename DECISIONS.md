@@ -548,3 +548,17 @@ Append-only; never edit or delete an entry (supersede with a new entry instead).
   the session (hiding its Active Guide block) and leaves the registry for its
   own validation/staleness logic. Alternatives: clearing both together
   (rejected: destroys a valid tab registration and forces duplicate tabs).
+
+- **D046 — One shared Step revision protects Workspace text and screenshot
+  edits; concurrent saves collide via typed REVISION_CONFLICT, never merge.**
+  Both mutations advance the same optimistic-concurrency revision, so a stale
+  screenshot Save cannot silently overwrite a newer title/instruction save (or
+  vice versa). The saved-Step editor never retries or rebases silently: the
+  conflict banner keeps the unsaved session visible and offers only explicit
+  Reload saved version (dirty sessions confirm discard first, then adopt the
+  persisted document as a fresh history baseline) or Return to Guide
+  (discards unsaved edits, preserves persisted data). Source blobs stay
+  immutable throughout; no revision split and no schema migration in M-G4.
+  Alternatives: separate text/image revisions (rejected: permits silent
+  cross-surface overwrites); auto-merge or silent retry (rejected: hides data
+  loss from the owner).

@@ -353,3 +353,32 @@ test('createGuideWithStep failure leaves no guide, step, source, or thumbnail', 
   assert.equal((await store.listGuides()).length, 0);
   store.close();
 });
+
+test('M-G4 failed saveStepDocument leaves prior doc, thumb, and source untouched (conflict abort)', async () => {
+  const store = await freshStore();
+  const guide = await store.createGuide({ title: 'G' });
+  const shot = makeSourceBlob(1024);
+  const { step } = await store.addStep(guide.id, {
+    doc: makeDoc(), shot, width: 320, height: 240,
+    thumb: { thumb: makeSourceBlob(64), width: 32, height: 24 },
+  }, guide.revision);
+  // Another writer (e.g. Workspace text autosave) advances the shared Step
+  // revision first; the screenshot save still expects the stale revision.
+  const fresh = await store.updateStepText(step.id, { title: 'New title' }, step.revision);
+  const priorDoc = (await store.getStep(step.id)).doc;
+  const priorThumbBytes = new Uint8Array(await (await store.getThumbnail(step.id)).thumb.arrayBuffer());
+  await assert.rejects(
+    store.saveStepDocument(step.id, {
+      doc: serializeEditorDocument(makeDoc(300, 200)),
+      thumb: { thumb: makeSourceBlob(16), width: 16, height: 12 },
+    }, step.revision),
+    (error) => error.code === GUIDE_ERROR.REVISION_CONFLICT,
+  );
+  assert.deepEqual((await store.getStep(step.id)).doc, priorDoc);
+  assert.deepEqual(new Uint8Array(await (await store.getThumbnail(step.id)).thumb.arrayBuffer()), priorThumbBytes);
+  assert.equal((await store.getStep(step.id)).revision, fresh.revision);
+  const probeRequest = idb.open(GUIDE_DB_NAME);
+  await new Promise((resolve) => { probeRequest.onsuccess = resolve; });
+  assert.equal(probeRequest.result._data.get(GUIDE_STORES.SOURCES).putCounts.get(step.id), 1);
+  store.close();
+});

@@ -11,6 +11,8 @@
 // and would race); the registry intentionally never contains pixels or
 // guide data — only one tab id.
 
+import { buildWorkspaceUrl } from './guide-nav.js';
+
 const KEY = 'guide-registry:app-tab';
 
 function sessionArea() {
@@ -54,4 +56,35 @@ export async function clearAppTab(expectedTabId = null) {
   }
   const record = await getRegisteredAppTab();
   if (record?.tabId === expectedTabId) await store.remove(KEY);
+}
+
+/**
+ * Workspace return (M-G3 capture + M-G4 saved-Step flows): reuse/focus the
+ * registered Guide tab, else create the canonical Workspace route in a new
+ * tab. Resolves `{ returned, reused, url }`. Deps default to the live
+ * browser APIs; units inject fakes. Navigation failure rejects — callers
+ * show the saved-success fallback and never roll back persisted data.
+ */
+export async function returnToWorkspace(guideId, stepId, deps = {}) {
+  const {
+    tabs = chrome.tabs,
+    windows = chrome.windows,
+    registry = { getRegisteredAppTab, clearAppTab },
+    resolveUrl = (path) => chrome.runtime.getURL(path.replace(/^\//, '')),
+  } = deps;
+  const tabUrl = resolveUrl(buildWorkspaceUrl(guideId, stepId));
+  const record = await registry.getRegisteredAppTab().catch(() => null);
+  if (record) {
+    const tab = await tabs.get(record.tabId).catch(() => null);
+    if (tab) {
+      await tabs.update(record.tabId, { url: tabUrl, active: true });
+      if (typeof tab.windowId === 'number') {
+        await windows.update(tab.windowId, { focused: true }).catch(() => {});
+      }
+      return { returned: true, reused: true, url: tabUrl };
+    }
+    await registry.clearAppTab(record.tabId); // stale registration
+  }
+  await tabs.create({ url: tabUrl });
+  return { returned: true, reused: false, url: tabUrl };
 }

@@ -71,6 +71,11 @@
             <div id="guide-chooser" class="guide-chooser" role="dialog" aria-label="Add to Guide" hidden></div>
           </span>
         </div>
+
+        <div id="step-edit-controls" class="toolbar-group step-edit-controls" aria-label="Saved step actions" data-dirty="false" hidden>
+          <button id="btn-save-step-edit" class="btn btn-primary" title="Save screenshot changes to this step" disabled>Save Step</button>
+          <button id="btn-cancel-step-edit" class="btn" title="Cancel editing this saved step">Cancel</button>
+        </div>
       </div>
     </header>
 
@@ -80,6 +85,11 @@
     </section>
 
     <div id="truncated-note" class="notice" hidden></div>
+
+    <div id="step-edit-notice" class="step-edit-notice" hidden>
+      <p id="step-edit-notice-text" class="step-edit-notice-text" role="status"></p>
+      <div id="step-edit-notice-actions" class="step-edit-notice-actions"></div>
+    </div>
 
     <main id="viewport" class="viewport" tabindex="0">
       <div id="canvas-wrap" class="canvas-wrap">

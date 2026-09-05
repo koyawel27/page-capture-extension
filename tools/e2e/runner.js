@@ -4136,6 +4136,12 @@ function makeStepPaint(leftColor, rightColor) {
   return paint;
 }
 
+// Deterministic byte digest for source-immutability proofs (M-G4 Slice D).
+async function sha256Hex(bytes) {
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 async function testGuideStepsWorkspace() {
   const name = 'guide-steps: real steps render privacy-safe, selection/URL canonical, covers, reconciliation';
   const problems = [];
@@ -4330,6 +4336,1119 @@ async function testGuideStepsWorkspace() {
       const req = indexedDB.deleteDatabase('pagecapture-guides');
       req.onsuccess = req.onerror = req.onblocked = () => resolve();
     });
+  }
+  record(name, problems.length === 0, problems.join('; '));
+}
+
+/**
+ * Probe a saved-step boot iframe: resolves when the editor renders the
+ * persisted annotation, when a terminal error card shows, else null.
+ */
+function probeSavedStepBoot(iframe) {
+  const doc = iframe.contentDocument;
+  if (!doc) return null;
+  const messageView = doc.getElementById('message-view');
+  const messageTextElement = doc.getElementById('message-text');
+  if (!messageView || !messageTextElement) return null;
+  const overlayShown = getComputedStyle(messageView).display !== 'none';
+  const messageText = messageTextElement.textContent;
+  if (overlayShown && messageText !== 'Loading capture…') {
+    return { state: 'error', text: messageText };
+  }
+  const shot = doc.getElementById('shot');
+  const persistedMark = doc.querySelector('[data-annotation-id="rect-boot-1"]');
+  if (!overlayShown && shot && !shot.hidden && shot.complete && shot.naturalWidth > 0 && persistedMark) {
+    return { state: 'rendered', width: shot.naturalWidth, height: shot.naturalHeight };
+  }
+  return null;
+}
+
+async function testSavedStepEditBoot() {
+  const name = 'guide-step-edit roundtrip: workspace entry, save, cancel, isolation';
+  const problems = [];
+  await resetGuidesDatabase();
+  const docs = await import('../preview/editor-document.js');
+  const { generateThumbnail } = await import('../guide/thumbnails.js');
+  const session = await import('../guide/guide-session.js');
+  const UNKNOWN_ID = 'dddddddd-4444-4444-8444-444444444444';
+  // Boots a preview iframe and keeps it open for interaction (caller removes).
+  const bootPreview = async (query, probe) => {
+    const frame = document.createElement('iframe');
+    frame.src = chrome.runtime.getURL('src/preview/preview.html') + query;
+    frame.style.cssText = 'position:fixed;right:0;bottom:0;width:700px;height:520px;border:0;z-index:9999';
+    document.body.appendChild(frame);
+    const deadline = Date.now() + 15000;
+    let verdict = null;
+    while (Date.now() < deadline && !verdict) {
+      await sleep(100);
+      try {
+        verdict = probe(frame);
+      } catch {
+        // iframe not ready yet
+      }
+    }
+    return { frame, verdict };
+  };
+  // Finds a real extension tab view (iframes never appear here).
+  const findView = async (predicate, timeoutMs = 12000) => {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      await sleep(250);
+      let found = null;
+      try {
+        found = chrome.extension.getViews({ type: 'tab' }).find(predicate) ?? null;
+      } catch {
+        // harness not ready yet
+      }
+      if (found) return found;
+    }
+    return null;
+  };
+  const isEditorView = (stepId) => (view) => {
+    try {
+      return view.location.pathname === '/src/preview/preview.html' && (view.location.search || '').includes(`step=${stepId}`);
+    } catch {
+      return false;
+    }
+  };
+  const isWorkspaceView = (guideId) => (view) => {
+    try {
+      return view.location.pathname === '/src/guide/guide.html' && (view.location.search || '').includes(`guide=${guideId}`);
+    } catch {
+      return false;
+    }
+  };
+  // Draws a rectangle through real pointer events in a live editor view.
+  // Fractions are of the rendered IMAGE (shot), not the stage — the stage
+  // letterboxes around small sources, so stage fractions can fall outside.
+  const drawRectIn = async (view, x0, y0, x1, y1, pointerId) => {
+    const doc = view.document;
+    const overlay = doc.getElementById('editor-overlay');
+    const bounds = doc.getElementById('shot').getBoundingClientRect();
+    const pt = (x, y) => ({ x: bounds.left + bounds.width * x, y: bounds.top + bounds.height * y });
+    const pointer = (target, type, p) => target.dispatchEvent(new view.PointerEvent(type, {
+      bubbles: true, clientX: p.x, clientY: p.y, pointerId, button: 0,
+    }));
+    doc.getElementById('btn-rectangle').click();
+    pointer(overlay, 'pointerdown', pt(x0, y0));
+    pointer(overlay, 'pointermove', pt(x1, y1));
+    pointer(overlay, 'pointerup', pt(x1, y1));
+    await sleep(150);
+  };
+  const rectCountIn = (doc) => doc.querySelectorAll('.annotation-rectangle:not(.is-draft)').length;
+  let flushedRev = null;
+  let savedRev = null;
+  // Waits until a live editor view renders the shot plus persisted content.
+  const waitEditorRendered = (view, minRects = 1) => pollFor(() => {
+    try {
+      const shot = view.document.getElementById('shot');
+      return Boolean(shot && !shot.hidden && shot.complete && shot.naturalWidth > 0 && rectCountIn(view.document) >= minRects);
+    } catch {
+      return false;
+    }
+  }, 15000);
+  let captureTab = null;
+  let wsIframe = null;
+  try {
+    // Deterministic fixture through the REAL persistence API: guide B with one
+    // step (distinctive persisted rectangle), plus guide A for Active isolation.
+    let guide = null;
+    let step = null;
+    let guideA = null;
+    await withProbeStore(async (store) => {
+      guide = await store.createGuide({ title: 'Step edit boot' });
+      let doc = docs.createEditorDocument({ imageWidth: 64, imageHeight: 48 });
+      doc = { ...doc, annotations: [docs.createRectangleAnnotation({ id: 'rect-boot-1', x: 8, y: 8, width: 24, height: 16 }, doc)] };
+      const result = await seedStepFixture(generateThumbnail, store, guide.id, {
+        doc,
+        paint: makeStepPaint('#ffffff', '#000000'),
+        title: 'Boot step',
+      }, guide.revision);
+      guide = result.guide;
+      step = result.step;
+      guideA = await store.createGuide({ title: 'Other guide' });
+    });
+    await session.clearActiveGuide();
+    await session.setActiveGuide(guideA.id);
+    const snapshotState = () => withProbeStore(async (store) => {
+      const freshGuide = await store.getGuide(guide.id);
+      const freshStep = await store.getStep(step.id);
+      const source = await store.getSource(step.id);
+      const thumb = await store.getThumbnail(step.id).catch(() => null);
+      const sourceBytes = new Uint8Array(await source.shot.arrayBuffer());
+      const thumbBytes = thumb?.thumb ? new Uint8Array(await thumb.thumb.arrayBuffer()) : null;
+      return {
+        guideRevision: freshGuide.revision,
+        stepRevision: freshStep.revision,
+        order: freshGuide.stepOrder.join(','),
+        title: freshStep.title,
+        instruction: freshStep.instruction,
+        sourceDigest: await sha256Hex(sourceBytes),
+        sourceDims: `${source.width}x${source.height}`,
+        thumbDigest: thumbBytes ? await sha256Hex(thumbBytes) : null,
+        rectCount: (freshStep.doc?.annotations ?? []).filter((a) => a.type === 'rectangle').length,
+      };
+    });
+    const revisionsBefore = await snapshotState();
+
+    // Valid saved-step boot: persisted annotation renders at source dims.
+    const boot = await withPreviewIframe(`?guide=${guide.id}&step=${step.id}`, probeSavedStepBoot);
+    if (!boot) problems.push('saved-step boot never reached a terminal state (stuck loading)');
+    else if (boot.state !== 'rendered') problems.push(`saved-step boot failed: ${boot.text}`);
+    else if (boot.width !== 64 || boot.height !== 48) problems.push(`saved-step boot dims wrong: ${boot.width}x${boot.height}`);
+
+    // Boot is read-only: revisions and order unchanged after rendering.
+    const revisionsAfter = await snapshotState();
+    if (JSON.stringify(revisionsAfter) !== JSON.stringify(revisionsBefore)) {
+      problems.push(`boot mutated persisted state: ${JSON.stringify(revisionsBefore)} -> ${JSON.stringify(revisionsAfter)}`);
+    }
+
+    // Slice B interactive phase: action shell, tools, dirty, unload, export.
+    const interactive = await bootPreview(`?guide=${guide.id}&step=${step.id}`, probeSavedStepBoot);
+    try {
+      if (!interactive.verdict || interactive.verdict.state !== 'rendered') {
+        problems.push(`interactive saved-step boot failed: ${interactive.verdict?.text ?? 'stuck loading'}`);
+      } else {
+        const doc = interactive.frame.contentDocument;
+        const win = interactive.frame.contentWindow;
+        const visible = (id) => {
+          const element = doc.getElementById(id);
+          return Boolean(element && !element.hidden && element.getAttribute('aria-hidden') !== 'true' && getComputedStyle(element).display !== 'none');
+        };
+        // Saved-Step controls visible (Save honestly disabled); capture Guide
+        // actions absent; restrained context copy shown.
+        if (doc.getElementById('step-edit-controls').hidden) problems.push('step-edit controls not shown');
+        if (!doc.getElementById('btn-save-step-edit').disabled) problems.push('Save Step must start disabled while clean');
+        if (!visible('btn-cancel-step-edit')) problems.push('Cancel not visible');
+        if (!doc.getElementById('guide-controls').hidden) problems.push('capture guide-controls must stay hidden in saved-step mode');
+        if (visible('btn-save-step') || visible('btn-add-to-guide')) problems.push('Save as Step / Add to Guide must not appear in saved-step mode');
+        if ((doc.getElementById('guide-status').textContent ?? '') !== '') problems.push('Active Guide status must not render in saved-step mode');
+        if (!doc.getElementById('guide-chooser').hidden) problems.push('guide chooser must not appear in saved-step mode');
+        if (doc.getElementById('info-name').textContent !== 'Editing saved step') problems.push(`context copy wrong: ${JSON.stringify(doc.getElementById('info-name').textContent)}`);
+        if (doc.getElementById('step-edit-controls').dataset.dirty !== 'false') problems.push('fresh boot must be clean');
+        // Active Guide isolation: guide A stays active while editing B's step.
+        if ((await session.getActiveGuide())?.guideId !== guideA.id) problems.push('Active Guide changed merely by booting a saved-step editor');
+        // Every editor tool stays present (menus hold shape/privacy variants).
+        for (const id of ['btn-select', 'btn-shapes', 'btn-rectangle', 'btn-ellipse', 'btn-line', 'btn-arrow', 'btn-privacy', 'btn-blur', 'btn-pixelate', 'btn-redact', 'btn-highlight', 'btn-marker', 'btn-text', 'btn-focus', 'btn-crop', 'btn-undo', 'btn-redo', 'btn-delete-annotation', 'btn-copy', 'btn-download']) {
+          if (!doc.getElementById(id)) problems.push(`editor tool missing: ${id}`);
+        }
+        for (const id of ['btn-select', 'btn-shapes', 'btn-privacy', 'btn-highlight', 'btn-marker', 'btn-text', 'btn-focus', 'btn-crop', 'btn-copy', 'btn-download']) {
+          if (!visible(id)) problems.push(`editor tool not usable: ${id}`);
+        }
+        // Clean beforeunload: synthetic dispatch is not vetoed.
+        if (!win.dispatchEvent(new win.Event('beforeunload', { cancelable: true }))) problems.push('clean editor must not arm beforeunload');
+        // Real edit: draw a rectangle, observe dirty + armed unload.
+        const overlay = doc.getElementById('editor-overlay');
+        const stage = doc.getElementById('editor-stage');
+        const stageBounds = stage.getBoundingClientRect();
+        const point = (x, y) => ({ x: stageBounds.left + stageBounds.width * x, y: stageBounds.top + stageBounds.height * y });
+        const pointer = (target, type, pt, pointerId) => target.dispatchEvent(new win.PointerEvent(type, { bubbles: true, clientX: pt.x, clientY: pt.y, pointerId, button: 0 }));
+        doc.getElementById('btn-rectangle').click();
+        const start = point(0.55, 0.55);
+        const end = point(0.85, 0.8);
+        pointer(overlay, 'pointerdown', start, 41);
+        pointer(overlay, 'pointermove', end, 41);
+        pointer(overlay, 'pointerup', end, 41);
+        await sleep(120);
+        if (doc.querySelectorAll('.annotation-rectangle:not(.is-draft)').length !== 2) problems.push('drawn rectangle did not join the persisted annotation');
+        if (doc.getElementById('step-edit-controls').dataset.dirty !== 'true') problems.push('edit must mark the editor dirty');
+        if (doc.getElementById('btn-save-step-edit').disabled) problems.push('Save Step must enable once dirty');
+        if (win.dispatchEvent(new win.Event('beforeunload', { cancelable: true }))) problems.push('dirty editor must arm beforeunload');
+        // Copy + Download operate on memory state and persist nothing.
+        try { doc.getElementById('btn-copy').click(); } catch { /* clipboard may deny headless copy; revision proof below is what matters */ }
+        try { doc.getElementById('btn-download').click(); } catch { /* download plumbing is capture-proven; revision proof below is what matters */ }
+        await sleep(120);
+        if (doc.getElementById('step-edit-controls').dataset.dirty !== 'true') problems.push('Copy/Download must not alter dirty state');
+        const midState = await snapshotState();
+        if (JSON.stringify(midState) !== JSON.stringify(revisionsBefore)) problems.push(`edit/export mutated persisted state: ${JSON.stringify(midState)}`);
+        // Undo exactly to baseline returns clean and disarms unload; redo dirties.
+        doc.getElementById('btn-undo').click();
+        await sleep(120);
+        if (doc.querySelectorAll('.annotation-rectangle:not(.is-draft)').length !== 1) problems.push('undo did not restore the persisted annotation set');
+        if (doc.getElementById('step-edit-controls').dataset.dirty !== 'false') problems.push('undo to baseline must return clean');
+        if (!win.dispatchEvent(new win.Event('beforeunload', { cancelable: true }))) problems.push('undo to baseline must disarm beforeunload');
+        doc.getElementById('btn-redo').click();
+        await sleep(120);
+        if (doc.getElementById('step-edit-controls').dataset.dirty !== 'true') problems.push('redo must dirty again');
+        doc.getElementById('btn-undo').click();
+        await sleep(120);
+        // Slice-B iframe interaction wrote nothing (save navigation is
+        // roundtrip-covered below with real tabs).
+        const finalState = await snapshotState();
+        if (JSON.stringify(finalState) !== JSON.stringify(revisionsBefore)) problems.push(`Slice-B interaction mutated persisted state: ${JSON.stringify(finalState)}`);
+        if ((await session.getActiveGuide())?.guideId !== guideA.id) problems.push('Active Guide changed during saved-step interaction');
+      }
+    } finally {
+      interactive.frame.remove();
+    }
+
+    // ---- Slice C roundtrip with real tabs ----
+    // A. Workspace entry: ⋮ → Edit Screenshot (flush-first) opens an editor tab.
+    wsIframe = openExtensionPageIframe('src/guide/guide.html', `?guide=${guide.id}&step=${step.id}`);
+    await waitForGuideView(wsIframe, 10000, 'workspace');
+    const openEditorFrom = async (wsDocument, wsWindow) => {
+      const menuReady = await pollFor(() => {
+        try {
+          return Boolean(wsDocument.querySelector('.step-menu-button'));
+        } catch {
+          return false;
+        }
+      }, 8000);
+      if (!menuReady) {
+        problems.push('workspace ⋮ menu did not render');
+        return null;
+      }
+      const items = [...wsDocument.querySelectorAll('.step-menu-item')].map((b) => b.textContent);
+      if (items[0] !== 'Edit Screenshot') problems.push(`⋮ menu hierarchy wrong: ${JSON.stringify(items)}`);
+      wsDocument.querySelector('.step-menu-button').click();
+      await sleep(150);
+      const editItem = [...wsDocument.querySelectorAll('.step-menu-item')].find((b) => b.textContent === 'Edit Screenshot');
+      if (!editItem || editItem.closest('.step-menu')?.hidden !== false) {
+        problems.push('Edit Screenshot menu item did not open');
+        return null;
+      }
+      editItem.click();
+      return findView(isEditorView(step.id), 15000);
+    };
+    const KNOWN_TITLE = 'Roundtrip screenshot title';
+    const KNOWN_INSTRUCTION = 'First do this.\nThen do that.';
+    {
+      const wsDoc = wsIframe.contentDocument;
+      const wsWin = wsIframe.contentWindow;
+      const inputsReady = await pollFor(() => {
+        try {
+          return Boolean(wsDoc.getElementById('workspace-step-title') && wsDoc.getElementById('workspace-step-instruction'));
+        } catch {
+          return false;
+        }
+      }, 8000);
+      if (!inputsReady) {
+        problems.push('workspace step text inputs missing');
+        return;
+      }
+      const titleInput = wsDoc.getElementById('workspace-step-title');
+      const instructionInput = wsDoc.getElementById('workspace-step-instruction');
+      // Type and IMMEDIATELY open the editor: flush-on-open must persist this.
+      titleInput.value = KNOWN_TITLE;
+      titleInput.dispatchEvent(new wsWin.Event('input', { bubbles: true }));
+      instructionInput.value = KNOWN_INSTRUCTION;
+      instructionInput.dispatchEvent(new wsWin.Event('input', { bubbles: true }));
+    }
+    let editorView = await openEditorFrom(wsIframe.contentDocument, wsIframe.contentWindow);
+    if (!editorView) {
+      problems.push('Edit Screenshot did not open an editor tab');
+    } else if (!wsIframe.contentDocument?.defaultView) {
+      problems.push('Workspace did not remain open behind the editor tab');
+    } else {
+      const booted = await pollFor(() => {
+        try {
+          const shot = editorView.document.getElementById('shot');
+          return Boolean(shot && !shot.hidden && shot.complete && shot.naturalWidth > 0 && editorView.document.querySelector('[data-annotation-id="rect-boot-1"]'));
+        } catch {
+          return false;
+        }
+      }, 15000);
+      if (!booted) problems.push('editor tab did not render persisted content');
+      else {
+        // Flush proof: typed text persisted despite zero debounce wait.
+        const stored = await withProbeStore(async (store) => store.getStep(step.id));
+        if (stored.title !== KNOWN_TITLE) problems.push(`flush-on-open lost title: ${JSON.stringify(stored.title)}`);
+        if (stored.instruction !== KNOWN_INSTRUCTION) problems.push(`flush-on-open lost instruction: ${JSON.stringify(stored.instruction)}`);
+        if ((await session.getActiveGuide())?.guideId !== guideA.id) problems.push('Active Guide changed by opening the editor');
+      }
+    }
+
+    // B. Save: export (no persist) → edit → Save → canonical Workspace return.
+    let savedThumbDigest = null;
+    if (editorView) {
+      const editorDoc = editorView.document;
+      try { editorDoc.getElementById('btn-copy').click(); } catch { /* headless clipboard may deny; revision proof below rules */ }
+      try { editorDoc.getElementById('btn-download').click(); } catch { /* export plumbing is capture-proven */ }
+      await sleep(100);
+      // The flush-on-open is one legitimate revision write ahead of seeding.
+      flushedRev = revisionsBefore.stepRevision + 1;
+      const preSave = await snapshotState();
+      const preSaveExpected = { ...revisionsBefore, stepRevision: flushedRev, title: KNOWN_TITLE, instruction: KNOWN_INSTRUCTION, thumbDigest: null };
+      if (JSON.stringify({ ...preSave, thumbDigest: null }) !== JSON.stringify(preSaveExpected)) {
+        problems.push('export or boot mutated persisted state before Save');
+      }
+      await drawRectIn(editorView, 0.55, 0.55, 0.85, 0.8, 61);
+      if (rectCountIn(editorDoc) !== 2) problems.push('save-flow draw did not add a rectangle');
+      const saveBtn = editorDoc.getElementById('btn-save-step-edit');
+      if (saveBtn.disabled) problems.push('Save Step must enable once dirty');
+      else saveBtn.click();
+      const wsView = await findView(isWorkspaceView(guide.id), 15000);
+      if (!wsView) {
+        problems.push('Save did not return to a Workspace tab');
+      } else {
+        const viewUrl = new URL(wsView.location.href);
+        if (viewUrl.pathname !== '/src/guide/guide.html') problems.push(`returned workspace path not canonical: ${viewUrl.pathname}`);
+        if (viewUrl.searchParams.get('guide') !== guide.id || viewUrl.searchParams.get('step') !== step.id) {
+          problems.push(`returned workspace route wrong: ${viewUrl.search}`);
+        }
+        const selectedReady = await pollFor(() => {
+          try {
+            return Boolean(wsView.document.querySelector('#steps-sidebar .step-row.is-selected'));
+          } catch {
+            return false;
+          }
+        }, 8000);
+        if (!selectedReady) problems.push('returned workspace did not select the saved step');
+        const postSave = await snapshotState();
+        savedRev = flushedRev + 1;
+        if (postSave.stepRevision !== savedRev) problems.push(`Step revision must advance by exactly one on Save: ${flushedRev} -> ${postSave.stepRevision}`);
+        if (postSave.guideRevision !== revisionsBefore.guideRevision) problems.push('Guide revision must not advance on screenshot save');
+        if (postSave.order !== revisionsBefore.order) problems.push('Guide step order must not change on screenshot save');
+        if (postSave.title !== KNOWN_TITLE || postSave.instruction !== KNOWN_INSTRUCTION) {
+          problems.push(`title/instruction changed by screenshot save: ${JSON.stringify(postSave.title)} / ${JSON.stringify(postSave.instruction)}`);
+        }
+        if (postSave.sourceDigest !== revisionsBefore.sourceDigest || postSave.sourceDims !== revisionsBefore.sourceDims) {
+          problems.push('source identity changed by screenshot save');
+        }
+        if (postSave.rectCount !== 2) problems.push(`saved semantic document lacks the drawn edit: ${postSave.rectCount} rectangles`);
+        if (postSave.thumbDigest === revisionsBefore.thumbDigest) problems.push('thumbnail did not regenerate from the saved document');
+        savedThumbDigest = postSave.thumbDigest;
+        if ((await session.getActiveGuide())?.guideId !== guideA.id) problems.push('Active Guide changed by Save');
+        // F5: the saved visual edit persists across reload.
+        wsView.location.reload();
+        const reloaded = await findView(isWorkspaceView(guide.id), 15000);
+        if (!reloaded) problems.push('Workspace did not survive reload after Save');
+        else {
+          const reselected = await pollFor(() => {
+            try {
+              return Boolean(reloaded.document.querySelector('#steps-sidebar .step-row.is-selected'));
+            } catch {
+              return false;
+            }
+          }, 8000);
+          if (!reselected) problems.push('reloaded workspace lost the saved-step selection');
+          const afterReload = await snapshotState();
+          if (afterReload.rectCount !== 2 || afterReload.stepRevision !== postSave.stepRevision) {
+            problems.push('saved edit did not persist across reload');
+          }
+        }
+      }
+    }
+
+    // C. Cancel dirty: reject stays, confirm returns with zero writes.
+    let wsLive = await findView(isWorkspaceView(guide.id), 8000);
+    if (!wsLive) problems.push('no live Workspace view for the Cancel phase');
+    else {
+      const editorAgain = await openEditorFrom(wsLive.document, wsLive);
+      if (!editorAgain) problems.push('second Edit Screenshot did not open an editor tab');
+      else if (!(await waitEditorRendered(editorAgain, 2))) problems.push('second editor tab did not render the saved document');
+      else {
+        await drawRectIn(editorAgain, 0.55, 0.55, 0.85, 0.8, 62);
+        if (rectCountIn(editorAgain.document) !== 3) problems.push('cancel-flow draw did not add a third rectangle');
+        editorAgain.confirm = () => false;
+        editorAgain.document.getElementById('btn-cancel-step-edit').click();
+        await sleep(500);
+        const stillThere = await findView(isEditorView(step.id), 3000);
+        if (!stillThere) problems.push('rejecting discard must stay in the editor');
+        else if (rectCountIn(stillThere.document) !== 3) problems.push('rejected Cancel lost in-memory edits');
+        const afterReject = await snapshotState();
+        if (afterReject.stepRevision !== savedRev) problems.push('rejected Cancel mutated the step revision');
+        editorAgain.confirm = () => true;
+        editorAgain.document.getElementById('btn-cancel-step-edit').click();
+        const backToWorkspace = await findView(isWorkspaceView(guide.id), 15000);
+        if (!backToWorkspace) problems.push('confirmed Cancel did not return to the Workspace');
+        else {
+          const afterDiscard = await snapshotState();
+          if (afterDiscard.rectCount !== 2) problems.push('confirmed Cancel persisted the discarded edit');
+          if (afterDiscard.thumbDigest !== savedThumbDigest) problems.push('confirmed Cancel regenerated the thumbnail');
+          if (afterDiscard.stepRevision !== savedRev) problems.push('confirmed Cancel mutated the step revision');
+          if (afterDiscard.sourceDigest !== revisionsBefore.sourceDigest) problems.push('confirmed Cancel touched the source');
+        }
+      }
+    }
+
+    // D. Clean Cancel: no edit, no confirm, straight return.
+    wsLive = await findView(isWorkspaceView(guide.id), 8000);
+    if (!wsLive) problems.push('no live Workspace view for the clean-Cancel phase');
+    else {
+      const editorClean = await openEditorFrom(wsLive.document, wsLive);
+      if (!editorClean) problems.push('third Edit Screenshot did not open an editor tab');
+      else if (!(await waitEditorRendered(editorClean, 2))) problems.push('third editor tab did not render the saved document');
+      else {
+        editorClean.confirm = () => { throw new Error('confirm must not run while clean'); };
+        editorClean.document.getElementById('btn-cancel-step-edit').click();
+        const backAgain = await findView(isWorkspaceView(guide.id), 15000);
+        if (!backAgain) problems.push('clean Cancel did not return to the Workspace');
+        const afterClean = await snapshotState();
+        if (afterClean.stepRevision !== savedRev) problems.push('clean Cancel mutated the step revision');
+      }
+    }
+    if ((await session.getActiveGuide())?.guideId !== guideA.id) problems.push('Active Guide changed during the roundtrip');
+
+    // Invalid contexts land on bounded error cards, never the editor.
+    const invalidCases = [
+      [`?id=capture-token&guide=${guide.id}&step=${step.id}`, 'This editor link is invalid.'],
+      [`?guide=${guide.id}`, 'This editor link is invalid.'],
+      [`?step=${step.id}`, 'This editor link is invalid.'],
+      [`?guide=${guide.id}&step=${UNKNOWN_ID}`, 'This step is unavailable.'],
+      [`?guide=${UNKNOWN_ID}&step=${step.id}`, 'This guide no longer exists.'],
+    ];
+    for (const [query, expectedText] of invalidCases) {
+      const verdict = await withPreviewIframe(query, probePreview);
+      if (!verdict) problems.push(`invalid boot ${query} never reached a terminal state`);
+      else if (verdict.state !== 'error') problems.push(`invalid boot ${query} rendered the editor instead of failing`);
+      else if (verdict.text !== expectedText) problems.push(`invalid boot ${query} message wrong: ${JSON.stringify(verdict.text)}`);
+    }
+    // Capture-mode negative: the normal editor shows M-G3 Guide actions and
+    // never the saved-Step controls.
+    const captured = await captureFixture('visible', 'short.html');
+    captureTab = captured.tab;
+    if (!captured.done.ok) {
+      problems.push(`capture failed: ${captured.done.code}`);
+    } else {
+      const capBoot = await bootPreview(`?id=${encodeURIComponent(captured.done.captureId)}`, probePreview);
+      try {
+        if (!capBoot.verdict || capBoot.verdict.state !== 'rendered') {
+          problems.push(`capture boot failed: ${capBoot.verdict?.text ?? 'stuck loading'}`);
+        } else {
+          const capDoc = capBoot.frame.contentDocument;
+          if (!capDoc.getElementById('step-edit-controls').hidden) problems.push('saved-Step controls must not appear in capture mode');
+          if (!capDoc.getElementById('btn-save-step-edit').disabled) problems.push('Save Step must not enable in capture mode');
+          if (capDoc.getElementById('guide-controls').hidden) problems.push('capture mode must keep its M-G3 Guide actions');
+        }
+      } finally {
+        capBoot.frame.remove();
+      }
+    }
+  } catch (err) {
+    problems.push(`exception: ${err?.message ?? err}`);
+  } finally {
+    if (captureTab) await chrome.tabs.remove(captureTab.id).catch(() => {});
+    wsIframe?.remove();
+    await session.clearActiveGuide();
+    await new Promise((resolve) => {
+      const req = indexedDB.deleteDatabase('pagecapture-guides');
+      req.onsuccess = req.onerror = req.onblocked = () => resolve();
+    });
+    // Real editor/workspace tabs self-close on return; sweep stragglers so
+    // later scenarios start clean (runner page itself is excluded).
+    await closeExtensionTabs().catch(() => {});
+  }
+  record(name, problems.length === 0, problems.join('; '));
+}
+
+async function testSavedStepEditConflict() {
+  const name = 'guide-step-edit conflict: shared-revision race, banner, reload, return';
+  const problems = [];
+  await resetGuidesDatabase();
+  const docs = await import('../preview/editor-document.js');
+  const { generateThumbnail } = await import('../guide/thumbnails.js');
+  const session = await import('../guide/guide-session.js');
+  const findView = async (predicate, timeoutMs = 12000) => {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      await sleep(250);
+      let found = null;
+      try {
+        found = chrome.extension.getViews({ type: 'tab' }).find(predicate) ?? null;
+      } catch {
+        // harness not ready yet
+      }
+      if (found) return found;
+    }
+    return null;
+  };
+  const isEditorView = (stepId) => (view) => {
+    try {
+      return view.location.pathname === '/src/preview/preview.html' && (view.location.search || '').includes(`step=${stepId}`);
+    } catch {
+      return false;
+    }
+  };
+  const isWorkspaceView = (guideId) => (view) => {
+    try {
+      return view.location.pathname === '/src/guide/guide.html' && (view.location.search || '').includes(`guide=${guideId}`);
+    } catch {
+      return false;
+    }
+  };
+  const drawRectIn = async (view, x0, y0, x1, y1, pointerId) => {
+    const doc = view.document;
+    const overlay = doc.getElementById('editor-overlay');
+    const bounds = doc.getElementById('shot').getBoundingClientRect();
+    const pt = (x, y) => ({ x: bounds.left + bounds.width * x, y: bounds.top + bounds.height * y });
+    const pointer = (target, type, p) => target.dispatchEvent(new view.PointerEvent(type, {
+      bubbles: true, clientX: p.x, clientY: p.y, pointerId, button: 0,
+    }));
+    doc.getElementById('btn-rectangle').click();
+    pointer(overlay, 'pointerdown', pt(x0, y0));
+    pointer(overlay, 'pointermove', pt(x1, y1));
+    pointer(overlay, 'pointerup', pt(x1, y1));
+    await sleep(150);
+  };
+  const rectCountIn = (doc) => doc.querySelectorAll('.annotation-rectangle:not(.is-draft)').length;
+  // pollFor() does not await async predicates — revision waits need an
+  // explicit async loop.
+  const waitSharedRevision = async (want, timeoutMs = 8000) => {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      await sleep(150);
+      try {
+        if ((await snapshot(guide.id, step.id)).stepRevision === want) return true;
+      } catch {
+        // store not ready yet
+      }
+    }
+    return false;
+  };
+  const snapshot = (guideId, stepId) => withProbeStore(async (store) => {
+    const freshGuide = await store.getGuide(guideId);
+    const freshStep = await store.getStep(stepId);
+    const source = await store.getSource(stepId);
+    return {
+      guideRevision: freshGuide.revision,
+      stepRevision: freshStep.revision,
+      title: freshStep.title,
+      instruction: freshStep.instruction,
+      sourceDigest: await sha256Hex(new Uint8Array(await source.shot.arrayBuffer())),
+      rectCount: (freshStep.doc?.annotations ?? []).filter((a) => a.type === 'rectangle').length,
+    };
+  });
+  let wsIframe = null;
+  let guide = null;
+  let step = null;
+  let guideA = null;
+  try {
+    // Guide B step at revision N; Guide A active throughout.
+    await withProbeStore(async (store) => {
+      guide = await store.createGuide({ title: 'Conflict guide' });
+      let doc = docs.createEditorDocument({ imageWidth: 64, imageHeight: 48 });
+      doc = { ...doc, annotations: [docs.createRectangleAnnotation({ id: 'rect-seed-1', x: 8, y: 8, width: 24, height: 16 }, doc)] };
+      const result = await seedStepFixture(generateThumbnail, store, guide.id, {
+        doc,
+        paint: makeStepPaint('#ffffff', '#000000'),
+        title: 'Conflict step',
+        instruction: 'Original instruction',
+      }, guide.revision);
+      guide = result.guide;
+      step = result.step;
+      guideA = await store.createGuide({ title: 'Other guide' });
+    });
+    await session.clearActiveGuide();
+    await session.setActiveGuide(guideA.id);
+    const seedState = await snapshot(guide.id, step.id);
+
+    // Workspace iframe for editor entry (text-side race is store-layer).
+    wsIframe = openExtensionPageIframe('src/guide/guide.html', `?guide=${guide.id}&step=${step.id}`);
+    await waitForGuideView(wsIframe, 10000, 'workspace');
+    const wsDoc = () => wsIframe.contentDocument;
+    const wsWin = () => wsIframe.contentWindow;
+    const openEditor = async () => {
+      const ready = await pollFor(() => {
+        try {
+          return Boolean(wsDoc().querySelector('.step-menu-button'));
+        } catch {
+          return false;
+        }
+      }, 8000);
+      if (!ready) {
+        problems.push('workspace ⋮ menu did not render');
+        return null;
+      }
+      wsDoc().querySelector('.step-menu-button').click();
+      await sleep(150);
+      const editItem = [...wsDoc().querySelectorAll('.step-menu-item')].find((b) => b.textContent === 'Edit Screenshot');
+      if (!editItem) {
+        problems.push('Edit Screenshot missing');
+        return null;
+      }
+      editItem.click();
+      return findView(isEditorView(step.id), 15000);
+    };
+    const bumpTitle = async (value, wantRevision) => {
+      // Deterministic shared-revision race at the store layer: the Workspace
+      // text path itself is proven by the roundtrip flush proof and the
+      // step-management suites; here the subject is the conflict machinery,
+      // which only needs a genuine concurrent text write behind the editor.
+      const current = await snapshot(guide.id, step.id);
+      await withProbeStore(async (store) => {
+        await store.updateStepText(step.id, { title: value }, current.stepRevision);
+      });
+      return waitSharedRevision(wantRevision);
+    };
+
+    // Editor opens at revision N; screenshot edit makes it dirty.
+    const editorView = await openEditor();
+    if (!editorView) {
+      problems.push('conflict-flow editor did not open');
+      return;
+    }
+    const rendered = await pollFor(() => {
+      try {
+        const shot = editorView.document.getElementById('shot');
+        return Boolean(shot && !shot.hidden && shot.complete && shot.naturalWidth > 0 && rectCountIn(editorView.document) >= 1);
+      } catch {
+        return false;
+      }
+    }, 15000);
+    if (!rendered) {
+      problems.push('conflict-flow editor did not render');
+      return;
+    }
+    await drawRectIn(editorView, 0.55, 0.55, 0.85, 0.8, 71);
+    if (rectCountIn(editorView.document) !== 2) problems.push('conflict-flow draw failed');
+
+    // Workspace text edit advances the SHARED revision N → N+1 behind the editor.
+    if (!(await bumpTitle('Conflict title v2', seedState.stepRevision + 1))) {
+      problems.push('workspace text write did not advance the shared revision');
+    }
+
+    // Save now conflicts: exact banner, edits visible, nothing persisted.
+    editorView.document.getElementById('btn-save-step-edit').click();
+    const conflicted = await pollFor(() => {
+      try {
+        return !editorView.document.getElementById('step-edit-notice')?.hidden;
+      } catch {
+        return false;
+      }
+    }, 8000);
+    if (!conflicted) problems.push('conflict banner did not appear');
+    else {
+      const notice = editorView.document.getElementById('step-edit-notice');
+      const noticeCopy = editorView.document.getElementById('step-edit-notice-text')?.textContent;
+      if (noticeCopy !== 'This step changed elsewhere. Your screenshot edits have not been saved.') {
+        problems.push(`conflict copy wrong: ${JSON.stringify(noticeCopy)}`);
+      }
+      for (const label of ['Reload saved version', 'Return to Guide', 'Dismiss']) {
+        if (![...notice.querySelectorAll('button')].some((b) => b.textContent === label)) problems.push(`conflict action missing: ${label}`);
+      }
+      // Edits remain VISIBLE (non-covering bar): canvas + both rects on screen.
+      const shot = editorView.document.getElementById('shot');
+      if (shot.hidden || rectCountIn(editorView.document) !== 2) problems.push('conflict hid the unsaved edits');
+      if (editorView.document.getElementById('step-edit-controls').dataset.dirty !== 'true') problems.push('conflict must keep the session dirty');
+      if (editorView.document.getElementById('btn-save-step-edit').disabled) problems.push('Save must stay available after conflict');
+    }
+    const afterConflict = await snapshot(guide.id, step.id);
+    if (afterConflict.stepRevision !== seedState.stepRevision + 1) problems.push('conflict changed the step revision');
+    if (afterConflict.title !== 'Conflict title v2') problems.push('conflict overwrote the newer Workspace title');
+    if (afterConflict.rectCount !== 1) problems.push('conflict persisted screenshot edits');
+    if (afterConflict.sourceDigest !== seedState.sourceDigest) problems.push('conflict touched the source');
+    // Copy/Download stay usable on the unsaved state without resolving anything.
+    try { editorView.document.getElementById('btn-copy').click(); } catch { /* headless clipboard may deny */ }
+    try { editorView.document.getElementById('btn-download').click(); } catch { /* export plumbing is capture-proven */ }
+    await sleep(100);
+    if ((await snapshot(guide.id, step.id)).stepRevision !== afterConflict.stepRevision) problems.push('export during conflict mutated revision');
+
+    // Dismiss keeps editing; another stale Save conflicts again (no rebase).
+    editorView.document.querySelector('#step-edit-notice [data-notice-action="dismiss"]')?.click();
+    await sleep(100);
+    if (!editorView.document.getElementById('step-edit-notice')?.hidden) problems.push('dismiss did not hide the banner');
+    if (rectCountIn(editorView.document) !== 2) problems.push('dismiss lost the session');
+    editorView.document.getElementById('btn-save-step-edit').click();
+    const conflictAgain = await pollFor(() => {
+      try {
+        const notice = editorView.document.getElementById('step-edit-notice');
+        return Boolean(notice && !notice.hidden && notice.textContent.includes('changed elsewhere'));
+      } catch {
+        return false;
+      }
+    }, 8000);
+    if (!conflictAgain) problems.push('second stale Save did not conflict again');
+
+    // Reload saved version with discard confirm: fresh N+1 session.
+    editorView.confirm = () => true;
+    editorView.document.querySelector('#step-edit-notice [data-notice-action="reload-saved"]')?.click();
+    const reloaded = await pollFor(() => {
+      try {
+        return rectCountIn(editorView.document) === 1 && editorView.document.getElementById('step-edit-controls').dataset.dirty === 'false';
+      } catch {
+        return false;
+      }
+    }, 10000);
+    if (!reloaded) problems.push('Reload saved version did not reset to the persisted document');
+    else {
+      if (!editorView.document.getElementById('step-edit-notice')?.hidden) problems.push('reload must clear the banner');
+      if (!editorView.document.getElementById('btn-save-step-edit').disabled) problems.push('Save must disable until another edit after reload');
+      if (editorView.document.querySelectorAll('.annotation-rectangle:not(.is-draft)[data-annotation-id="rect-seed-1"]').length !== 1) {
+        problems.push('reload lost the persisted annotation identity');
+      }
+      // New edit saves cleanly on the adopted revision N+1 → N+2.
+      await drawRectIn(editorView, 0.55, 0.55, 0.85, 0.8, 72);
+      editorView.document.getElementById('btn-save-step-edit').click();
+      const wsView = await findView(isWorkspaceView(guide.id), 15000);
+      if (!wsView) problems.push('post-reload Save did not return to the Workspace');
+      else {
+        const afterResave = await snapshot(guide.id, step.id);
+        if (afterResave.stepRevision !== seedState.stepRevision + 2) problems.push(`resave must advance N+1 → N+2, got ${afterResave.stepRevision}`);
+        if (afterResave.title !== 'Conflict title v2') problems.push('resave overwrote the Workspace title');
+        if (afterResave.rectCount !== 2) problems.push('resave lost the new screenshot edit');
+        if ((await session.getActiveGuide())?.guideId !== guideA.id) problems.push('Active Guide changed across conflict+reload+save');
+      }
+    }
+
+    // Return to Guide from a fresh conflict (dirty confirm path included).
+    const wsLive = await findView(isWorkspaceView(guide.id), 8000);
+    if (!wsLive) problems.push('no live Workspace for the return-from-conflict phase');
+    else {
+      wsLive.document.querySelector('.step-menu-button')?.click();
+      await sleep(150);
+      const editItem = [...wsLive.document.querySelectorAll('.step-menu-item')].find((b) => b.textContent === 'Edit Screenshot');
+      if (!editItem) problems.push('Edit Screenshot missing for return phase');
+      else {
+        editItem.click();
+        const editor2 = await findView(isEditorView(step.id), 15000);
+        if (!editor2) problems.push('return-phase editor did not open');
+        else {
+          const ready2 = await pollFor(() => {
+            try {
+              return rectCountIn(editor2.document) >= 2;
+            } catch {
+              return false;
+            }
+          }, 15000);
+          if (!ready2) problems.push('return-phase editor did not render');
+          else {
+            await drawRectIn(editor2, 0.55, 0.55, 0.85, 0.8, 73);
+            // Second text write behind the open editor (store-layer race).
+            const bumped = await bumpTitle('Conflict title v3', seedState.stepRevision + 3);
+            if (!bumped) problems.push('second title bump did not advance the revision');
+            editor2.document.getElementById('btn-save-step-edit').click();
+            const conflict2 = await pollFor(() => {
+              try {
+                return !editor2.document.getElementById('step-edit-notice')?.hidden;
+              } catch {
+                return false;
+              }
+            }, 8000);
+            if (!conflict2) problems.push('second conflict banner did not appear');
+            else {
+              // Reject the discard confirm first: stay put, nothing written.
+              editor2.confirm = () => false;
+              editor2.document.querySelector('#step-edit-notice [data-notice-action="return-guide"]')?.click();
+              await sleep(500);
+              const stillThere = await findView(isEditorView(step.id), 3000);
+              if (!stillThere) problems.push('rejecting Return-to-Guide discard must stay in the editor');
+              // Confirm: return with zero writes, newer title intact.
+              editor2.confirm = () => true;
+              editor2.document.querySelector('#step-edit-notice [data-notice-action="return-guide"]')?.click();
+              const backToWorkspace = await findView(isWorkspaceView(guide.id), 15000);
+              if (!backToWorkspace) problems.push('Return to Guide did not reach the Workspace');
+              else {
+                const viewUrl = new URL(backToWorkspace.location.href);
+                if (viewUrl.searchParams.get('step') !== step.id) problems.push('Return to Guide lost the step route');
+                const finalState = await snapshot(guide.id, step.id);
+                if (finalState.stepRevision !== seedState.stepRevision + 3) problems.push('Return to Guide mutated the revision');
+                if (finalState.rectCount !== 2) problems.push('Return to Guide persisted the discarded edit');
+                if (finalState.title !== 'Conflict title v3') problems.push('Return to Guide lost the newer title');
+                if (finalState.sourceDigest !== seedState.sourceDigest) problems.push('Return to Guide touched the source');
+              }
+            }
+          }
+        }
+      }
+    }
+    if ((await session.getActiveGuide())?.guideId !== guideA.id) problems.push('Active Guide changed during conflict flows');
+  } catch (err) {
+    problems.push(`exception: ${err?.message ?? err}`);
+  } finally {
+    wsIframe?.remove();
+    await session.clearActiveGuide();
+    await new Promise((resolve) => {
+      const req = indexedDB.deleteDatabase('pagecapture-guides');
+      req.onsuccess = req.onerror = req.onblocked = () => resolve();
+    });
+    await closeExtensionTabs().catch(() => {});
+  }
+  record(name, problems.length === 0, problems.join('; '));
+}
+
+async function testSavedStepEditPrivacy() {
+  const name = 'guide-step-edit privacy: redact/blur/pixelate/focus survive the roundtrip';
+  const problems = [];
+  await resetGuidesDatabase();
+  const docs = await import('../preview/editor-document.js');
+  const { generateThumbnail } = await import('../guide/thumbnails.js');
+  const W = 320;
+  const H = 240;
+  let wsIframe = null;
+  try {
+    // Fixture with the full privacy set over a white/black source.
+    let guide = null;
+    let step = null;
+    await withProbeStore(async (store) => {
+      guide = await store.createGuide({ title: 'Privacy guide' });
+      let doc = docs.createEditorDocument({ imageWidth: W, imageHeight: H });
+      doc = docs.withAddedAnnotation(doc, docs.createBlurAnnotation({ id: 'blur-p1', x: 8, y: 8, width: 64, height: 48 }, doc));
+      doc = docs.withAddedAnnotation(doc, docs.createPixelateAnnotation({ id: 'pix-p1', x: 88, y: 8, width: 64, height: 48 }, doc));
+      doc = docs.withAddedAnnotation(doc, docs.createFocusZoomAnnotation({
+        id: 'focus-p1', sourceX: 8, sourceY: 120, sourceSize: 24, calloutX: 100, calloutY: 150, calloutDiameter: 48,
+      }, doc));
+      doc = docs.withAddedAnnotation(doc, docs.createRedactAnnotation({
+        id: 'redact-p1', x: 160, y: 0, width: 160, height: 240, style: { color: '#000000' },
+      }, doc));
+      const paint = document.createElement('canvas');
+      paint.width = W;
+      paint.height = H;
+      const context = paint.getContext('2d');
+      context.fillStyle = '#ffffff';
+      context.fillRect(0, 0, 160, 240);
+      // Mid-gray under the Redact so opacity is observable (not black-on-black).
+      context.fillStyle = '#808080';
+      context.fillRect(160, 0, 160, 240);
+      const result = await seedStepFixture(generateThumbnail, store, guide.id, {
+        doc, paint, title: 'Privacy step',
+      }, guide.revision);
+      guide = result.guide;
+      step = result.step;
+    });
+    const sourceBefore = await withProbeStore(async (store) => {
+      const source = await store.getSource(step.id);
+      return sha256Hex(new Uint8Array(await source.shot.arrayBuffer()));
+    });
+
+    // Workspace shows the privacy-safe flattened render (Redact opaque).
+    wsIframe = openExtensionPageIframe('src/guide/guide.html', `?guide=${guide.id}&step=${step.id}`);
+    await waitForGuideView(wsIframe, 10000, 'workspace');
+    const redactedPixel = await pollFor(() => {
+      try {
+        const canvas = wsIframe.contentDocument.querySelector('.step-main-render');
+        if (!canvas) return false;
+        const x = Math.floor(canvas.width * 0.75);
+        const y = Math.floor(canvas.height * 0.5);
+        const pixel = [...canvas.getContext('2d').getImageData(x, y, 1, 1).data];
+        return JSON.stringify(pixel) === '[0,0,0,255]' ? pixel : false;
+      } catch {
+        return false;
+      }
+    }, 8000);
+    if (!redactedPixel) problems.push('workspace render does not show the opaque Redact region');
+
+    // Edit Screenshot → draw → Save through a real editor tab.
+    wsIframe.contentDocument.querySelector('.step-menu-button')?.click();
+    await sleep(150);
+    const editItem = [...wsIframe.contentDocument.querySelectorAll('.step-menu-item')].find((b) => b.textContent === 'Edit Screenshot');
+    if (!editItem) problems.push('Edit Screenshot missing for privacy flow');
+    else {
+      editItem.click();
+      const deadline = Date.now() + 15000;
+      let editorView = null;
+      while (Date.now() < deadline && !editorView) {
+        await sleep(250);
+        try {
+          editorView = chrome.extension.getViews({ type: 'tab' }).find((view) => {
+            try {
+              return view.location.pathname === '/src/preview/preview.html' && (view.location.search || '').includes(`step=${step.id}`);
+            } catch {
+              return false;
+            }
+          }) ?? null;
+        } catch {
+          // harness not ready yet
+        }
+      }
+      if (!editorView) problems.push('privacy editor tab did not open');
+      else {
+        const ready = await pollFor(() => {
+          try {
+            return editorView.document.querySelectorAll('.annotation-privacy').length >= 3;
+          } catch {
+            return false;
+          }
+        }, 15000);
+        if (!ready) problems.push('privacy annotations did not render in the editor');
+        // Draw a plain rectangle (dirty), then save the full set.
+        const overlay = editorView.document.getElementById('editor-overlay');
+        const bounds = editorView.document.getElementById('shot').getBoundingClientRect();
+        const pt = (x, y) => ({ x: bounds.left + bounds.width * x, y: bounds.top + bounds.height * y });
+        const pointer = (target, type, p) => target.dispatchEvent(new editorView.PointerEvent(type, {
+          bubbles: true, clientX: p.x, clientY: p.y, pointerId: 81, button: 0,
+        }));
+        editorView.document.getElementById('btn-rectangle').click();
+        pointer(overlay, 'pointerdown', pt(0.55, 0.55));
+        pointer(overlay, 'pointermove', pt(0.85, 0.8));
+        pointer(overlay, 'pointerup', pt(0.85, 0.8));
+        await sleep(150);
+        editorView.document.getElementById('btn-save-step-edit').click();
+        const wsView = await (async () => {
+          const end = Date.now() + 15000;
+          while (Date.now() < end) {
+            await sleep(250);
+            try {
+              const found = chrome.extension.getViews({ type: 'tab' }).find((view) => {
+                try {
+                  return view.location.pathname === '/src/guide/guide.html' && (view.location.search || '').includes(`guide=${guide.id}`);
+                } catch {
+                  return false;
+                }
+              }) ?? null;
+              if (found) return found;
+            } catch {
+              // harness not ready yet
+            }
+          }
+          return null;
+        })();
+        if (!wsView) problems.push('privacy Save did not return to the Workspace');
+      }
+    }
+
+    // Post-save: full privacy set persisted, source identical, thumb safe.
+    const after = await withProbeStore(async (store) => {
+      const freshStep = await store.getStep(step.id);
+      const source = await store.getSource(step.id);
+      const thumb = await store.getThumbnail(step.id);
+      return {
+        types: (freshStep.doc?.annotations ?? []).map((a) => a.type).sort(),
+        sourceDigest: await sha256Hex(new Uint8Array(await source.shot.arrayBuffer())),
+        thumbBytes: new Uint8Array(await thumb.thumb.arrayBuffer()),
+      };
+    });
+    for (const type of ['blur', 'focus-zoom', 'pixelate', 'redact', 'rectangle']) {
+      if (!after.types.includes(type)) problems.push(`saved document lost annotation type: ${type}`);
+    }
+    if (after.sourceDigest !== sourceBefore) problems.push('privacy Save changed the source bytes');
+    const thumbImage = await new Promise((resolve) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => resolve(null);
+      const blob = new Blob([after.thumbBytes], { type: 'image/png' });
+      image.src = URL.createObjectURL(blob);
+    });
+    if (!thumbImage) problems.push('saved thumbnail did not decode');
+    else {
+      const probe = document.createElement('canvas');
+      probe.width = thumbImage.naturalWidth;
+      probe.height = thumbImage.naturalHeight;
+      probe.getContext('2d').drawImage(thumbImage, 0, 0);
+      const sample = [...probe.getContext('2d').getImageData(Math.floor(probe.width * 0.75), Math.floor(probe.height * 0.5), 1, 1).data];
+      // Redact region must stay near-opaque-black through the thumbnail path.
+      if (sample[0] > 40 || sample[1] > 40 || sample[2] > 40) problems.push(`thumbnail redaction not opaque: ${sample}`);
+      URL.revokeObjectURL(thumbImage.src);
+    }
+  } catch (err) {
+    problems.push(`exception: ${err?.message ?? err}`);
+  } finally {
+    wsIframe?.remove();
+    await new Promise((resolve) => {
+      const req = indexedDB.deleteDatabase('pagecapture-guides');
+      req.onsuccess = req.onerror = req.onblocked = () => resolve();
+    });
+    await closeExtensionTabs().catch(() => {});
+  }
+  record(name, problems.length === 0, problems.join('; '));
+}
+
+async function testSavedStepEditFallback() {
+  const name = 'guide-step-edit saved-fallback: embedded save shows Saved, retry never resaves';
+  const problems = [];
+  await resetGuidesDatabase();
+  const docs = await import('../preview/editor-document.js');
+  const { generateThumbnail } = await import('../guide/thumbnails.js');
+  const registry = await import('../guide/guide-tab-registry.js');
+  try {
+    let guide = null;
+    let step = null;
+    await withProbeStore(async (store) => {
+      guide = await store.createGuide({ title: 'Fallback guide' });
+      let doc = docs.createEditorDocument({ imageWidth: 64, imageHeight: 48 });
+      doc = { ...doc, annotations: [docs.createRectangleAnnotation({ id: 'rect-fb-1', x: 8, y: 8, width: 24, height: 16 }, doc)] };
+      const result = await seedStepFixture(generateThumbnail, store, guide.id, {
+        doc, paint: makeStepPaint('#ffffff', '#000000'), title: 'Fallback step',
+      }, guide.revision);
+      guide = result.guide;
+      step = result.step;
+    });
+    await registry.clearAppTab();
+
+    // Embedded editor boot (no registered Workspace tab by construction).
+    const frame = document.createElement('iframe');
+    frame.src = chrome.runtime.getURL('src/preview/preview.html') + `?guide=${guide.id}&step=${step.id}`;
+    frame.style.cssText = 'position:fixed;right:0;bottom:0;width:700px;height:520px;border:0;z-index:9999';
+    document.body.appendChild(frame);
+    try {
+      const deadline = Date.now() + 15000;
+      let ready = false;
+      while (Date.now() < deadline && !ready) {
+        await sleep(100);
+        try {
+          const shot = frame.contentDocument.getElementById('shot');
+          ready = Boolean(shot && !shot.hidden && shot.complete && shot.naturalWidth > 0 && frame.contentDocument.querySelector('[data-annotation-id="rect-fb-1"]'));
+        } catch {
+          // iframe not ready yet
+        }
+      }
+      if (!ready) problems.push('fallback editor did not render');
+      else {
+        const doc = frame.contentDocument;
+        const win = frame.contentWindow;
+        const overlay = doc.getElementById('editor-overlay');
+        const bounds = doc.getElementById('shot').getBoundingClientRect();
+        const pt = (x, y) => ({ x: bounds.left + bounds.width * x, y: bounds.top + bounds.height * y });
+        const pointer = (target, type, p) => target.dispatchEvent(new win.PointerEvent(type, {
+          bubbles: true, clientX: p.x, clientY: p.y, pointerId: 91, button: 0,
+        }));
+        doc.getElementById('btn-rectangle').click();
+        pointer(overlay, 'pointerdown', pt(0.55, 0.55));
+        pointer(overlay, 'pointermove', pt(0.85, 0.8));
+        pointer(overlay, 'pointerup', pt(0.85, 0.8));
+        await sleep(150);
+        doc.getElementById('btn-save-step-edit').click();
+        // Embedded: return navigation "succeeds" but the tab cannot close, so
+        // the Saved fallback shows INSTEAD of closing — with edits visible.
+        const savedShown = await pollFor(() => {
+          try {
+            const notice = doc.getElementById('step-edit-notice');
+            return Boolean(notice && !notice.hidden && notice.textContent.includes('Saved'));
+          } catch {
+            return false;
+          }
+        }, 10000);
+        if (!savedShown) problems.push('Saved fallback did not show in the embedded editor');
+        else {
+          if (doc.getElementById('shot').hidden) problems.push('Saved fallback covered the editor');
+          if (doc.getElementById('step-edit-controls').dataset.dirty !== 'false') problems.push('session must be clean after save');
+          const openButton = doc.querySelector('#step-edit-notice [data-notice-action="open-workspace"]');
+          if (!openButton) problems.push('Open Workspace retry missing from Saved fallback');
+          const stateAfterSave = await withProbeStore(async (store) => {
+            const freshStep = await store.getStep(step.id);
+            const thumb = await store.getThumbnail(step.id);
+            return {
+              revision: freshStep.revision,
+              thumbDigest: await sha256Hex(new Uint8Array(await thumb.thumb.arrayBuffer())),
+            };
+          });
+          if (openButton) openButton.click();
+          await sleep(2000); // allow the navigation retry to settle
+          const stateAfterRetry = await withProbeStore(async (store) => {
+            const freshStep = await store.getStep(step.id);
+            const thumb = await store.getThumbnail(step.id);
+            return {
+              revision: freshStep.revision,
+              thumbDigest: await sha256Hex(new Uint8Array(await thumb.thumb.arrayBuffer())),
+            };
+          });
+          // Retry is navigation-only: revision/thumb identical → no second save.
+          if (JSON.stringify(stateAfterRetry) !== JSON.stringify(stateAfterSave)) {
+            problems.push(`Open Workspace retry must never resave: ${JSON.stringify(stateAfterSave)} -> ${JSON.stringify(stateAfterRetry)}`);
+          }
+          const wsView = chrome.extension.getViews({ type: 'tab' }).find((view) => {
+            try {
+              return view.location.pathname === '/src/guide/guide.html' && (view.location.search || '').includes(`guide=${guide.id}`);
+            } catch {
+              return false;
+            }
+          }) ?? null;
+          if (!wsView) problems.push('Open Workspace retry did not reach a Workspace tab');
+          else if (!new URL(wsView.location.href).searchParams.get('step')) problems.push('retry Workspace URL lacks the step route');
+        }
+      }
+    } finally {
+      frame.remove();
+    }
+  } catch (err) {
+    problems.push(`exception: ${err?.message ?? err}`);
+  } finally {
+    await registry.clearAppTab();
+    await new Promise((resolve) => {
+      const req = indexedDB.deleteDatabase('pagecapture-guides');
+      req.onsuccess = req.onerror = req.onblocked = () => resolve();
+    });
+    await closeExtensionTabs().catch(() => {});
   }
   record(name, problems.length === 0, problems.join('; '));
 }
@@ -5481,7 +6600,7 @@ async function testStepReorderDelete() {
     if (!menuOpen()) problems.push('⋮ menu did not open');
     else {
       const items = [...doc.querySelectorAll('.step-menu .step-menu-item')].map((b) => b.textContent);
-      if (items.join(',') !== 'Move up,Move down,Delete step') problems.push(`menu items wrong: ${items.join(',')}`);
+      if (items.join(',') !== 'Edit Screenshot,Move up,Move down,Delete step') problems.push(`menu items wrong: ${items.join(',')}`);
       const destructive = doc.querySelector('.step-menu .step-menu-delete');
       if (!destructive || destructive.textContent !== 'Delete step') problems.push('destructive Delete step not distinguished in the menu');
       doc.querySelector('.step-menu').dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }));
@@ -5788,10 +6907,14 @@ async function main() {
     ['popup stale active preserves registry', testPopupStaleActivePreservesRegistry],
     ['guide-step-management text', testStepTextAutosave],
     ['guide-step-management reorder delete', testStepReorderDelete],
+    ['guide-step-edit roundtrip: workspace entry, save, cancel, isolation', testSavedStepEditBoot],
+    ['guide-step-edit conflict: shared-revision race, banner, reload, return', testSavedStepEditConflict],
+    ['guide-step-edit privacy: redact/blur/pixelate/focus survive the roundtrip', testSavedStepEditPrivacy],
+    ['guide-step-edit saved-fallback: embedded save shows Saved, retry never resaves', testSavedStepEditFallback],
   ];
   let scenarios = FULL_SCENARIOS;
   if (FOCUS === 'privacy') {
-    scenarios = FULL_SCENARIOS.filter(([label]) => label === 'stage8 privacy' || label === 'stage8 tall privacy');
+    scenarios = FULL_SCENARIOS.filter(([label]) => label === 'stage8 privacy' || label === 'stage8 tall privacy' || label.startsWith('guide-step-edit privacy'));
   } else if (FOCUS === 'menus') {
     scenarios = FULL_SCENARIOS.filter(([label]) => label === 'stage6 popovers' || label === 'stage6 menu anchoring');
   } else if (FOCUS === 'focus') {
@@ -5803,6 +6926,12 @@ async function main() {
     scenarios = FULL_SCENARIOS.filter(([label]) => label.startsWith('guide-steps') || label.startsWith('guide-first'));
   } else if (FOCUS === 'guide-step-management') {
     scenarios = FULL_SCENARIOS.filter(([label]) => label.startsWith('guide-step-management'));
+  } else if (FOCUS === 'saved-step-edit') {
+    scenarios = FULL_SCENARIOS.filter(([label]) => label.startsWith('guide-step-edit'));
+  } else if (FOCUS === 'conflict') {
+    scenarios = FULL_SCENARIOS.filter(([label]) => label.includes('conflict'));
+  } else if (FOCUS === 'saved-fallback') {
+    scenarios = FULL_SCENARIOS.filter(([label]) => label.includes('saved-fallback'));
   } else if (FOCUS === 'guides-ui') {
     scenarios = FULL_SCENARIOS.filter(([label]) => label.startsWith('guides-ui') || label.startsWith('popup '));
   } else if (FOCUS === 'guide-idb') {

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   buildMyGuidesUrl,
+  buildStepEditorUrl,
   buildWorkspaceUrl,
   isValidGuideId,
   parseGuideLocation,
@@ -83,4 +84,14 @@ test('defect fix: navigation cycles never accumulate /src/guide path segments', 
   // reproduces the owner-reported accumulation under the same resolution.
   const relativeResult = new URL('src/guide/guide.html', base).pathname;
   assert.equal(relativeResult, '/src/guide/src/guide/guide.html');
+});
+
+test('step editor URL builder produces the canonical saved-Step route', () => {
+  assert.equal(
+    buildStepEditorUrl(UUID_A, UUID_B),
+    `/src/preview/preview.html?guide=${UUID_A}&step=${UUID_B}`,
+  );
+  assert.throws(() => buildStepEditorUrl('junk', UUID_B), TypeError);
+  assert.throws(() => buildStepEditorUrl(UUID_A, 'junk'), TypeError);
+  assert.throws(() => buildStepEditorUrl(UUID_A), TypeError);
 });
