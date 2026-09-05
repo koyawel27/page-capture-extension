@@ -16,6 +16,14 @@ export function isValidGuideId(value) {
 }
 
 /**
+ * Step ids share the UUID shape (guide-domain newId). Separate name so call
+ * sites read correctly; single pattern, no duplicated logic.
+ */
+export function isValidStepId(value) {
+  return isValidGuideId(value);
+}
+
+/**
  * Parse a location search string into a view location. Invalid or missing ids
  * resolve to the My Guides view; a malformed step id is dropped, never fatal.
  */
@@ -50,4 +58,15 @@ export function buildWorkspaceUrl(guideId, stepId = null) {
     url += `&step=${encodeURIComponent(stepId)}`;
   }
   return url;
+}
+
+/**
+ * Canonical saved-Step screenshot editor route (M-G4): reuses the existing
+ * PageCapture editor booted from a persisted step. Validated ids only —
+ * callers never hand-assemble the query string.
+ */
+export function buildStepEditorUrl(guideId, stepId) {
+  if (!isValidGuideId(guideId)) throw new TypeError('step editor URL requires a valid guide id');
+  if (!isValidStepId(stepId)) throw new TypeError('step editor URL requires a valid step id');
+  return `/src/preview/preview.html?guide=${encodeURIComponent(guideId)}&step=${encodeURIComponent(stepId)}`;
 }

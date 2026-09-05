@@ -106,6 +106,12 @@ body {
   margin-left: auto;
 }
 
+/* Saved-Step editing actions (M-G4 Slice B) share the secondary row's right
+   edge with the capture Guide group; the two groups never show together. */
+.toolbar-secondary .step-edit-controls {
+  margin-left: auto;
+}
+
 /* Each dropdown's containing block is the anchor wrapper that CONTAINS its
    trigger button, so the absolute menu opens directly beneath that trigger —
    never under the next toolbar control (M-38). */
@@ -793,6 +799,41 @@ body {
 
 .message-card p {
   margin: 0 0 8px;
+}
+
+/* ---- saved-Step transient notice bar (M-G4 Slice D) ----
+   A slim non-covering strip under the toolbar: conflict/error/saved states
+   must never hide the unsaved edits behind a full-screen card. One notice
+   at a time; dirty refreshes never touch it. */
+.step-edit-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.step-edit-notice[hidden] {
+  display: none;
+}
+
+.step-edit-notice.is-conflict {
+  border-bottom: 2px solid var(--warning, #b45309);
+}
+
+.step-edit-notice-text {
+  margin: 0;
+  flex: 1 1 auto;
+  min-width: 200px;
+}
+
+.step-edit-notice-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
 }
 
 .muted {

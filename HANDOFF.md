@@ -724,6 +724,75 @@ persistence, privacy-safe rendering, toolbar hierarchy, responsive sanity,
 shake fix, tab reuse, and stale-Active-Guide handling. Accepted gaps carried
 forward: physical HiDPI/DPR > 1 still unverified.
 
+### M-G4 — Existing Saved-Step Editor Roundtrip (CLOSED — Slice C + Slice D owner acceptance PASS, real Google Chrome)
+
+Workspace → ⋮ Edit Screenshot → the existing editor loads the immutable
+source plus the persisted semantic document as its initial history →
+annotate → Save Step / Cancel → same Guide + same Step return. Shipped on
+branch `guide-creator/m-g4-step-editing`, uncommitted pending owner final
+sanity gate:
+
+- **Slice A — Strict saved-Step boot:** mutually exclusive `?id=` capture
+  vs `?guide=&step=` contexts (`INVALID_BOOT_CONTEXT` otherwise); strict
+  loader (guide → step → ownership → immutable source → strict doc parse);
+  persisted doc is the INITIAL editor document via the `render(reply,
+  {initialDocument})` seam — no render-then-swap; unavailable-source/doc
+  cards instead of silent capture mode.
+- **Slice B — Saved-Step mode + dirty shell:** explicit `bootMode`
+  authority; capture Guide actions (Save as Step, Add to Guide, Active
+  Guide UI) suppressed, Copy/Download PNG kept non-persisting; Save Step
+  enabled only when dirty + idle; canonical serialized-document dirty
+  comparison; dirty-only `beforeunload`; native dirty-Cancel discard
+  confirm; Active Guide untouched.
+- **Slice C — Save/Cancel roundtrip + Workspace entry:** ⋮ Edit Screenshot
+  (preferred hierarchy, flush-first text autosave so the editor loads the
+  freshest revision); atomic doc+thumbnail save via `saveStepDocument` CAS;
+  post-save revision/baseline adoption before navigation; same-Guide/Step
+  return with tab reuse; source/digest/dims never rewritten; title/
+  instruction and guide order/revision preserved.
+- **Slice D — Conflict/failure/privacy/immutability hardening:** typed
+  `REVISION_CONFLICT` keeps the editor open with edits visible over a slim
+  non-covering notice bar (`This step changed elsewhere.` → Reload saved
+  version / Return to Guide / dismiss-to-keep-editing; no silent retry,
+  no auto-merge — D046); reload adopts the persisted document as a fresh
+  baseline; pre-persistence failures (serialize/thumb/store/quota) preserve
+  session state and stay retryable; saved-but-navigation-failed shows Saved
+  with a navigation-only retry that never resaves; SHA-256 source proof
+  across save/cancel/conflict/reload/repeat/privacy; store-level atomicity
+  abort test (prior doc/thumb/source untouched); Redact/Blur/Pixelate/Focus
+  Zoom roundtrip with opaque flattened workspace/thumbnail renders.
+- **Annotation-ID fix (found by repeated-edit testing):**
+  `annotationSequence` previously restarted per editor boot, so persisted
+  IDs could collide in later sessions; centralized `nextAnnotationId()`
+  now skips already-used IDs. Capture behavior unchanged.
+
+Current capability: everything M-G3 could do, plus full saved-screenshot
+re-editing with shared-revision protection, explicit conflict recovery,
+and privacy-safe refresh. M-G5 Preview/Print remains NEXT.
+
+Automation evidence (closure): **299/299 unit**; **55/55 E2E** in
+deterministic foreground groups (`--parts=8`, parts 1–7 × 7 plus the final
+6 proven via required focused gates — combined-session runs exceed the
+environment/tool foreground time cap; every scenario executed exactly
+once, no failures); focused conflict/privacy/saved-fallback/roundtrip +
+guide/idb/focus/menus suites green; capture pipeline (`src/background`,
+`src/content`, `src/shared`, `manifest.json`) zero-diff; `git diff --check`
+clean. Known environmental harness behavior (hidden-page timer throttle on
+long combined sessions; two time-cap overruns that passed clean split per
+policy) disclosed with no product-code changes. Owner real-Chrome
+acceptance PASS covers normal edit/save, F5 persistence, cancel/discard,
+conflict/reload, title preservation, and repeated-edit flows.
+
+Known limitations / deferred: unsaved editor-session changes are lost on
+F5 after the native warning; Undo/Redo history is not persisted; conflict
+requires explicit reload (no merge); no source replacement/recapture; no
+native Guide PDF yet; physical HiDPI/DPR > 1 still unverified; full visual
+design/polish still deferred.
+
+Technical debt (non-blocking): `preview.js` orchestration grew across M-G4
+and should be modularized after the editor + Guide workflow stabilizes —
+do NOT refactor it as part of closure.
+
 ## Files to read first (in order)
 
 1. `HANDOFF.md` (this file) → `PROJECT_BRIEF.md` → `DECISIONS.md` (D001–D036)

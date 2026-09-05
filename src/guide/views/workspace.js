@@ -4,7 +4,7 @@
 // reorder, and step deletion.
 
 import { createAutosaveCoordinator } from '../autosave.js';
-import { buildMyGuidesUrl, buildWorkspaceUrl } from '../guide-nav.js';
+import { buildMyGuidesUrl, buildStepEditorUrl, buildWorkspaceUrl } from '../guide-nav.js';
 import { flattenEditorDocument } from '../../preview/editor-flatten.js';
 import { parseEditorDocument } from '../../preview/editor-document-io.js';
 import {
@@ -604,7 +604,10 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
     const moveUp = el('button', { class: 'btn step-menu-item', type: 'button', role: 'menuitem', text: 'Move up', onclick: () => { closeStepMenu(false); moveSelectedStep(-1); } });
     const moveDown = el('button', { class: 'btn step-menu-item', type: 'button', role: 'menuitem', text: 'Move down', onclick: () => { closeStepMenu(false); moveSelectedStep(1); } });
     const deleteStepButton = el('button', { class: 'btn btn-danger step-menu-item step-menu-delete', type: 'button', role: 'menuitem', text: 'Delete step', onclick: () => { closeStepMenu(false); confirmDeleteStep(); } });
+    const editScreenshotButton = el('button', { class: 'btn step-menu-item', type: 'button', role: 'menuitem', text: 'Edit Screenshot', onclick: () => { closeStepMenu(false); void openStepScreenshotEditor(); } });
     const menu = el('div', { class: 'step-menu', role: 'menu', 'aria-label': 'Step actions', hidden: true }, [
+      editScreenshotButton,
+      el('span', { class: 'step-menu-separator', 'aria-hidden': 'true' }),
       moveUp,
       moveDown,
       el('span', { class: 'step-menu-separator', 'aria-hidden': 'true' }),
@@ -730,6 +733,32 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
     }
     if (canonicalize) replaceLocation(buildWorkspaceUrl(guideId, stepId));
     await renderMain(stepId);
+  }
+
+  /**
+   * Edit Screenshot entry (M-G4 Slice C): flush-first, then open the
+   * canonical saved-Step editor in a new tab. The flush guarantees the editor
+   * loads the freshest persisted Step revision. A blocked/failed flush aborts
+   * the open — the draft stays visible with the existing bounded status.
+   * Active Guide, tab ids, and Guide records are never touched here.
+   */
+  async function openStepScreenshotEditor() {
+    const stepId = selectedStepId;
+    if (!stepId || deleted || !store) return;
+    try {
+      const outcomes = await coordinator.flush(stepAutosaveKey(stepId));
+      const blocked = outcomes.find((outcome) => outcome.conflict || !outcome.ok);
+      if (blocked) {
+        const blockedState = coordinator.state(stepAutosaveKey(stepId));
+        renderStepStatus(blockedState.status, blockedState.error);
+        return;
+      }
+    } catch (error) {
+      renderStepStatus('failed', error);
+      return;
+    }
+    const url = chrome.runtime.getURL(buildStepEditorUrl(guideId, stepId).replace(/^\//, ''));
+    await chrome.tabs.create({ url });
   }
 
   /** Reconcile + re-render the step chrome from current in-memory state

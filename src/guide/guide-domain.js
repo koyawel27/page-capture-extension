@@ -21,6 +21,7 @@ export class GuideError extends Error {
 /** Stable error codes surfaced to UI and tests. */
 export const GUIDE_ERROR = Object.freeze({
   INVALID_INPUT: 'INVALID_INPUT',
+  INVALID_BOOT_CONTEXT: 'INVALID_BOOT_CONTEXT',
   GUIDE_TITLE_REQUIRED: 'GUIDE_TITLE_REQUIRED',
   TEXT_TOO_LONG: 'TEXT_TOO_LONG',
   INVALID_REVISION: 'INVALID_REVISION',

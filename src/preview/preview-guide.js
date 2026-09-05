@@ -19,7 +19,6 @@
 // title/description autosave never produces false conflicts, while a genuine
 // concurrent mutation still fails the addStep CAS.
 
-import { buildWorkspaceUrl } from '../guide/guide-nav.js';
 import { GUIDE_ERROR, GuideError, isGuideRecordLike, normalizeGuideTitle } from '../guide/guide-domain.js';
 import {
   canSubmitGuideTitle,
@@ -30,13 +29,23 @@ import {
 } from '../guide/guide-ui.js';
 import { generateThumbnail } from '../guide/thumbnails.js';
 import { openGuideStore } from '../guide/guide-store.js';
-import { clearAppTab, getRegisteredAppTab } from '../guide/guide-tab-registry.js';
+import { clearAppTab, getRegisteredAppTab, returnToWorkspace } from '../guide/guide-tab-registry.js';
 import { serializeEditorDocument } from './editor-document-io.js';
 
 const SAVE_BUSY_TEXT = 'Saving…';
 const ADD_BUSY_TEXT = 'Adding…';
 const CREATE_BUSY_TEXT = 'Creating…';
 const RETRY_TEXT = 'Retry';
+
+/** Closes the editor tab when top-level; embedded (tests) keeps the host. */
+export function closeEditorTabIfTopLevel() {
+  if (window.self !== window.top) return false; // embedded (tests): keep host tab
+  (async () => {
+    const tab = await new Promise((resolve) => chrome.tabs.getCurrent(resolve));
+    if (tab && typeof tab.id === 'number') await chrome.tabs.remove(tab.id).catch(() => {});
+  })();
+  return true;
+}
 
 /**
  * Wire the guide context into the editor. Never throws; every failure is
@@ -139,35 +148,6 @@ export function wireGuideCaptureContext(capabilities) {
     return resolveEditorGuideContext({ sessionRecord, guideRecord: guideRecord ?? null });
   }
 
-  /** Post-save return: reuse/focus the registered Guide tab, else create it.
-   * Resolves true only when a usable Workspace tab was updated/created. */
-  async function returnToWorkspace(guideId, stepId) {
-    const tabUrl = chrome.runtime.getURL(buildWorkspaceUrl(guideId, stepId).replace(/^\//, ''));
-    const record = await getRegisteredAppTab().catch(() => null);
-    if (record) {
-      const tab = await chrome.tabs.get(record.tabId).catch(() => null);
-      if (tab) {
-        await chrome.tabs.update(record.tabId, { url: tabUrl, active: true });
-        if (typeof tab.windowId === 'number') {
-          await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
-        }
-        return true;
-      }
-      await clearAppTab(record.tabId); // stale registration
-    }
-    await chrome.tabs.create({ url: tabUrl });
-    return true;
-  }
-
-  function closeEditorTabIfTopLevel() {
-    if (window.self !== window.top) return false; // embedded (tests): keep host tab
-    (async () => {
-      const tab = await new Promise((resolve) => chrome.tabs.getCurrent(resolve));
-      if (tab && typeof tab.id === 'number') await chrome.tabs.remove(tab.id).catch(() => {});
-    })();
-    return true;
-  }
-
   /**
    * Shared save-payload assembly (Slice B + Slice C): the CURRENT live editor
    * state at click time. The immutable source stays the original screenshot
@@ -210,7 +190,7 @@ export function wireGuideCaptureContext(capabilities) {
     lastSavedStepId = stepId;
     let returned = false;
     try {
-      returned = await returnToWorkspace(guideId, stepId);
+      returned = (await returnToWorkspace(guideId, stepId))?.returned === true;
     } catch { /* navigation failure must not roll back the saved step */ }
     if (returned && closeEditorTabIfTopLevel()) return; // editor tab closes
     showStatus('Step saved successfully.', { urgent: true });

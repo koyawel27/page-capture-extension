@@ -14,7 +14,25 @@ import { DEFAULT_TEXT_BOX_WIDTH, DEFAULT_TEXT_BOX_HEIGHT, MIN_TEXT_BOX_WIDTH, te
 import { placeToolPopover } from './editor-popover-position.js';
 import { partitionAnnotationsForRender } from './editor-render-order.js';
 import { focusRegionCacheKey } from './editor-focus-sampler.js';
-import { wireGuideCaptureContext } from './preview-guide.js';
+import { wireGuideCaptureContext, closeEditorTabIfTopLevel } from './preview-guide.js';
+import { returnToWorkspace } from '../guide/guide-tab-registry.js';
+import { parsePreviewBootContext } from './preview-boot.js';
+import {
+  blobToDataUrl,
+  canonicalStepEditBaseline,
+  createStepSaveController,
+  decideStepEditCancel,
+  resolveSavedStepContext,
+  saveStepAvailability,
+  shouldReplaceStepEditNotice,
+  stepEditActionsFor,
+  createStepEditSession,
+  syncStepEditUnloadProtection,
+  STEP_EDIT_NOTICE_KIND,
+} from './preview-step-edit.js';
+import { openGuideStore } from '../guide/guide-store.js';
+import { GUIDE_ERROR } from '../guide/guide-domain.js';
+import { isStorageFullError, STEP_STORAGE_FULL_TEXT } from '../guide/guide-ui.js';
 import {
   FOCUS_CONNECTOR_ALPHA,
   FOCUS_SOURCE_RING_ALPHA,
@@ -40,6 +58,8 @@ const els = {
   optionsPopover: document.getElementById('options-popover'), optionsContext: document.getElementById('options-context'), propertyControls: document.getElementById('property-controls'),
   focus: document.getElementById('btn-focus'),
   copy: document.getElementById('btn-copy'), download: document.getElementById('btn-download'), truncatedNote: document.getElementById('truncated-note'), messageView: document.getElementById('message-view'), messageText: document.getElementById('message-text'), messageDetail: document.getElementById('message-detail'),
+  stepEditControls: document.getElementById('step-edit-controls'), saveStepEdit: document.getElementById('btn-save-step-edit'), cancelStepEdit: document.getElementById('btn-cancel-step-edit'),
+  stepEditNotice: document.getElementById('step-edit-notice'), stepEditNoticeText: document.getElementById('step-edit-notice-text'), stepEditNoticeActions: document.getElementById('step-edit-notice-actions'),
 };
 
 let naturalWidth = 0;
@@ -47,6 +67,21 @@ let naturalHeight = 0;
 let meta = null;
 let dataUrl = null;
 let documentHistory = null;
+// Explicit editor boot mode (M-G4): 'capture' (ephemeral) or 'saved-step'
+// (persisted). Set once in init(); later slices branch actions on it instead
+// of re-inferring mode from DOM or query state.
+let bootMode = 'capture';
+// Saved-Step editing session (M-G4 Slice B): null in capture mode and on
+// failed saved-step boots. Holds the canonical dirty baseline plus the
+// (Slice-C) save seam; dirty refresh funnels through updateEditorUi().
+let stepEditSession = null;
+// Saved-Step persistence context (M-G4 Slice C): the immutable source Blob,
+// route ids, and save controller for the current boot. Never rewritten.
+let stepEditContext = null;
+let stepEditSaving = false;
+// Current transient notice kind (M-G4 Slice D): null when the bar is hidden.
+// Exactly one notice shows; dirty refreshes never touch it.
+let stepEditNoticeKind = null;
 let editorViewState = createEditorViewState();
 let cropDraft = null;
 let cropInteraction = null;
@@ -55,6 +90,22 @@ let annotationInteraction = null;
 let textEdit = null;
 let annotationSequence = 0;
 let toolDefaults = createToolDefaults();
+
+/**
+ * Fresh annotation id unique against the CURRENT document (M-G4): a
+ * saved-Step boot loads persisted `ann-N` ids while the boot sequence
+ * restarts at zero, so blind incrementing collides and the strict add
+ * throws — leaving a stuck draft and a stuck tool. Skips taken ids.
+ */
+function nextAnnotationId() {
+  const taken = new Set((currentEditorDocument()?.annotations ?? []).map((annotation) => annotation.id));
+  let id;
+  do {
+    id = `ann-${++annotationSequence}`;
+  } while (taken.has(id));
+  return id;
+}
+
 let shapesMenuOpen = false;
 let privacyMenuOpen = false;
 let optionsPopoverOpen = false;
@@ -513,6 +564,33 @@ function updateEditorUi() {
   renderOptions();
   updateImageInfo();
   applyZoom();
+  refreshStepEditDirtyState();
+}
+
+/**
+ * Saved-Step dirty refresh (M-G4 Slice B): the single centralized seam.
+ * Every semantic mutation funnels through updateEditorUi(), so comparing the
+ * canonical current-document encoding against the session baseline here
+ * covers tools, crop, privacy edits, undo, and redo with no per-tool logic.
+ * View-only changes (zoom/pan) leave the document untouched and stay clean.
+ * No-op in capture mode and before a session exists.
+ */
+function refreshStepEditDirtyState() {
+  if (bootMode !== 'saved-step' || !stepEditSession) return;
+  const doc = currentEditorDocument();
+  if (!doc) return;
+  const dirty = stepEditSession.isDirty(doc);
+  // Save Step enables only when dirty, available, and idle (Slice C rule).
+  els.saveStepEdit.disabled = !saveStepAvailability({ dirty, saving: stepEditSaving, saveAvailable: stepEditSession.saveAvailable });
+  els.stepEditControls.dataset.dirty = String(dirty);
+  syncStepEditUnloadProtection(window, dirty);
+}
+
+/** Current dirty state for the Cancel decision contract. */
+function currentStepEditDirty() {
+  if (bootMode !== 'saved-step' || !stepEditSession) return false;
+  const doc = currentEditorDocument();
+  return Boolean(doc && stepEditSession.isDirty(doc));
 }
 
 function updateToolActiveState() {
@@ -1531,7 +1609,7 @@ function placeMarker(event) {
   const doc = currentEditorDocument();
   const style = toolDefaultFor(toolDefaults, MARKER_ANNOTATION_TYPE);
   const center = clampMarkerCenter(sourcePointFromOverlay(event), style.radius, visibleSourceRect());
-  const id = `ann-${++annotationSequence}`;
+  const id = nextAnnotationId();
   const annotation = createMarkerAnnotation({ id, ...center, number: nextMarkerNumber(doc), style }, doc);
   documentHistory = commitDocument(documentHistory, withAddedAnnotation(doc, annotation));
   setSelection(id);
@@ -1604,7 +1682,7 @@ function commitTextEdit() {
   const meaningful = hasMeaningfulText(edit.text);
   if (edit.creating) {
     if (meaningful) {
-      const id = `ann-${++annotationSequence}`;
+      const id = nextAnnotationId();
       const anchor = clampTextAnchor({ ...edit, text: edit.text }, visibleSourceRect());
       const annotation = createTextAnnotation({ id, x: anchor.x, y: anchor.y, width: edit.width, height: edit.height, text: edit.text, style: edit.style }, doc);
       documentHistory = commitDocument(documentHistory, withAddedAnnotation(doc, annotation));
@@ -1807,7 +1885,7 @@ function endAnnotationInteraction(event, cancelled) {
     }
     const doc = currentEditorDocument();
     const placement = placeFocusZoomCallout({ x: sourceRect.x, y: sourceRect.y, width: sourceRect.width, height: sourceRect.height }, DEFAULT_FOCUS_MAGNIFICATION, visible);
-    const id = `ann-${++annotationSequence}`;
+    const id = nextAnnotationId();
     const annotation = createFocusZoomAnnotation({
       id,
       sourceX: sourceRect.x,
@@ -1834,7 +1912,7 @@ function endAnnotationInteraction(event, cancelled) {
     const draft = finalizeAnnotationDraft(annotationDraft);
     annotationDraft = null;
     if (isAnnotationDraftValid(draft)) {
-      const id = `ann-${++annotationSequence}`;
+      const id = nextAnnotationId();
       const annotation = createAnnotationFromDraft({ id, ...draft }, currentEditorDocument());
       documentHistory = commitDocument(documentHistory, withAddedAnnotation(currentEditorDocument(), annotation));
       setSelection(id);
@@ -1932,10 +2010,13 @@ function updateImageInfo() {
   els.infoDims.textContent = `${crop?.width ?? meta.width} × ${crop?.height ?? meta.height} px · ${formatBytes(meta.bytes)}` + (crop ? ' · cropped' : '') + (count ? ` · ${count} annotation${count === 1 ? '' : 's'}` : '') + (meta.segments > 1 ? ` · ${meta.segments} segments` : '') + (meta.durationMs ? ` · ${(meta.durationMs / 1000).toFixed(1)}s` : '');
 }
 
-function render({ dataUrl: url, meta: captureMeta }) {
+function render({ dataUrl: url, meta: captureMeta }, { initialDocument = null } = {}) {
   dataUrl = url;
   meta = captureMeta;
-  documentHistory = createDocumentHistory(createEditorDocument({ imageWidth: captureMeta.width, imageHeight: captureMeta.height }));
+  // LOCKED (M-G4): the persisted document is the INITIAL document — no fresh
+  // empty document is ever created first in saved-step mode, so no stale
+  // history/tool bindings can exist. Capture mode (null) keeps its fresh doc.
+  documentHistory = createDocumentHistory(initialDocument ?? createEditorDocument({ imageWidth: captureMeta.width, imageHeight: captureMeta.height }));
   editorViewState = createEditorViewState();
   toolDefaults = createToolDefaults();
   lastShapeTool = TOOL.RECTANGLE;
@@ -1968,11 +2049,372 @@ async function claimWithRetry(captureId) {
   }
 }
 
+/**
+ * Saved-step editor boot (M-G4 Slice A, READ-ONLY): loads the persisted step,
+ * renders the immutable source with the persisted document as the INITIAL
+ * document, then wires the standard (capture-agnostic) editor tools. Capture
+ * Guide actions (Save as Step / Add to Guide) stay unwired — Slice B owns
+ * Save Step and Cancel. Failures land on a bounded unavailable message.
+ */
+async function initSavedStepEditor(guideId, stepId) {
+  let resolved;
+  let store = null;
+  try {
+    store = await openGuideStore();
+    resolved = await resolveSavedStepContext({ guideId, stepId, store });
+  } catch (error) {
+    showInvalidSavedStepMessage(error);
+    return;
+  }
+  let url;
+  try {
+    url = await blobToDataUrl(resolved.sourceBlob);
+  } catch {
+    showInvalidSavedStepMessage(null);
+    return;
+  }
+  const image = new Image();
+  const decoded = await new Promise((resolve) => {
+    image.onload = () => resolve(true);
+    image.onerror = () => resolve(false);
+    image.src = url;
+  });
+  if (!decoded) {
+    // Source Blob could not be displayed — bounded unavailable state.
+    showInvalidSavedStepMessage(null);
+    return;
+  }
+  wireZoomControls();
+  wireEditorControls();
+  wireExportControls();
+  render(
+    {
+      dataUrl: url,
+      meta: {
+        width: resolved.sourceWidth,
+        height: resolved.sourceHeight,
+        bytes: resolved.sourceBlob.size ?? 0,
+        segments: 1,
+        host: '',
+        title: 'Editing saved step',
+        url: '',
+      },
+    },
+    { initialDocument: resolved.document },
+  );
+  // Saved-Step action shell (M-G4 Slice B): explicit mode branch — capture
+  // Guide actions stay unwired and hidden; Save Step / Cancel show instead.
+  // The session baseline is the canonical encoding of the strictly loaded
+  // document, so the freshly booted editor is clean.
+  const actions = stepEditActionsFor(bootMode);
+  if (actions.stepEditActions) {
+    const controller = createStepSaveController({
+      store,
+      buildThumbnail: async (sourceBlob, serializedDoc) => {
+        const { generateThumbnail } = await import('../guide/thumbnails.js');
+        return generateThumbnail(sourceBlob, serializedDoc);
+      },
+    });
+    stepEditContext = { guideId, stepId, sourceBlob: resolved.sourceBlob, controller, store, saveStep: (...args) => controller.save(...args) };
+    stepEditSession = createStepEditSession({
+      baseline: canonicalStepEditBaseline(resolved.document),
+      expectedRevision: resolved.step.revision,
+      saveStep: stepEditContext.saveStep,
+    });
+    els.stepEditControls.hidden = false;
+    els.stepEditControls.dataset.dirty = 'false';
+    els.saveStepEdit.disabled = true;
+    els.saveStepEdit.addEventListener('click', onSaveStepEdit);
+    els.cancelStepEdit.addEventListener('click', onCancelStepEdit);
+    refreshStepEditDirtyState();
+  }
+}
+
+/**
+ * Save Step (Slice C): real atomic persistence — strict serialize of the
+ * CURRENT document, privacy-safe thumbnail from the immutable source, and
+ * the existing saveStepDocument CAS. Post-save advancement (§10) happens
+ * BEFORE Workspace navigation so a failed return still leaves a truthful
+ * saved session. Failures keep edits, baseline, and revision intact.
+ */
+async function onSaveStepEdit() {
+  if (!stepEditSession || !stepEditContext || stepEditSaving) return;
+  if (!currentStepEditDirty()) return;
+  if (textEdit) commitTextEdit();
+  const current = currentEditorDocument();
+  if (!current) return;
+  stepEditSaving = true;
+  els.saveStepEdit.disabled = true;
+  els.saveStepEdit.textContent = 'Saving…';
+  hideStepEditNotice(); // fresh attempt: outcomes re-show what applies
+  try {
+    const { step, serialized } = await stepEditContext.controller.save({
+      stepId: stepEditContext.stepId,
+      currentDocument: current,
+      expectedRevision: stepEditSession.expectedRevision,
+      sourceBlob: stepEditContext.sourceBlob,
+    });
+    if (stepEditSaving !== true) return;
+    // §10 order: adopt revision + persisted baseline FIRST — the session is
+    // clean and disarmed before any navigation is attempted.
+    stepEditSession.adoptSavedStep({ revision: step.revision, document: serialized });
+    stepEditSaving = false;
+    els.saveStepEdit.textContent = 'Save Step';
+    hideStepEditNotice(); // a successful Save clears stale error/conflict state
+    refreshStepEditDirtyState();
+    let returned = false;
+    try {
+      returned = (await returnToWorkspace(stepEditContext.guideId, stepEditContext.stepId))?.returned === true;
+    } catch { /* navigation failure must not roll back the saved step */ }
+    if (returned && closeEditorTabIfTopLevel()) return;
+    showStepEditNotice(STEP_EDIT_NOTICE_KIND.SAVED, 'Saved ✓ — your screenshot edits are saved.', [
+      { id: 'open-workspace', label: 'Open Workspace', primary: true },
+    ]);
+  } catch (error) {
+    stepEditSaving = false;
+    els.saveStepEdit.textContent = 'Save Step';
+    refreshStepEditDirtyState();
+    if (error?.deduped) return;
+    if (error?.code === GUIDE_ERROR.REVISION_CONFLICT) {
+      // Locked conflict state: edits stay visible, baseline/revision stay
+      // old, unload stays armed (still dirty). No retry, no rebase.
+      showStepEditNotice(STEP_EDIT_NOTICE_KIND.CONFLICT, 'This step changed elsewhere. Your screenshot edits have not been saved.', [
+        { id: 'reload-saved', label: 'Reload saved version', primary: true },
+        { id: 'return-guide', label: 'Return to Guide' },
+      ]);
+      return;
+    }
+    if (isStorageFullError(error)) {
+      showStepEditNotice(STEP_EDIT_NOTICE_KIND.ERROR, `${STEP_STORAGE_FULL_TEXT} Your edits remain open.`, []);
+      return;
+    }
+    showStepEditNotice(STEP_EDIT_NOTICE_KIND.ERROR, 'Save Step failed. Your edits remain open and nothing was overwritten.', []);
+    console.warn('[PageCapture preview] Save Step failed:', error);
+  }
+}
+
+/**
+ * Cancel (Slice C): clean proceeds silently to return; dirty requires the
+ * native discard confirm. Confirmed discard writes nothing — in-memory edits
+ * are simply abandoned when the editor tab closes (or stay visible behind
+ * the fallback when navigation fails).
+ */
+function onCancelStepEdit() {
+  if (!stepEditSession || !stepEditContext || stepEditSaving) return;
+  const decision = decideStepEditCancel({
+    dirty: currentStepEditDirty(),
+    confirmDiscard: () => confirm('Discard screenshot changes?'),
+  });
+  if (decision === 'stay') return;
+  void (async () => {
+    let returned = false;
+    try {
+      returned = (await returnToWorkspace(stepEditContext.guideId, stepEditContext.stepId))?.returned === true;
+    } catch { /* navigation failure keeps the editor open; nothing was written */ }
+    if (returned && closeEditorTabIfTopLevel()) return;
+    showStepEditNotice(STEP_EDIT_NOTICE_KIND.RETURN_FAILED, 'The Guide Workspace could not be opened. No changes were saved.', [
+      { id: 'open-workspace', label: 'Open Workspace', primary: true },
+    ]);
+  })();
+}
+
+/**
+ * Slim non-covering notice bar (Slice D): conflict/error/saved states show
+ * here so unsaved edits stay visible. Exactly one notice at a time under the
+ * deterministic precedence; dirty refreshes never touch this bar.
+ */
+function showStepEditNotice(kind, text, actions = []) {
+  if (!shouldReplaceStepEditNotice(stepEditNoticeKind, kind)) return;
+  stepEditNoticeKind = kind;
+  els.stepEditNoticeText.textContent = text;
+  els.stepEditNotice.classList.toggle('is-conflict', kind === STEP_EDIT_NOTICE_KIND.CONFLICT);
+  els.stepEditNoticeActions.replaceChildren();
+  for (const action of actions) {
+    const button = document.createElement('button');
+    button.className = action.primary ? 'btn btn-primary' : 'btn';
+    button.type = 'button';
+    button.textContent = action.label;
+    button.dataset.noticeAction = action.id;
+    button.addEventListener('click', () => void onStepEditNoticeAction(action.id, button));
+    els.stepEditNoticeActions.append(button);
+  }
+  const dismiss = document.createElement('button');
+  dismiss.className = 'btn';
+  dismiss.type = 'button';
+  dismiss.textContent = 'Dismiss';
+  dismiss.setAttribute('aria-label', 'Dismiss this message and keep editing');
+  dismiss.dataset.noticeAction = 'dismiss';
+  dismiss.addEventListener('click', () => hideStepEditNotice());
+  els.stepEditNoticeActions.append(dismiss);
+  els.stepEditNotice.hidden = false;
+}
+
+function hideStepEditNotice() {
+  stepEditNoticeKind = null;
+  els.stepEditNoticeActions.replaceChildren();
+  els.stepEditNotice.hidden = true;
+}
+
+async function onStepEditNoticeAction(id, button) {
+  if (id === 'dismiss') {
+    hideStepEditNotice();
+    return;
+  }
+  if (id === 'open-workspace') {
+    // Navigation-only retry: never saves, never advances revisions.
+    button.disabled = true;
+    try {
+      const returned = (await returnToWorkspace(stepEditContext.guideId, stepEditContext.stepId))?.returned === true;
+      if (returned) closeEditorTabIfTopLevel();
+    } catch { /* truthful state already shown; the user can reopen the page */ }
+    button.disabled = false;
+    return;
+  }
+  if (id === 'reload-saved') {
+    await onStepEditReloadSaved(button);
+    return;
+  }
+  if (id === 'return-guide') {
+    await onStepEditReturnFromConflict();
+  }
+}
+
+/**
+ * Clear transient interaction state before a session replacement (Slice D
+ * reload): no crop/text/selection/menu state may leak from the discarded
+ * session into the reloaded one.
+ */
+function resetStepEditInteractionState() {
+  cropDraft = null;
+  cropInteraction = null;
+  annotationInteraction = null;
+  annotationDraft = null;
+  if (textEdit) cancelTextEdit();
+  setSelection(null);
+  closeToolbarTransientUI({});
+  setShapesMenuOpen(false);
+  setPrivacyMenuOpen(false);
+  setOptionsPopoverOpen(false);
+}
+
+/**
+ * Reload saved version (Slice D): confirm discard when dirty, then re-run
+ * the strict load and reinitialize the editor session with the NEW persisted
+ * document as the initial document through the same render seam — no
+ * render-then-swap, no stale history (history/tools/selection all reset by
+ * render + reset above). No merge, no revision auto-refresh otherwise.
+ */
+async function onStepEditReloadSaved(button) {
+  if (!stepEditSession || !stepEditContext) return;
+  if (currentStepEditDirty()) {
+    const decision = decideStepEditCancel({
+      dirty: true,
+      confirmDiscard: () => confirm('Discard screenshot changes?'),
+    });
+    if (decision === 'stay') return;
+  }
+  button.disabled = true;
+  try {
+    const { guideId, stepId, store } = stepEditContext;
+    const resolved = await resolveSavedStepContext({ guideId, stepId, store });
+    const url = await blobToDataUrl(resolved.sourceBlob);
+    resetStepEditInteractionState();
+    render(
+      {
+        dataUrl: url,
+        meta: {
+          width: resolved.sourceWidth,
+          height: resolved.sourceHeight,
+          bytes: resolved.sourceBlob.size ?? 0,
+          segments: 1,
+          host: '',
+          title: 'Editing saved step',
+          url: '',
+        },
+      },
+      { initialDocument: resolved.document },
+    );
+    stepEditContext.sourceBlob = resolved.sourceBlob;
+    stepEditSession = createStepEditSession({
+      baseline: canonicalStepEditBaseline(resolved.document),
+      expectedRevision: resolved.step.revision,
+      saveStep: stepEditContext.saveStep,
+    });
+    hideStepEditNotice();
+    updateEditorUi(); // same-URL fast path: sync UI now, not only on image load
+  } catch (error) {
+    button.disabled = false;
+    if (isStorageFullError(error)) {
+      showStepEditNotice(STEP_EDIT_NOTICE_KIND.ERROR, `${STEP_STORAGE_FULL_TEXT} Your edits remain open.`, []);
+    } else {
+      showStepEditNotice(STEP_EDIT_NOTICE_KIND.ERROR, 'The saved version could not be reloaded. Your edits remain open.', []);
+      console.warn('[PageCapture preview] Reload saved version failed:', error);
+    }
+  }
+}
+
+/**
+ * Return to Guide from conflict (Slice D): the banner button is already an
+ * explicit discard intent, but consistency wins — dirty sessions confirm
+ * through the same native contract. Writes nothing either way.
+ */
+async function onStepEditReturnFromConflict() {
+  if (!stepEditSession || !stepEditContext) return;
+  if (currentStepEditDirty()) {
+    const decision = decideStepEditCancel({
+      dirty: true,
+      confirmDiscard: () => confirm('Discard screenshot changes?'),
+    });
+    if (decision === 'stay') return;
+  }
+  let returned = false;
+  try {
+    returned = (await returnToWorkspace(stepEditContext.guideId, stepEditContext.stepId))?.returned === true;
+  } catch { /* navigation failure keeps the editor open; nothing was written */ }
+  if (returned && closeEditorTabIfTopLevel()) return;
+  showStepEditNotice(STEP_EDIT_NOTICE_KIND.RETURN_FAILED, 'The Guide Workspace could not be opened. No changes were saved.', [
+    { id: 'open-workspace', label: 'Open Workspace', primary: true },
+  ]);
+}
+
+/** Bounded unavailable/error message for every saved-step boot failure. */
+function showInvalidSavedStepMessage(error) {
+  if (error?.code === GUIDE_ERROR.GUIDE_NOT_FOUND) {
+    showMessage('This guide no longer exists.', { detail: 'It may have been deleted in the Guide Workspace.' });
+  } else if (error?.code === GUIDE_ERROR.STEP_NOT_FOUND) {
+    showMessage('This step is unavailable.', { detail: error.message });
+  } else if (error?.code === GUIDE_ERROR.INVALID_DOCUMENT) {
+    showMessage('This step’s saved edits could not be loaded.', { detail: 'The saved edits are damaged.' });
+  } else if (error?.code === GUIDE_ERROR.INVALID_BOOT_CONTEXT || error?.code === GUIDE_ERROR.INVALID_INPUT) {
+    showMessage('This editor link is invalid.', { detail: 'Expected a capture link or a saved-step link.' });
+  } else if (error?.code === GUIDE_ERROR.DB_OPEN_FAILED) {
+    showMessage('Guide storage is unavailable.', { detail: 'Reload the editor and try again.' });
+  } else {
+    showMessage('This step is unavailable.', { detail: 'Reload the editor and try again.' });
+  }
+}
+
 async function init() {
   const params = new URLSearchParams(location.search);
   const errorCode = params.get('error');
   if (errorCode) { showMessage(USER_MESSAGES[errorCode] ?? USER_MESSAGES[ERR.INTERNAL]); return; }
-  const captureId = params.get('id');
+  // Deterministic boot mode (M-G4 Slice A): capture vs saved-step are
+  // mutually exclusive; mixed/partial/malformed contexts fail here with a
+  // bounded message and no editor initialization.
+  let boot;
+  try {
+    boot = parsePreviewBootContext(location.search);
+  } catch (error) {
+    showMessage('This editor link is invalid.', { detail: 'Expected a capture link or a saved-step link.' });
+    return;
+  }
+  if (boot.kind === 'saved-step') {
+    bootMode = 'saved-step';
+    await initSavedStepEditor(boot.guideId, boot.stepId);
+    return;
+  }
+  bootMode = 'capture';
+  const captureId = boot.captureId;
   if (!captureId) { showMessage(USER_MESSAGES[ERR.INTERNAL], { detail: 'no capture id in URL' }); return; }
   const watchdog = setTimeout(() => showMessage('The capture took too long to load. Please capture again.', { detail: `capture id ${captureId}` }), CLAIM_WATCHDOG_MS);
   let reply;
