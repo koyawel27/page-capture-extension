@@ -4,7 +4,7 @@
 // reorder, and step deletion.
 
 import { createAutosaveCoordinator } from '../autosave.js';
-import { buildMyGuidesUrl, buildStepEditorUrl, buildWorkspaceUrl } from '../guide-nav.js';
+import { buildMyGuidesUrl, buildPreviewUrl, buildStepEditorUrl, buildWorkspaceUrl } from '../guide-nav.js';
 import { flattenEditorDocument } from '../../preview/editor-flatten.js';
 import { parseEditorDocument } from '../../preview/editor-document-io.js';
 import {
@@ -17,6 +17,7 @@ import {
   dragSiblingShift,
   dropOrderForHandleDrag,
   insertionIndexForPointer,
+  isPreviewAvailable,
   isStorageFullError,
   moveStepByDelta,
   pointerReorderExceeded,
@@ -28,6 +29,7 @@ import {
   stepAutosaveKey,
   stepDisplayTitle,
   stepMainHeading,
+  workspaceDisposeOrder,
 } from '../guide-ui.js';
 
 const CONFLICT_TEXT = 'This guide changed in another PageCapture tab. Reload to continue.';
@@ -91,6 +93,13 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
     disabled: true,
     'aria-label': 'Preview becomes available once the guide has steps',
     title: 'Preview becomes available once the guide has steps',
+  });
+  previewButton.addEventListener('click', () => {
+    // Navigation only: the router's navigate() awaits this view's dispose(),
+    // whose flush-first contract persists pending text or refuses (leaving
+    // the Workspace intact) on conflict/failure. Never write here.
+    const returnStepId = selectedStepId && stepsById.has(selectedStepId) ? selectedStepId : null;
+    void navigate(buildPreviewUrl(guideId, returnStepId));
   });
   const deleteButton = el('button', { class: 'btn btn-danger', type: 'button', text: 'Delete guide' });
 
@@ -761,6 +770,17 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
     await chrome.tabs.create({ url });
   }
 
+  /** Preview eligibility follows the persisted order authority (M-G5 Slice C):
+   * any ordered step enables entry — asset health is Preview's own concern
+   * (bounded gaps), never the button's. */
+  function renderPreviewButton() {
+    const available = isPreviewAvailable(guide.stepOrder);
+    previewButton.disabled = !available;
+    const label = available ? 'Preview this guide' : 'Preview becomes available once the guide has steps';
+    previewButton.setAttribute('aria-label', label);
+    previewButton.title = label;
+  }
+
   /** Reconcile + re-render the step chrome from current in-memory state
    * (persisted order authority). No store reads: used after reorder/delete
    * commits and conflict reloads. */
@@ -788,6 +808,7 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
       refreshMoveStates();
     }
     sidebarFooter.hidden = stepEntries.length === 0;
+    renderPreviewButton();
   }
 
   async function loadSteps() {
@@ -1422,28 +1443,25 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
     focus() {
       titleInput.focus();
     },
-    /** Flush pending guide AND step writes; refuse to leave while a
-     * conflict/failed write is unresolved (the visible state tells the
-     * user what to do). */
+    /** Flush pending guide AND step writes FIRST; refuse to leave while a
+     * conflict/failed write is unresolved, WITHOUT tearing down the visible
+     * Workspace (M-G5 Slice C: pre-flush teardown could strand a blank
+     * screenshot area on refusal). Only a successful flush proceeds to
+     * destructive cleanup. */
     async dispose() {
-      endStepDragCleanup();
-      releaseMainRender();
-      revokeThumbnailUrls();
-      if (deleted) {
-        document.removeEventListener('pointerdown', onDocumentPointerDown);
-        document.removeEventListener('keydown', onDocumentKeyDown);
-        return true;
-      }
-      const outcomes = await coordinator.flush();
-      const blocked = outcomes.find((outcome) => outcome.conflict || !outcome.ok);
-      if (blocked) {
-        renderBlockedFlush();
-        return false;
-      }
-      coordinator.dispose();
-      document.removeEventListener('pointerdown', onDocumentPointerDown);
-      document.removeEventListener('keydown', onDocumentKeyDown);
-      return true;
+      return workspaceDisposeOrder({
+        deleted,
+        flush: () => coordinator.flush(),
+        onBlocked: () => renderBlockedFlush(),
+        teardown: () => {
+          endStepDragCleanup();
+          releaseMainRender();
+          revokeThumbnailUrls();
+          if (!deleted) coordinator.dispose();
+          document.removeEventListener('pointerdown', onDocumentPointerDown);
+          document.removeEventListener('keydown', onDocumentKeyDown);
+        },
+      });
     },
   };
   return handle;

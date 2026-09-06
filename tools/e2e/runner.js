@@ -3437,11 +3437,13 @@ async function waitForGuideView(iframe, timeoutMs = 10000, expected = null) {
       const doc = iframe.contentDocument;
       const myGuides = doc && doc.getElementById('view-my-guides');
       const workspace = doc && doc.getElementById('view-workspace');
+      const preview = doc && doc.getElementById('view-preview');
       // A view counts as rendered only once its content exists (the app
       // renders before unhiding, but keep this belt-and-braces).
       let rendered = null;
       if (myGuides && !myGuides.hidden && myGuides.querySelector('h1')) rendered = 'my-guides';
       else if (workspace && !workspace.hidden && workspace.querySelector('.workspace-header')) rendered = 'workspace';
+      else if (preview && !preview.hidden && preview.querySelector('.preview-doc')) rendered = 'preview';
       if (rendered && (!expected || rendered === expected)) return rendered;
     } catch {
       /* iframe document not ready */
@@ -3452,7 +3454,7 @@ async function waitForGuideView(iframe, timeoutMs = 10000, expected = null) {
     const doc = iframe.contentDocument;
     const message = doc && doc.getElementById('message-view');
     if (message && !message.hidden) state = `error card: ${doc.getElementById('message-text')?.textContent ?? ''}`;
-    else state = `myGuides hidden=${doc?.getElementById('view-my-guides')?.hidden} workspace hidden=${doc?.getElementById('view-workspace')?.hidden}`;
+    else state = `myGuides hidden=${doc?.getElementById('view-my-guides')?.hidden} workspace hidden=${doc?.getElementById('view-workspace')?.hidden} preview hidden=${doc?.getElementById('view-preview')?.hidden}`;
     if (iframe.__lastError) state += ` | page error: ${iframe.__lastError}`;
   } catch { /* document gone */ }
   throw new Error(`guide page never rendered${expected ? ` the ${expected} view` : ' a view'} (${state})`);
@@ -3755,6 +3757,7 @@ async function testGuidesUiDeletionCorruptStale() {
     await waitForGuideView(iframe, 10000, 'my-guides');
     if (iframe.contentDocument.getElementById('view-my-guides').hidden) problems.push('stale guide URL did not fall back to My Guides');
     if (!iframe.contentDocument.querySelector('#view-my-guides .notice')?.textContent.includes('no longer available')) problems.push('stale guide URL did not show the availability notice');
+    if (iframe.contentDocument.body.dataset.guideView !== 'my-guides') problems.push('stale redirect leaked the requested print scope instead of my-guides');
 
     // Delete from the Workspace, clearing a matching active-guide session.
     const { setActiveGuide, getActiveGuide } = await import('../guide/guide-session.js');
@@ -4108,7 +4111,7 @@ async function testPopupStaleActivePreservesRegistry() {
 // addStep + generateThumbnail) with deterministic fixture Blobs and semantic
 // documents. No production hooks, no test modes.
 
-async function seedStepFixture(generateThumbnail, store, guideId, { doc, paint, title = '', withThumbnail = true, corruptDoc = false }, expectedGuideRevision) {
+async function seedStepFixture(generateThumbnail, store, guideId, { doc, paint, title = '', instruction = '', withThumbnail = true, corruptDoc = false }, expectedGuideRevision) {
   const shot = await new Promise((resolve, reject) => paint.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('paint toBlob failed'))), 'image/png'));
   let thumbnail = null;
   if (withThumbnail) {
@@ -4117,6 +4120,7 @@ async function seedStepFixture(generateThumbnail, store, guideId, { doc, paint, 
   return store.addStep(guideId, {
     doc: corruptDoc ? { junk: true } : doc,
     title,
+    instruction,
     shot,
     width: paint.width,
     height: paint.height,
@@ -4134,6 +4138,36 @@ function makeStepPaint(leftColor, rightColor) {
   context.fillStyle = rightColor;
   context.fillRect(32, 0, 32, 48);
   return paint;
+}
+
+// ---- M-G5 Slice B: preview pixel + settled helpers ---------------------------
+//
+// readRenderedPixel samples a same-origin preview <img> through a scratch
+// canvas (blob: URLs minted by the extension page are same-origin, so the
+// canvas is never tainted). waitForPreviewSettled requires the settled state
+// AND every rendered shot decoded, so pixel reads never race the pipeline.
+
+function readRenderedPixel(img, x, y) {
+  const probe = document.createElement('canvas');
+  probe.width = img.naturalWidth;
+  probe.height = img.naturalHeight;
+  const context = probe.getContext('2d', { willReadFrequently: true });
+  context.drawImage(img, 0, 0);
+  const pixel = [...context.getImageData(x, y, 1, 1).data];
+  probe.width = probe.height = 0;
+  return pixel;
+}
+
+async function waitForPreviewSettled(doc, timeoutMs = 20000) {
+  return pollFor(() => {
+    try {
+      const section = doc.getElementById('view-preview');
+      if (!section || section.dataset.previewState !== 'settled') return false;
+      return [...section.querySelectorAll('.preview-shot')].every((img) => img.complete && img.naturalWidth > 0);
+    } catch {
+      return false;
+    }
+  }, timeoutMs);
 }
 
 // Deterministic byte digest for source-immutability proofs (M-G4 Slice D).
@@ -5449,6 +5483,925 @@ async function testSavedStepEditFallback() {
       req.onsuccess = req.onerror = req.onblocked = () => resolve();
     });
     await closeExtensionTabs().catch(() => {});
+  }
+  record(name, problems.length === 0, problems.join('; '));
+}
+
+// ---- M-G5 Slice A: Preview route + persisted read-model shell ---------------
+//
+// Direct canonical Preview URLs render the persisted guide read-only: title,
+// description, ordered text shells, structural screenshot slots, and bounded
+// missing-step / empty states. No pixels load in Slice A (no canvas/img).
+
+async function testGuidePreviewRoute() {
+  const name = 'guide-preview: route, read model, omission, missing-step, empty states';
+  const problems = [];
+  await resetGuidesDatabase();
+  const docs = await import('../preview/editor-document.js');
+  const { generateThumbnail } = await import('../guide/thumbnails.js');
+  const MISSING_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const frames = [];
+  const openPreview = async (query, expected) => {
+    const frame = openExtensionPageIframe('src/guide/guide.html', query);
+    frames.push(frame);
+    await waitForGuideView(frame, 10000, expected);
+    return frame;
+  };
+  try {
+    let guide = null;
+    let step1 = null;
+    let step3 = null;
+    let untitledId = null;
+    await withProbeStore(async (store) => {
+      guide = await store.createGuide({ title: 'Preview Guide', description: 'Line one\nLine two' });
+      const docFor = () => docs.createEditorDocument({ imageWidth: 64, imageHeight: 48 });
+      const r1 = await seedStepFixture(generateThumbnail, store, guide.id, {
+        doc: docFor(), paint: makeStepPaint('#ffffff', '#000000'),
+        title: 'First step', instruction: 'Do this\nthen that',
+      }, guide.revision);
+      guide = r1.guide;
+      step1 = r1.step;
+      const r2 = await seedStepFixture(generateThumbnail, store, guide.id, {
+        doc: docFor(), paint: makeStepPaint('#000000', '#ffffff'), title: '', instruction: '',
+      }, guide.revision);
+      guide = r2.guide;
+      untitledId = r2.step.id;
+      const r3 = await seedStepFixture(generateThumbnail, store, guide.id, {
+        doc: docFor(), paint: makeStepPaint('#ff0000', '#00ff00'),
+        title: 'Third step', instruction: 'Almost done',
+      }, guide.revision);
+      guide = r3.guide;
+      step3 = r3.step;
+    });
+    // Dangling order reference through the REAL database (the production API
+    // refuses non-permutations, like the malformed-record tests): step 2 goes
+    // missing while numbering must hold Step 1/2/3/4.
+    const rawOpen = indexedDB.open('pagecapture-guides');
+    await new Promise((resolve) => { rawOpen.onsuccess = resolve; });
+    const rawDb = rawOpen.result;
+    guide = { ...guide, stepOrder: [step1.id, MISSING_ID, step3.id, untitledId] };
+    await new Promise((resolve) => {
+      const txn = rawDb.transaction(['guides'], 'readwrite');
+      txn.objectStore('guides').put(guide);
+      txn.oncomplete = () => resolve();
+      txn.onerror = () => resolve();
+    });
+    rawDb.close();
+
+    const revBefore = await withProbeStore(async (store) => ({
+      guide: (await store.getGuide(guide.id)).revision,
+      step1: (await store.getStep(step1.id)).revision,
+      step3: (await store.getStep(step3.id)).revision,
+    }));
+
+    const frame = await openPreview(`?guide=${guide.id}&view=preview`, 'preview');
+    const doc = frame.contentDocument;
+    if (new URL(frame.contentWindow.location.href).pathname !== '/src/guide/guide.html') {
+      problems.push('preview URL is not canonical');
+    }
+    // Slice B renders shots asynchronously: wait for the settled state before
+    // asserting the final document.
+    const settledView = await pollFor(() => {
+      try {
+        return doc.getElementById('view-preview')?.dataset?.previewState === 'settled';
+      } catch {
+        return false;
+      }
+    }, 15000);
+    if (!settledView) problems.push('preview did not reach the settled state');
+    if (!doc.getElementById('view-my-guides').hidden || !doc.getElementById('view-workspace').hidden) {
+      problems.push('entering Preview must hide My Guides and Workspace');
+    }
+    const body = doc.getElementById('view-preview');
+    if (body.querySelector('.preview-eyebrow')?.textContent !== 'Preview') problems.push('preview eyebrow missing');
+    if (body.querySelector('.preview-title')?.textContent !== 'Preview Guide') problems.push('preview title mismatch');
+    if (body.querySelector('.preview-description')?.textContent !== 'Line one\nLine two') {
+      problems.push('preview description mismatch (newlines must survive)');
+    }
+    const stepBlocks = [...body.querySelectorAll('.preview-step')];
+    const headings = stepBlocks.map((block) => block.querySelector('.preview-step-heading')?.textContent);
+    for (const [index, expected] of ['Step 1 — First step', 'Step 2', 'Step 3 — Third step', 'Step 4'].entries()) {
+      if (headings[index] !== expected) problems.push(`heading ${index + 1} is ${JSON.stringify(headings[index])}, want ${JSON.stringify(expected)}`);
+    }
+    const missing = body.querySelector('.preview-step.is-missing');
+    if (!missing || !missing.textContent.includes('could not be loaded')) {
+      problems.push('missing ordered step must show the bounded unavailable block');
+    }
+    if (!stepBlocks[0].querySelector('.preview-step-instruction')?.textContent.includes('Do this')) {
+      problems.push('step 1 instruction missing');
+    }
+    if (stepBlocks[3].querySelector('.preview-step-instruction')) {
+      problems.push('untitled step without instruction must omit the instruction block');
+    }
+    if (body.querySelectorAll('.preview-shot').length !== 3) {
+      problems.push(`expected 3 rendered preview shots, got ${body.querySelectorAll('.preview-shot').length}`);
+    }
+    if (body.querySelector('.preview-shot-slot')) problems.push('no structural slot may remain after settle');
+    if (body.querySelector('canvas')) problems.push('flatten canvases must never enter the preview DOM');
+    if (body.querySelector('.preview-doc input, .preview-doc textarea, .preview-doc button, .preview-doc select')) {
+      problems.push('preview document must contain no editing controls');
+    }
+    const actionButtons = [...body.querySelectorAll('.preview-actions button')].map((button) => button.textContent);
+    if (actionButtons.join(',') !== 'Back to Guide,Print') problems.push(`preview action bar must hold Back + Print, got ${actionButtons.join(',')}`);
+    // Zero-write proof: visiting Preview must not advance any revision.
+    await withProbeStore(async (store) => {
+      if ((await store.getGuide(guide.id)).revision !== revBefore.guide) problems.push('preview visit mutated the guide revision');
+      if ((await store.getStep(step1.id)).revision !== revBefore.step1) problems.push('preview visit mutated a step revision');
+      if ((await store.getStep(step3.id)).revision !== revBefore.step3) problems.push('preview visit mutated a step revision');
+    });
+
+    // Empty guide: bounded empty state, no description block, no steps.
+    let emptyGuide = null;
+    await withProbeStore(async (store) => {
+      emptyGuide = await store.createGuide({ title: 'Empty Guide' });
+    });
+    const emptyFrame = await openPreview(`?guide=${emptyGuide.id}&view=preview`, 'preview');
+    const emptyBody = emptyFrame.contentDocument.getElementById('view-preview');
+    if (!emptyBody.querySelector('.preview-empty')) problems.push('zero-step guide must show the empty state');
+    if (emptyBody.querySelector('.preview-description')) problems.push('empty description must omit the block');
+    if (emptyBody.querySelector('.preview-step')) problems.push('empty guide must render no step blocks');
+
+    // Router conventions: malformed guide, bare view, unknown guide, unknown view.
+    await openPreview('?guide=junk&view=preview', 'my-guides');
+    await openPreview('?view=preview', 'my-guides');
+    const staleFrame = await openPreview('?guide=bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb&view=preview', 'my-guides');
+    if (!staleFrame.contentDocument.getElementById('view-my-guides').textContent.includes('no longer available')) {
+      problems.push('unknown preview guide must show the stale notice');
+    }
+    await openPreview(`?guide=${guide.id}&view=nope`, 'workspace');
+  } catch (err) {
+    problems.push(`exception: ${err?.message ?? err}`);
+  } finally {
+    for (const frame of frames) frame.remove();
+  }
+  record(name, problems.length === 0, problems.join('; '));
+}
+
+async function testGuidePreviewRender() {
+  const name = 'guide-preview-render: privacy-safe pixels, order, full resolution, settled';
+  const problems = [];
+  await resetGuidesDatabase();
+  const docs = await import('../preview/editor-document.js');
+  const { generateThumbnail } = await import('../guide/thumbnails.js');
+  const frames = [];
+  const samePixel = (actual, expected) => actual.length === 4 && actual.every((v, i) => v === expected[i]);
+  try {
+    let guide = null;
+    const stepIds = {};
+    let sourceDigestBefore = null;
+    let guideRevBefore = 0;
+    await withProbeStore(async (store) => {
+      guide = await store.createGuide({ title: 'Render Guide' });
+      const docFor = () => docs.createEditorDocument({ imageWidth: 64, imageHeight: 48 });
+      // Step 1: ordinary rectangle (default red stroke on white).
+      let d1 = docFor();
+      d1 = { ...d1, annotations: [docs.createRectangleAnnotation({ id: 'rect-r1', x: 8, y: 8, width: 24, height: 16 }, d1)] };
+      let r = await seedStepFixture(generateThumbnail, store, guide.id, {
+        doc: d1, paint: makeStepPaint('#ffffff', '#ffffff'), title: 'Rect step',
+      }, guide.revision);
+      guide = r.guide;
+      stepIds.rect = r.step.id;
+      // Step 2: opaque black redact over mid-gray.
+      let d2 = docFor();
+      d2 = { ...d2, annotations: [docs.createRedactAnnotation({ id: 'redact-r2', x: 32, y: 0, width: 32, height: 48, style: { color: '#000000' } }, d2)] };
+      r = await seedStepFixture(generateThumbnail, store, guide.id, {
+        doc: d2, paint: makeStepPaint('#808080', '#808080'), title: 'Redact step',
+      }, guide.revision);
+      guide = r.guide;
+      stepIds.redact = r.step.id;
+      // Step 3: blur straddling a black/white edge.
+      let d3 = docFor();
+      d3 = { ...d3, annotations: [docs.createBlurAnnotation({ id: 'blur-r3', x: 24, y: 8, width: 16, height: 32 }, d3)] };
+      r = await seedStepFixture(generateThumbnail, store, guide.id, {
+        doc: d3, paint: makeStepPaint('#000000', '#ffffff'), title: 'Blur step',
+      }, guide.revision);
+      guide = r.guide;
+      stepIds.blur = r.step.id;
+      // Step 4: 640px source pixelated across the edge (full-resolution proof:
+      // thumbnails cap at 320px, so a 640px-wide shot cannot be a thumbnail).
+      const big = document.createElement('canvas');
+      big.width = 640;
+      big.height = 480;
+      const bctx = big.getContext('2d');
+      bctx.fillStyle = '#000000';
+      bctx.fillRect(0, 0, 320, 480);
+      bctx.fillStyle = '#ffffff';
+      bctx.fillRect(320, 0, 320, 480);
+      let d4 = docs.createEditorDocument({ imageWidth: 640, imageHeight: 480 });
+      d4 = { ...d4, annotations: [docs.createPixelateAnnotation({ id: 'pix-r4', x: 300, y: 200, width: 40, height: 64 }, d4)] };
+      r = await seedStepFixture(generateThumbnail, store, guide.id, {
+        doc: d4, paint: big, title: 'Pixelate step',
+      }, guide.revision);
+      guide = r.guide;
+      stepIds.pixelate = r.step.id;
+      // Step 5: focus lens sampling a redacted area (privacy-order proof: the
+      // callout must show the redact, never raw pixels).
+      let d5 = docFor();
+      d5 = { ...d5, annotations: [docs.createRedactAnnotation({ id: 'redact-r5', x: 32, y: 0, width: 32, height: 48, style: { color: '#000000' } }, d5)] };
+      d5 = { ...d5, annotations: [...d5.annotations, docs.createFocusZoomAnnotation({ id: 'focus-r5', sourceX: 36, sourceY: 12, sourceSize: 24, calloutX: 0, calloutY: 0, calloutDiameter: 48 }, d5)] };
+      r = await seedStepFixture(generateThumbnail, store, guide.id, {
+        doc: d5, paint: makeStepPaint('#808080', '#808080'), title: 'Focus step',
+      }, guide.revision);
+      guide = r.guide;
+      stepIds.focus = r.step.id;
+      guideRevBefore = guide.revision;
+      const source = await store.getSource(stepIds.redact);
+      sourceDigestBefore = await sha256Hex(await source.shot.arrayBuffer());
+    });
+
+    const frame = openExtensionPageIframe('src/guide/guide.html', `?guide=${guide.id}&view=preview`);
+    frames.push(frame);
+    await waitForGuideView(frame, 10000, 'preview');
+    const doc = frame.contentDocument;
+    const section = doc.getElementById('view-preview');
+    if (!await waitForPreviewSettled(doc)) problems.push('preview did not settle with decoded shots');
+    if (section.dataset.previewState !== 'settled') problems.push('settled state missing after render');
+    if (section.dataset.previewHasGaps !== 'false') problems.push('clean render must report no gaps');
+    const imgs = [...section.querySelectorAll('.preview-shot')];
+    if (imgs.length !== 5) problems.push(`expected 5 shots, got ${imgs.length}`);
+    const shot = (n) => imgs.find((img) => img.alt === `Screenshot for Step ${n}`);
+    for (let n = 1; n <= 5; n += 1) {
+      if (!shot(n)) problems.push(`missing non-sensitive alt for step ${n}`);
+    }
+    if (section.querySelector('canvas')) problems.push('flatten canvases must never enter the preview DOM');
+    if (problems.length === 0) {
+      if (!samePixel(readRenderedPixel(shot(1), 20, 10), [239, 68, 68, 255])) {
+        problems.push(`ordinary rectangle stroke wrong: ${readRenderedPixel(shot(1), 20, 10)}`);
+      }
+      if (!samePixel(readRenderedPixel(shot(2), 48, 24), [0, 0, 0, 255])) {
+        problems.push(`redact not opaque: ${readRenderedPixel(shot(2), 48, 24)}`);
+      }
+      if (!samePixel(readRenderedPixel(shot(2), 16, 24), [128, 128, 128, 255])) {
+        problems.push(`redact step altered uncovered source: ${readRenderedPixel(shot(2), 16, 24)}`);
+      }
+      const blurred = readRenderedPixel(shot(3), 31, 24);
+      if (!(blurred[0] > 40 && blurred[0] < 215 && blurred[1] > 40 && blurred[1] < 215 && blurred[2] > 40 && blurred[2] < 215)) {
+        problems.push(`blur not applied at the edge: ${blurred}`);
+      }
+      if (shot(4).naturalWidth !== 640 || shot(4).naturalHeight !== 480) {
+        problems.push(`full-resolution proof failed: ${shot(4).naturalWidth}x${shot(4).naturalHeight}`);
+      }
+      const pix = readRenderedPixel(shot(4), 320, 232);
+      if (!(pix[0] > 100 && pix[0] < 230)) problems.push(`pixelate block not mixed at the edge: ${pix}`);
+      if (!samePixel(readRenderedPixel(shot(5), 24, 24), [0, 0, 0, 255])) {
+        problems.push(`focus lens bypassed the redact: ${readRenderedPixel(shot(5), 24, 24)}`);
+      }
+    }
+    // Source immutability + zero writes across the full render.
+    await withProbeStore(async (store) => {
+      const source = await store.getSource(stepIds.redact);
+      if (await sha256Hex(await source.shot.arrayBuffer()) !== sourceDigestBefore) {
+        problems.push('preview mutated source bytes');
+      }
+      if ((await store.getGuide(guide.id)).revision !== guideRevBefore) problems.push('preview mutated the guide revision');
+      for (const id of Object.values(stepIds)) {
+        if ((await store.getStep(id)).revision !== 1) problems.push('preview mutated a step revision');
+      }
+    });
+  } catch (err) {
+    problems.push(`exception: ${err?.message ?? err}`);
+  } finally {
+    for (const frame of frames) frame.remove();
+  }
+  record(name, problems.length === 0, problems.join('; '));
+}
+
+async function testGuidePreviewFailures() {
+  const name = 'guide-preview-failures: bounded errors, settle-with-gaps, no raw fallback';
+  const problems = [];
+  await resetGuidesDatabase();
+  const docs = await import('../preview/editor-document.js');
+  const { generateThumbnail } = await import('../guide/thumbnails.js');
+  const frames = [];
+  try {
+    let guide = null;
+    const ids = {};
+    await withProbeStore(async (store) => {
+      guide = await store.createGuide({ title: 'Failure Guide' });
+      const docFor = () => docs.createEditorDocument({ imageWidth: 64, imageHeight: 48 });
+      const seedOk = async (title) => {
+        let d = docFor();
+        d = { ...d, annotations: [docs.createRectangleAnnotation({ id: `rect-${title}`, x: 8, y: 8, width: 24, height: 16 }, d)] };
+        const result = await seedStepFixture(generateThumbnail, store, guide.id, {
+          doc: d, paint: makeStepPaint('#ffffff', '#ffffff'), title,
+        }, guide.revision);
+        guide = result.guide;
+        return result.step.id;
+      };
+      ids.ok1 = await seedOk('First');
+      ids.noSource = await seedOk('Gone source');
+      const corrupt = await seedStepFixture(generateThumbnail, store, guide.id, {
+        doc: docFor(), paint: makeStepPaint('#ffffff', '#ffffff'), title: 'Bad doc', corruptDoc: true,
+      }, guide.revision);
+      guide = corrupt.guide;
+      ids.badDoc = corrupt.step.id;
+      ids.noDoc = await seedOk('No edits');
+      ids.ok5 = await seedOk('Last');
+    });
+    // Break assets through the REAL database (production API refuses all of
+    // these states): delete one source row, null one step document.
+    const rawOpen = indexedDB.open('pagecapture-guides');
+    await new Promise((resolve) => { rawOpen.onsuccess = resolve; });
+    const rawDb = rawOpen.result;
+    await new Promise((resolve) => {
+      const txn = rawDb.transaction(['sources', 'steps'], 'readwrite');
+      txn.objectStore('sources').delete(ids.noSource);
+      const getStep = txn.objectStore('steps').get(ids.noDoc);
+      getStep.onsuccess = () => {
+        txn.objectStore('steps').put({ ...getStep.result, doc: null });
+      };
+      txn.oncomplete = () => resolve();
+      txn.onerror = () => resolve();
+    });
+    rawDb.close();
+
+    const frame = openExtensionPageIframe('src/guide/guide.html', `?guide=${guide.id}&view=preview`);
+    frames.push(frame);
+    await waitForGuideView(frame, 10000, 'preview');
+    const doc = frame.contentDocument;
+    const section = doc.getElementById('view-preview');
+    if (!await waitForPreviewSettled(doc)) problems.push('preview with failures did not settle');
+    if (section.dataset.previewState !== 'settled') problems.push('failures must still settle');
+    if (section.dataset.previewHasGaps !== 'true') problems.push('failures must report gaps');
+    const blocks = [...section.querySelectorAll('.preview-step')];
+    if (blocks.length !== 5) problems.push(`expected 5 numbered blocks, got ${blocks.length}`);
+    const headings = blocks.map((block) => block.querySelector('.preview-step-heading')?.textContent);
+    for (const [index, expected] of ['Step 1 — First', 'Step 2 — Gone source', 'Step 3 — Bad doc', 'Step 4 — No edits', 'Step 5 — Last'].entries()) {
+      if (headings[index] !== expected) problems.push(`heading ${index + 1} is ${JSON.stringify(headings[index])}`);
+    }
+    const failureText = (block) => block.querySelector('.preview-shot-failure')?.textContent ?? '';
+    if (!failureText(blocks[1]).includes('screenshot for this step is missing')) problems.push('missing-source block wrong');
+    if (!failureText(blocks[2]).includes('edit data could not be loaded')) problems.push('invalid-document block wrong');
+    if (!failureText(blocks[3]).includes('no saved edit data')) problems.push('missing-document block wrong');
+    for (const [index, label] of [[1, 'missing-source'], [2, 'invalid-document'], [3, 'missing-document']]) {
+      if (blocks[index].querySelector('img, canvas')) problems.push(`${label} step must show no image at all`);
+    }
+    const okImgs = section.querySelectorAll('.preview-shot');
+    if (okImgs.length !== 2) problems.push(`safe neighbors must still render, got ${okImgs.length} shots`);
+  } catch (err) {
+    problems.push(`exception: ${err?.message ?? err}`);
+  } finally {
+    for (const frame of frames) frame.remove();
+  }
+  record(name, problems.length === 0, problems.join('; '));
+}
+
+async function testGuidePreviewEntry() {
+  const name = 'guide-preview-entry: workspace button, flush, back, history, selection';
+  const problems = [];
+  await resetGuidesDatabase();
+  const docs = await import('../preview/editor-document.js');
+  const { generateThumbnail } = await import('../guide/thumbnails.js');
+  const session = await import('../guide/guide-session.js');
+  let iframe = null;
+  const previewButtonOf = (doc) => [...doc.querySelectorAll('.workspace-header .btn')].find((b) => b.textContent === 'Preview');
+  try {
+    let guide = null;
+    const ids = [];
+    await withProbeStore(async (store) => {
+      guide = await store.createGuide({ title: 'Entry Guide', description: 'v1' });
+      for (const [index, title] of ['One', 'Two', 'Three'].entries()) {
+        let d = docs.createEditorDocument({ imageWidth: 64, imageHeight: 48 });
+        d = { ...d, annotations: [docs.createRectangleAnnotation({ id: `rect-e${index}`, x: 8, y: 8, width: 24, height: 16 }, d)] };
+        const result = await seedStepFixture(generateThumbnail, store, guide.id, {
+          doc: d, paint: makeStepPaint('#ffffff', '#ffffff'), title, instruction: `I${index + 1}`,
+        }, guide.revision);
+        guide = result.guide;
+        ids.push(result.step.id);
+      }
+    });
+    // Active Guide elsewhere must survive the whole flow.
+    let otherGuide = null;
+    await withProbeStore(async (store) => {
+      otherGuide = await store.createGuide({ title: 'Other Guide' });
+    });
+    await session.setActiveGuide(otherGuide.id);
+
+    iframe = openExtensionPageIframe('src/guide/guide.html', `?guide=${guide.id}&step=${ids[1]}`);
+    await waitForGuideView(iframe, 10000, 'workspace');
+    let doc = iframe.contentDocument;
+    const entryReady = await pollFor(() => {
+      try {
+        return Boolean(doc.querySelector('.step-main-render'));
+      } catch {
+        return false;
+      }
+    }, 8000);
+    if (!entryReady) problems.push('selected step editor never rendered before entry');
+    const previewButton = previewButtonOf(doc);
+    if (!previewButton) problems.push('workspace Preview button missing');
+    else if (previewButton.disabled) problems.push('Preview must enable with ordered steps');
+    // Pending edits then IMMEDIATE entry: the flush-first dispose must persist
+    // them before Preview reads.
+    setGuideInput(doc, 'workspace-guide-title', 'Entry Guide v2');
+    setGuideInput(doc, 'workspace-guide-description', 'v2 description');
+    setGuideInput(doc, 'workspace-step-instruction', 'I2 new');
+    previewButton?.click();
+    await waitForGuideView(iframe, 10000, 'preview');
+    const previewUrl = new URL(iframe.contentWindow.location.href);
+    if (previewUrl.searchParams.get('view') !== 'preview') problems.push('entry did not push the preview route');
+    if (previewUrl.searchParams.get('step') !== ids[1]) problems.push('selected step missing from return context');
+    doc = iframe.contentDocument;
+    const section = doc.getElementById('view-preview');
+    if (!await waitForPreviewSettled(doc)) problems.push('entry preview did not settle');
+    const text = section.textContent;
+    for (const want of ['Entry Guide v2', 'v2 description', 'Step 1 — One', 'Step 2 — Two', 'Step 3 — Three', 'I2 new']) {
+      if (!text.includes(want)) problems.push(`preview missing persisted text: ${want}`);
+    }
+    await withProbeStore(async (store) => {
+      if ((await store.getGuide(guide.id)).revision < 2) problems.push('flush did not advance the guide revision');
+    });
+    // Explicit Back returns to the same guide + step.
+    doc.querySelector('.preview-actions button').click();
+    await waitForGuideView(iframe, 10000, 'workspace');
+    let backUrl = new URL(iframe.contentWindow.location.href);
+    if (backUrl.searchParams.get('guide') !== guide.id) problems.push('Back left the guide');
+    if (backUrl.searchParams.get('step') !== ids[1]) problems.push('Back lost the selected step');
+    doc = iframe.contentDocument;
+    if (doc.getElementById('workspace-step-instruction')?.value !== 'I2 new') {
+      problems.push('returned workspace lost the step instruction');
+    }
+    // Browser Back from a fresh Preview returns to the same selection too.
+    previewButtonOf(doc).click();
+    await waitForGuideView(iframe, 10000, 'preview');
+    iframe.contentWindow.history.back();
+    await waitForGuideView(iframe, 10000, 'workspace');
+    backUrl = new URL(iframe.contentWindow.location.href);
+    if (backUrl.searchParams.get('step') !== ids[1]) problems.push('browser Back lost the selected step');
+    // Forward re-enters Preview without special history state.
+    iframe.contentWindow.history.forward();
+    await waitForGuideView(iframe, 10000, 'preview');
+    if ((await session.getActiveGuide())?.guideId !== otherGuide.id) problems.push('preview navigation mutated Active Guide');
+  } catch (err) {
+    problems.push(`exception: ${err?.message ?? err}`);
+  } finally {
+    iframe?.remove();
+    await session.clearActiveGuide().catch(() => {});
+  }
+  record(name, problems.length === 0, problems.join('; '));
+}
+
+async function testGuidePreviewBlocked() {
+  const name = 'guide-preview-blocked: conflict refusal preserves workspace, recovery opens';
+  const problems = [];
+  await resetGuidesDatabase();
+  const docs = await import('../preview/editor-document.js');
+  const { generateThumbnail } = await import('../guide/thumbnails.js');
+  let iframe = null;
+  try {
+    let guide = null;
+    let stepId = null;
+    await withProbeStore(async (store) => {
+      guide = await store.createGuide({ title: 'Blocked Guide' });
+      let d = docs.createEditorDocument({ imageWidth: 64, imageHeight: 48 });
+      d = { ...d, annotations: [docs.createRectangleAnnotation({ id: 'rect-b1', x: 8, y: 8, width: 24, height: 16 }, d)] };
+      const result = await seedStepFixture(generateThumbnail, store, guide.id, {
+        doc: d, paint: makeStepPaint('#ffffff', '#ffffff'), title: 'Only',
+      }, guide.revision);
+      guide = result.guide;
+      stepId = result.step.id;
+    });
+    iframe = openExtensionPageIframe('src/guide/guide.html', `?guide=${guide.id}&step=${stepId}`);
+    await waitForGuideView(iframe, 10000, 'workspace');
+    let doc = iframe.contentDocument;
+    // A rival context advances the guide revision behind the open Workspace.
+    await withProbeStore(async (store) => {
+      const live = await store.getGuide(guide.id);
+      await store.renameGuide(guide.id, { title: 'Rival title' }, live.revision);
+    });
+    setGuideInput(doc, 'workspace-guide-title', 'Local draft');
+    setGuideInput(doc, 'workspace-step-instruction', 'Local step draft');
+    [...doc.querySelectorAll('.workspace-header .btn')].find((b) => b.textContent === 'Preview').click();
+    // Refusal: still Workspace, URL unchanged, banner up, everything intact.
+    await pollFor(() => {
+      try {
+        const banner = doc.querySelector('.conflict-banner');
+        return banner && !banner.hidden;
+      } catch {
+        return false;
+      }
+    }, 8000);
+    const refusedUrl = new URL(iframe.contentWindow.location.href);
+    if (refusedUrl.searchParams.get('view') === 'preview') problems.push('blocked flush still entered Preview');
+    const banner = doc.querySelector('.conflict-banner');
+    if (!banner || banner.hidden) problems.push('conflict banner did not surface on refused entry');
+    if (doc.getElementById('workspace-guide-title')?.value !== 'Local draft') problems.push('guide draft lost on refusal');
+    if (doc.getElementById('workspace-step-instruction')?.value !== 'Local step draft') problems.push('step draft lost on refusal');
+    if (!doc.querySelector('.step-main-render')) problems.push('screenshot render torn down on refusal');
+    if (!doc.querySelector('#steps-sidebar .step-row')) problems.push('sidebar torn down on refusal');
+    // Recovery through the banner Reload, then Preview opens normally.
+    [...banner.querySelectorAll('button')].find((b) => b.textContent === 'Reload').click();
+    const reloaded = await pollFor(() => {
+      try {
+        return doc.getElementById('workspace-guide-title')?.value === 'Rival title';
+      } catch {
+        return false;
+      }
+    }, 8000);
+    if (!reloaded) problems.push('banner Reload did not restore the persisted title');
+    else {
+      [...doc.querySelectorAll('.workspace-header .btn')].find((b) => b.textContent === 'Preview').click();
+      await waitForGuideView(iframe, 10000, 'preview');
+      doc = iframe.contentDocument;
+      if (!await waitForPreviewSettled(doc)) problems.push('recovered preview did not settle');
+      if (!doc.getElementById('view-preview').textContent.includes('Rival title')) {
+        problems.push('recovered preview shows stale text');
+      }
+    }
+  } catch (err) {
+    problems.push(`exception: ${err?.message ?? err}`);
+  } finally {
+    iframe?.remove();
+  }
+  record(name, problems.length === 0, problems.join('; '));
+}
+
+async function testGuidePreviewEntryState() {
+  const name = 'guide-preview-state: disabled empty, delete-to-zero, active guide, same tab';
+  const problems = [];
+  await resetGuidesDatabase();
+  const docs = await import('../preview/editor-document.js');
+  const { generateThumbnail } = await import('../guide/thumbnails.js');
+  const session = await import('../guide/guide-session.js');
+  let iframe = null;
+  try {
+    let emptyGuide = null;
+    let soloGuide = null;
+    let soloStep = null;
+    await withProbeStore(async (store) => {
+      emptyGuide = await store.createGuide({ title: 'Empty Guide' });
+      soloGuide = await store.createGuide({ title: 'Solo Guide' });
+      let d = docs.createEditorDocument({ imageWidth: 64, imageHeight: 48 });
+      const result = await seedStepFixture(generateThumbnail, store, soloGuide.id, {
+        doc: d, paint: makeStepPaint('#ffffff', '#ffffff'), title: 'Solo',
+      }, soloGuide.revision);
+      soloGuide = result.guide;
+      soloStep = result.step.id;
+    });
+    // Zero steps: Preview stays disabled with its explanatory copy.
+    iframe = openExtensionPageIframe('src/guide/guide.html', `?guide=${emptyGuide.id}`);
+    await waitForGuideView(iframe, 10000, 'workspace');
+    let doc = iframe.contentDocument;
+    let previewButton = [...doc.querySelectorAll('.workspace-header .btn')].find((b) => b.textContent === 'Preview');
+    if (!previewButton || !previewButton.disabled) problems.push('empty guide must keep Preview disabled');
+    if (previewButton && !previewButton.title.includes('once the guide has steps')) {
+      problems.push('disabled Preview lost its explanatory copy');
+    }
+    iframe.remove();
+    // One step: enabled; deleting the final step disables it again.
+    iframe = openExtensionPageIframe('src/guide/guide.html', `?guide=${soloGuide.id}&step=${soloStep}`);
+    await waitForGuideView(iframe, 10000, 'workspace');
+    doc = iframe.contentDocument;
+    const soloReady = await pollFor(() => {
+      try {
+        return Boolean(doc.querySelector('.step-main-render'));
+      } catch {
+        return false;
+      }
+    }, 8000);
+    if (!soloReady) problems.push('solo step editor never rendered');
+    previewButton = [...doc.querySelectorAll('.workspace-header .btn')].find((b) => b.textContent === 'Preview');
+    if (!previewButton || previewButton.disabled) problems.push('single-step guide must enable Preview');
+    doc.querySelector('.step-menu-button').click();
+    const menuReady = await pollFor(() => {
+      try {
+        return [...doc.querySelectorAll('.step-menu-item')].some((item) => item.textContent === 'Delete step');
+      } catch {
+        return false;
+      }
+    }, 5000);
+    const deleteItem = [...doc.querySelectorAll('.step-menu-item')].find((item) => item.textContent === 'Delete step');
+    if (!menuReady || !deleteItem) problems.push('step menu did not open for delete');
+    else {
+      deleteItem.click();
+      const confirmReady = await pollFor(() => {
+        try {
+          return [...doc.querySelectorAll('.step-danger-actions button')].some((b) => b.textContent.startsWith('Delete Step'));
+        } catch {
+          return false;
+        }
+      }, 5000);
+      const confirm = [...doc.querySelectorAll('.step-danger-actions button')].find((b) => b.textContent.startsWith('Delete Step'));
+      if (!confirmReady || !confirm) problems.push('delete confirm did not appear');
+      else {
+        confirm.click();
+        const disabled = await pollFor(() => {
+          try {
+            return [...doc.querySelectorAll('.workspace-header .btn')].find((b) => b.textContent === 'Preview')?.disabled === true;
+          } catch {
+            return false;
+          }
+        }, 8000);
+        if (!disabled) problems.push('deleting the final step must disable Preview');
+      }
+    }
+    // Active Guide + same-tab invariants across entry and return.
+    let tabbedGuide = null;
+    const tabbedIds = [];
+    await withProbeStore(async (store) => {
+      tabbedGuide = await store.createGuide({ title: 'Tabbed Guide' });
+      for (const title of ['A', 'B']) {
+        let d = docs.createEditorDocument({ imageWidth: 64, imageHeight: 48 });
+        const result = await seedStepFixture(generateThumbnail, store, tabbedGuide.id, {
+          doc: d, paint: makeStepPaint('#ffffff', '#ffffff'), title,
+        }, tabbedGuide.revision);
+        tabbedGuide = result.guide;
+        tabbedIds.push(result.step.id);
+      }
+    });
+    await session.setActiveGuide(tabbedGuide.id);
+    iframe.remove();
+    iframe = openExtensionPageIframe('src/guide/guide.html', `?guide=${tabbedGuide.id}&step=${tabbedIds[0]}`);
+    await waitForGuideView(iframe, 10000, 'workspace');
+    doc = iframe.contentDocument;
+    const tabsBefore = (await chrome.tabs.query({})).length;
+    [...doc.querySelectorAll('.workspace-header .btn')].find((b) => b.textContent === 'Preview').click();
+    await waitForGuideView(iframe, 10000, 'preview');
+    if ((await chrome.tabs.query({})).length !== tabsBefore) problems.push('preview entry opened a new tab');
+    doc = iframe.contentDocument;
+    doc.querySelector('.preview-actions button').click();
+    await waitForGuideView(iframe, 10000, 'workspace');
+    if ((await chrome.tabs.query({})).length !== tabsBefore) problems.push('preview return opened a new tab');
+    if ((await session.getActiveGuide())?.guideId !== tabbedGuide.id) problems.push('preview roundtrip disturbed the active guide');
+  } catch (err) {
+    problems.push(`exception: ${err?.message ?? err}`);
+  } finally {
+    iframe?.remove();
+    await session.clearActiveGuide().catch(() => {});
+  }
+  record(name, problems.length === 0, problems.join('; '));
+}
+
+async function testGuidePreviewPrint() {
+  const name = 'guide-preview-print: readiness gate, seam invocation, gaps, zero-step, no-write';
+  const problems = [];
+  await resetGuidesDatabase();
+  const docs = await import('../preview/editor-document.js');
+  const { generateThumbnail } = await import('../guide/thumbnails.js');
+  const frames = [];
+  const printButtonOf = (doc) => [...doc.querySelectorAll('.preview-actions button')].find((b) => b.textContent === 'Print');
+  try {
+    let guide = null;
+    const ids = [];
+    await withProbeStore(async (store) => {
+      guide = await store.createGuide({ title: 'Print Guide' });
+      for (const title of ['P1', 'P2']) {
+        let d = docs.createEditorDocument({ imageWidth: 64, imageHeight: 48 });
+        d = { ...d, annotations: [docs.createRectangleAnnotation({ id: `rect-pr-${title}`, x: 8, y: 8, width: 24, height: 16 }, d)] };
+        const result = await seedStepFixture(generateThumbnail, store, guide.id, {
+          doc: d, paint: makeStepPaint('#ffffff', '#ffffff'), title,
+        }, guide.revision);
+        guide = result.guide;
+        ids.push(result.step.id);
+      }
+    });
+    const frame = openExtensionPageIframe('src/guide/guide.html', `?guide=${guide.id}&view=preview`);
+    frames.push(frame);
+    await waitForGuideView(frame, 10000, 'preview');
+    const doc = frame.contentDocument;
+    const win = frame.contentWindow;
+    // Loading window: if the pipeline has not settled yet, Print must already
+    // be disabled (never a timeout guess).
+    const earlyState = doc.getElementById('view-preview')?.dataset?.previewState;
+    const earlyDisabled = printButtonOf(doc)?.disabled;
+    if (earlyState === 'loading' && earlyDisabled !== true) problems.push('print must disable while loading');
+    if (!await waitForPreviewSettled(doc)) problems.push('print preview did not settle');
+    const section = doc.getElementById('view-preview');
+    if (section.dataset.previewHasGaps !== 'false') problems.push('clean render must report no gaps');
+    const printButton = printButtonOf(doc);
+    if (!printButton || printButton.disabled) problems.push('settled preview must enable Print');
+    // Stub the browser seam (the real dialog is owner-manual): exactly one
+    // invocation per click, revisions untouched, view stays usable.
+    let printCalls = 0;
+    try {
+      win.print = () => {
+        printCalls += 1;
+      };
+    } catch {
+      problems.push('print seam could not be stubbed');
+    }
+    const revBefore = await withProbeStore(async (store) => ({
+      guide: (await store.getGuide(guide.id)).revision,
+      steps: [await store.getStep(ids[0]), await store.getStep(ids[1])].map((s) => s.revision),
+    }));
+    printButton.click();
+    if (printCalls !== 1) problems.push(`print seam invoked ${printCalls}x, want exactly once`);
+    await withProbeStore(async (store) => {
+      if ((await store.getGuide(guide.id)).revision !== revBefore.guide) problems.push('print mutated the guide revision');
+      const after = [await store.getStep(ids[0]), await store.getStep(ids[1])].map((s) => s.revision);
+      if (after.join(',') !== revBefore.steps.join(',')) problems.push('print mutated step revisions');
+    });
+    // Back still works after the print call: no one-shot destruction.
+    doc.querySelector('.preview-actions button').click();
+    await waitForGuideView(frame, 10000, 'workspace');
+
+    // Ready-with-gaps: warning visible, Print enabled and invoking.
+    let gapGuide = null;
+    await withProbeStore(async (store) => {
+      gapGuide = await store.createGuide({ title: 'Gap Guide' });
+      const d = docs.createEditorDocument({ imageWidth: 64, imageHeight: 48 });
+      const r1 = await seedStepFixture(generateThumbnail, store, gapGuide.id, {
+        doc: d, paint: makeStepPaint('#ffffff', '#ffffff'), title: 'Gap ok',
+      }, gapGuide.revision);
+      gapGuide = r1.guide;
+      const r2 = await seedStepFixture(generateThumbnail, store, gapGuide.id, {
+        doc: docs.createEditorDocument({ imageWidth: 64, imageHeight: 48 }),
+        paint: makeStepPaint('#ffffff', '#ffffff'), title: 'Gap missing',
+      }, gapGuide.revision);
+      gapGuide = r2.guide;
+      const gapMissing = r2.step.id;
+      // Break the source through the real database (production API refuses).
+      const rawOpen = indexedDB.open('pagecapture-guides');
+      await new Promise((resolve) => {
+        rawOpen.onsuccess = resolve;
+      });
+      const rawDb = rawOpen.result;
+      await new Promise((resolve) => {
+        const txn = rawDb.transaction(['sources'], 'readwrite');
+        txn.objectStore('sources').delete(gapMissing);
+        txn.oncomplete = () => resolve();
+        txn.onerror = () => resolve();
+      });
+      rawDb.close();
+    });
+    const gapFrame = openExtensionPageIframe('src/guide/guide.html', `?guide=${gapGuide.id}&view=preview`);
+    frames.push(gapFrame);
+    await waitForGuideView(gapFrame, 10000, 'preview');
+    const gapDoc = gapFrame.contentDocument;
+    if (!await waitForPreviewSettled(gapDoc)) problems.push('gaps preview did not settle');
+    const gapSection = gapDoc.getElementById('view-preview');
+    if (gapSection.dataset.previewHasGaps !== 'true') problems.push('gaps preview must report gaps');
+    const warning = gapDoc.querySelector('.preview-status:not([hidden])');
+    if (!warning || !warning.textContent.includes('unavailable steps in the printed guide')) {
+      problems.push('gaps warning missing or dishonest');
+    }
+    const gapPrint = printButtonOf(gapDoc);
+    if (!gapPrint || gapPrint.disabled) problems.push('settled-with-gaps must keep Print enabled');
+    else {
+      let gapCalls = 0;
+      gapFrame.contentWindow.print = () => {
+        gapCalls += 1;
+      };
+      gapPrint.click();
+      if (gapCalls !== 1) problems.push(`gaps print seam invoked ${gapCalls}x`);
+    }
+
+    // Zero steps: disabled, no invocation possible.
+    let emptyGuide = null;
+    await withProbeStore(async (store) => {
+      emptyGuide = await store.createGuide({ title: 'Empty Print Guide' });
+    });
+    const emptyFrame = openExtensionPageIframe('src/guide/guide.html', `?guide=${emptyGuide.id}&view=preview`);
+    frames.push(emptyFrame);
+    await waitForGuideView(emptyFrame, 10000, 'preview');
+    const emptyDoc = emptyFrame.contentDocument;
+    if (!await waitForPreviewSettled(emptyDoc)) problems.push('empty preview did not settle');
+    const emptyPrint = printButtonOf(emptyDoc);
+    if (!emptyPrint || !emptyPrint.disabled) problems.push('zero-step preview must keep Print disabled');
+    else {
+      let emptyCalls = 0;
+      emptyFrame.contentWindow.print = () => {
+        emptyCalls += 1;
+      };
+      emptyPrint.click();
+      if (emptyCalls !== 0) problems.push('disabled Print invoked the seam');
+    }
+  } catch (err) {
+    problems.push(`exception: ${err?.message ?? err}`);
+  } finally {
+    for (const frame of frames) frame.remove();
+  }
+  record(name, problems.length === 0, problems.join('; '));
+}
+
+async function testGuidePreviewPrintMedia() {
+  const name = 'guide-preview-print-media: action chrome hidden, document visible';
+  const problems = [];
+  await resetGuidesDatabase();
+  const docs = await import('../preview/editor-document.js');
+  const { generateThumbnail } = await import('../guide/thumbnails.js');
+  let iframe = null;
+  try {
+    let guide = null;
+    let missingId = null;
+    await withProbeStore(async (store) => {
+      guide = await store.createGuide({ title: 'Media Guide', description: 'Print me' });
+      let d = docs.createEditorDocument({ imageWidth: 64, imageHeight: 48 });
+      d = { ...d, annotations: [docs.createRedactAnnotation({ id: 'redact-m1', x: 32, y: 0, width: 32, height: 48, style: { color: '#000000' } }, d)] };
+      const r1 = await seedStepFixture(generateThumbnail, store, guide.id, {
+        doc: d, paint: makeStepPaint('#808080', '#808080'), title: 'Media step', instruction: 'Keep me',
+      }, guide.revision);
+      guide = r1.guide;
+      const r2 = await seedStepFixture(generateThumbnail, store, guide.id, {
+        doc: docs.createEditorDocument({ imageWidth: 64, imageHeight: 48 }),
+        paint: makeStepPaint('#ffffff', '#ffffff'), title: 'Gone shot',
+      }, guide.revision);
+      guide = r2.guide;
+      missingId = r2.step.id;
+      const rawOpen = indexedDB.open('pagecapture-guides');
+      await new Promise((resolve) => {
+        rawOpen.onsuccess = resolve;
+      });
+      const rawDb = rawOpen.result;
+      await new Promise((resolve) => {
+        const txn = rawDb.transaction(['sources'], 'readwrite');
+        txn.objectStore('sources').delete(missingId);
+        txn.oncomplete = () => resolve();
+        txn.onerror = () => resolve();
+      });
+      rawDb.close();
+    });
+    iframe = openExtensionPageIframe('src/guide/guide.html', `?guide=${guide.id}&view=preview`);
+    await waitForGuideView(iframe, 10000, 'preview');
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+    if (!await waitForPreviewSettled(doc)) problems.push('media preview did not settle');
+    if (doc.body.dataset.guideView !== 'preview') problems.push('view scoping hook missing for print CSS');
+    // Deterministic print gate: inspect the shipped print stylesheet rules
+    // (CSSOM) instead of CDP media emulation. Whether the extension iframe
+    // lands OOPIF or in-process varies per browser launch, which made
+    // emulation reach racy; the rules themselves are fully deterministic.
+    // Real pagination remains owner-PDF acceptance by contract.
+    let printRules = [];
+    try {
+      for (const sheet of doc.styleSheets) {
+        let rules;
+        try {
+          rules = sheet.cssRules;
+        } catch {
+          continue; // cross-origin sheet: not ours, skip
+        }
+        for (const rule of rules) {
+          if (rule.type === win.CSSRule.MEDIA_RULE && /print/.test(rule.conditionText)) {
+            for (const inner of rule.cssRules) printRules.push(inner);
+          }
+        }
+      }
+    } catch (err) {
+      problems.push(`print stylesheet unreadable: ${err?.message ?? err}`);
+    }
+    if (!printRules.length) problems.push('no @media print rules shipped for Preview');
+    const printDecls = (fragment) =>
+      printRules.filter((r) => r.selectorText && r.selectorText.includes(fragment));
+    const hidesInPrint = (decls) => decls.some((r) => r.style.display === 'none');
+    // Screen-only chrome must be hidden on paper (incl. PREVIEW eyebrow).
+    for (const sel of ['.preview-actions', '.preview-status', '.preview-eyebrow', '.topbar']) {
+      if (!hidesInPrint(printDecls(sel))) problems.push(`print must hide ${sel}`);
+    }
+    // Document content must stay visible: no print display:none for it.
+    for (const sel of ['.preview-title', '.preview-description', '.preview-step-heading', '.preview-step-instruction', '.preview-shot', '.preview-shot-failure']) {
+      if (hidesInPrint(printDecls(sel))) problems.push(`print must not hide ${sel}`);
+    }
+    // Pagination (2nd correction): only Step 2+ carries the page-break rule.
+    const stepBreakDecls = printDecls('.preview-step + .preview-step');
+    if (!stepBreakDecls.length) {
+      problems.push('missing Step 2+ page-break rule (.preview-step + .preview-step)');
+    } else if (!stepBreakDecls.some((r) => r.style.breakBefore === 'page' || r.style.pageBreakBefore === 'always')) {
+      problems.push('Step 2+ page-break rule lacks break-before: page (or legacy fallback)');
+    }
+    // Structural proof: first Step is not matched by the sibling rule, so
+    // intro + Step 1 share the first printed page (no cover page).
+    const allSteps = [...doc.querySelectorAll('.preview-step')];
+    const laterSteps = [...doc.querySelectorAll('.preview-step + .preview-step')];
+    if (allSteps.length !== 2) {
+      problems.push(`media fixture must hold exactly 2 steps, found ${allSteps.length}`);
+    } else if (laterSteps.length !== 1 || laterSteps[0] !== allSteps[1]) {
+      problems.push('first Step must not match the Step 2+ page-break selector');
+    }
+    // Whole Steps must remain breakable for long content (match the bare
+    // .preview-step rule only — not .preview-step-heading or the sibling
+    // page-start rule).
+    for (const r of printDecls('.preview-step')) {
+      const sel = r.selectorText || '';
+      if (sel.includes('+')) continue;
+      if (/(^|[^\w-])\.preview-step($|[^\w-])/.test(sel)
+        && (r.style.breakInside === 'avoid' || r.style.breakInside === 'avoid-page')) {
+        problems.push('whole Step must remain breakable for long content');
+        break;
+      }
+    }
+    const titleText = doc.querySelector('.preview-title')?.textContent;
+    if (titleText !== 'Media Guide') problems.push('printed title wrong');
+    // Screen Preview needs no reset (no emulation was applied): chrome is
+    // visible and no page break leaks into screen media.
+    const shownOnScreen = (selector) => {
+      const node = doc.querySelector(selector);
+      if (!node) return false;
+      const style = win.getComputedStyle(node);
+      return style.display !== 'none' && style.visibility !== 'hidden';
+    };
+    if (!shownOnScreen('.preview-actions')) problems.push('action bar missing on screen');
+    if (!shownOnScreen('.preview-eyebrow')) problems.push('eyebrow missing on screen');
+    const firstStep = doc.querySelector('.preview-step');
+    if (firstStep) {
+      const screenBreak = win.getComputedStyle(firstStep).breakBefore
+        || win.getComputedStyle(firstStep).getPropertyValue('break-before');
+      if (screenBreak === 'page') problems.push('print page-break leaked into screen media');
+    }
+  } catch (err) {
+    problems.push(`exception: ${err?.message ?? err}`);
+  } finally {
+    iframe?.remove();
   }
   record(name, problems.length === 0, problems.join('; '));
 }
@@ -6911,6 +7864,14 @@ async function main() {
     ['guide-step-edit conflict: shared-revision race, banner, reload, return', testSavedStepEditConflict],
     ['guide-step-edit privacy: redact/blur/pixelate/focus survive the roundtrip', testSavedStepEditPrivacy],
     ['guide-step-edit saved-fallback: embedded save shows Saved, retry never resaves', testSavedStepEditFallback],
+    ['guide-preview: route, read model, omission, missing-step, empty states', testGuidePreviewRoute],
+    ['guide-preview-entry: workspace button, flush, back, history, selection', testGuidePreviewEntry],
+    ['guide-preview-blocked: conflict refusal preserves workspace, recovery opens', testGuidePreviewBlocked],
+    ['guide-preview-state: disabled empty, delete-to-zero, active guide, same tab', testGuidePreviewEntryState],
+    ['guide-preview-print: readiness gate, seam invocation, gaps, zero-step, no-write', testGuidePreviewPrint],
+    ['guide-preview-print-media: action chrome hidden, document visible', testGuidePreviewPrintMedia],
+    ['guide-preview-render: privacy-safe pixels, order, full resolution, settled', testGuidePreviewRender],
+    ['guide-preview-failures: bounded errors, settle-with-gaps, no raw fallback', testGuidePreviewFailures],
   ];
   let scenarios = FULL_SCENARIOS;
   if (FOCUS === 'privacy') {
@@ -6934,6 +7895,8 @@ async function main() {
     scenarios = FULL_SCENARIOS.filter(([label]) => label.includes('saved-fallback'));
   } else if (FOCUS === 'guides-ui') {
     scenarios = FULL_SCENARIOS.filter(([label]) => label.startsWith('guides-ui') || label.startsWith('popup '));
+  } else if (FOCUS === 'guide-preview') {
+    scenarios = FULL_SCENARIOS.filter(([label]) => label.startsWith('guide-preview'));
   } else if (FOCUS === 'guide-idb') {
     scenarios = FULL_SCENARIOS.filter(([label]) => label === 'guide store idb');
   } else if (FOCUS === 'rect') {

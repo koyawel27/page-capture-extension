@@ -1,7 +1,8 @@
 // Guide Creator application page: boot, view router, and bounded error card.
 //
 // URL contract (guide-nav.js): guide.html → My Guides; guide.html?guide=<id>
-// → Workspace. Internal navigation uses pushState/popstate so browser Back
+// → Workspace; guide.html?guide=<id>&view=preview[&step=<id>] → Preview
+// (the step id is return context only). Internal navigation uses pushState/popstate so browser Back
 // and reload work; in-page navigation always awaits the current view's
 // dispose() (autosave flush) and refuses to leave while a conflict or failed
 // write is unresolved. Navigation triggered by the browser itself (Back)
@@ -11,6 +12,7 @@ import { openGuideStore } from './guide-store.js';
 import { registerAppTab } from './guide-tab-registry.js';
 import { buildMyGuidesUrl, parseGuideLocation } from './guide-nav.js';
 import { renderMyGuides } from './views/my-guides.js';
+import { renderPreview } from './views/preview.js';
 import { renderWorkspace } from './views/workspace.js';
 
 const els = {
@@ -18,6 +20,7 @@ const els = {
   topbarActions: document.getElementById('topbar-actions'),
   myGuides: document.getElementById('view-my-guides'),
   workspace: document.getElementById('view-workspace'),
+  preview: document.getElementById('view-preview'),
   messageView: document.getElementById('message-view'),
   messageText: document.getElementById('message-text'),
   messageDetail: document.getElementById('message-detail'),
@@ -81,6 +84,9 @@ async function renderFromLocationInner() {
   hideMessage();
   els.topbarActions.replaceChildren();
   const location = parseGuideLocation(document.location.search);
+  // View identity for view-scoped CSS (notably print rules, which must never
+  // leak into Workspace/My Guides presentation).
+  document.body.dataset.guideView = location.view;
   if (current) {
     await current.dispose(); // browser-initiated navigation: best-effort flush
     current = null;
@@ -90,8 +96,11 @@ async function renderFromLocationInner() {
     if (!guide) {
       // Stale/unknown guide id: redirect to My Guides with a visible notice.
       history.replaceState({}, '', buildMyGuidesUrl());
+      document.body.dataset.guideView = 'my-guides'; // print scope follows the shown view, not the requested one
       current = renderMyGuides(context({ section: els.myGuides, staleNotice: 'That guide is no longer available.' }));
       els.myGuides.hidden = false;
+      els.workspace.hidden = true;
+      els.preview.hidden = true;
       return;
     }
     // Render BEFORE unhiding so an observed view is always fully built.
@@ -103,12 +112,39 @@ async function renderFromLocationInner() {
     }));
     els.myGuides.hidden = true;
     els.workspace.hidden = false;
+    els.preview.hidden = true;
+    current.focus?.();
+    return;
+  }
+  if (location.view === 'preview') {
+    const guide = await store.getGuide(location.guideId);
+    if (!guide) {
+      // Same stale-guide contract as the Workspace: redirect with a notice.
+      history.replaceState({}, '', buildMyGuidesUrl());
+      document.body.dataset.guideView = 'my-guides'; // print scope follows the shown view, not the requested one
+      current = renderMyGuides(context({ section: els.myGuides, staleNotice: 'That guide is no longer available.' }));
+      els.myGuides.hidden = false;
+      els.workspace.hidden = true;
+      els.preview.hidden = true;
+      return;
+    }
+    // Render BEFORE unhiding so an observed view is always fully built.
+    // The step id is return context only (Slice C); Preview shows every step.
+    current = renderPreview(context({
+      section: els.preview,
+      guide,
+      returnStepId: location.stepId,
+    }));
+    els.myGuides.hidden = true;
+    els.workspace.hidden = true;
+    els.preview.hidden = false;
     current.focus?.();
     return;
   }
   current = renderMyGuides(context({ section: els.myGuides }));
   els.workspace.hidden = true;
   els.myGuides.hidden = false;
+  els.preview.hidden = true;
 }
 
 function context(extra) {

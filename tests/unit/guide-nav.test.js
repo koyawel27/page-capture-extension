@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   buildMyGuidesUrl,
+  buildPreviewUrl,
   buildStepEditorUrl,
   buildWorkspaceUrl,
   isValidGuideId,
@@ -94,4 +95,54 @@ test('step editor URL builder produces the canonical saved-Step route', () => {
   assert.throws(() => buildStepEditorUrl('junk', UUID_B), TypeError);
   assert.throws(() => buildStepEditorUrl(UUID_A, 'junk'), TypeError);
   assert.throws(() => buildStepEditorUrl(UUID_A), TypeError);
+});
+
+test('preview URL builder produces the canonical Preview route', () => {
+  assert.equal(buildPreviewUrl(UUID_A), `/src/guide/guide.html?guide=${UUID_A}&view=preview`);
+  assert.equal(
+    buildPreviewUrl(UUID_A, UUID_B),
+    `/src/guide/guide.html?guide=${UUID_A}&view=preview&step=${UUID_B}`,
+  );
+  assert.throws(() => buildPreviewUrl('junk'), TypeError);
+  assert.throws(() => buildPreviewUrl(UUID_A, 'not-a-uuid'), TypeError);
+  assert.throws(() => buildPreviewUrl(), TypeError);
+});
+
+test('valid preview routes parse with the step id as return context only', () => {
+  assert.deepEqual(parseGuideLocation(`?guide=${UUID_A}&view=preview`), {
+    view: 'preview', guideId: UUID_A, stepId: null,
+  });
+  assert.deepEqual(parseGuideLocation(`?guide=${UUID_A}&view=preview&step=${UUID_B}`), {
+    view: 'preview', guideId: UUID_A, stepId: UUID_B,
+  });
+});
+
+test('preview parsing keeps every existing convention', () => {
+  // Malformed step drops to null, exactly like the Workspace.
+  assert.deepEqual(parseGuideLocation(`?guide=${UUID_A}&view=preview&step=oops`), {
+    view: 'preview', guideId: UUID_A, stepId: null,
+  });
+  // Unknown view values never enter Preview.
+  assert.deepEqual(parseGuideLocation(`?guide=${UUID_A}&view=print`), {
+    view: 'workspace', guideId: UUID_A, stepId: null,
+  });
+  assert.deepEqual(parseGuideLocation(`?guide=${UUID_A}&view=`), {
+    view: 'workspace', guideId: UUID_A, stepId: null,
+  });
+  // Malformed guide still falls back to My Guides, even with view=preview.
+  assert.deepEqual(parseGuideLocation('?guide=junk&view=preview'), {
+    view: 'my-guides', guideId: null, stepId: null,
+  });
+  assert.deepEqual(parseGuideLocation('?view=preview'), {
+    view: 'my-guides', guideId: null, stepId: null,
+  });
+  // A built preview URL roundtrips through the parser.
+  const built = buildPreviewUrl(UUID_A, UUID_B);
+  assert.deepEqual(
+    parseGuideLocation(built.slice(built.indexOf('?'))),
+    { view: 'preview', guideId: UUID_A, stepId: UUID_B },
+  );
+  // Preview URLs stay root-absolute under navigation resolution.
+  const resolved = new URL(buildPreviewUrl(UUID_A), 'chrome-extension://example-id/src/guide/guide.html');
+  assert.equal(resolved.pathname, '/src/guide/guide.html');
 });
