@@ -4,6 +4,8 @@
 //   guide.html?guide=<uuid>     → Guide Workspace
 //   guide.html?guide=<id>&step=<id> → Workspace with a selected step
 //     (reserved for M-G3/M-G4; parsed now so the contract is stable)
+//   guide.html?guide=<uuid>&view=preview[&step=<uuid>]
+//     → Guide Preview (M-G5); the step id is return context only
 //
 // Anything that does not parse as a valid workspace location falls back to
 // My Guides — the caller shows an availability notice when a well-formed id
@@ -26,16 +28,21 @@ export function isValidStepId(value) {
 /**
  * Parse a location search string into a view location. Invalid or missing ids
  * resolve to the My Guides view; a malformed step id is dropped, never fatal.
+ * Unknown view values never enter Preview.
  */
 export function parseGuideLocation(search = '') {
   const params = new URLSearchParams(search);
   const guideId = params.get('guide');
   if (guideId && isValidGuideId(guideId)) {
     const stepId = params.get('step');
+    const step = stepId && isValidStepId(stepId) ? stepId : null;
+    if (params.get('view') === 'preview') {
+      return Object.freeze({ view: 'preview', guideId, stepId: step });
+    }
     return Object.freeze({
       view: 'workspace',
       guideId,
-      stepId: stepId && isValidGuideId(stepId) ? stepId : null,
+      stepId: step,
     });
   }
   return Object.freeze({ view: 'my-guides', guideId: null, stepId: null });
@@ -55,6 +62,22 @@ export function buildWorkspaceUrl(guideId, stepId = null) {
   let url = `/src/guide/guide.html?guide=${encodeURIComponent(guideId)}`;
   if (stepId != null) {
     if (!isValidGuideId(stepId)) throw new TypeError('workspace URL step id must be a valid id');
+    url += `&step=${encodeURIComponent(stepId)}`;
+  }
+  return url;
+}
+
+/**
+ * Canonical Guide Preview route (M-G5 Slice A): the full persisted guide
+ * rendered read-only in the guide shell. The optional step id is RETURN
+ * CONTEXT only (which Workspace step to reselect) — Preview always shows
+ * every ordered step. Validated ids only, root-absolute like the rest.
+ */
+export function buildPreviewUrl(guideId, stepId = null) {
+  if (!isValidGuideId(guideId)) throw new TypeError('preview URL requires a valid guide id');
+  let url = `/src/guide/guide.html?guide=${encodeURIComponent(guideId)}&view=preview`;
+  if (stepId != null) {
+    if (!isValidStepId(stepId)) throw new TypeError('preview URL step id must be a valid id');
     url += `&step=${encodeURIComponent(stepId)}`;
   }
   return url;

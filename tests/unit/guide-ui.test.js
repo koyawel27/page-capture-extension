@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   autosaveStatusView,
+  buildPreviewModel,
   canSubmitGuideTitle,
   classifyGuideRecords,
   createAutosaveStatusPresenter,
@@ -10,14 +11,20 @@ import {
   createRecordAutosaveChannel,
   createStepAutosaveWriter,
   coverStepId,
+  createPrintRequest,
+  derivePreviewSummary,
   dragSiblingShift,
   dropOrderForHandleDrag,
   formatUpdatedDate,
   insertionIndexForPointer,
+  isPreviewAvailable,
   isStorageFullError,
   moveStep,
   moveStepByDelta,
   pointerReorderExceeded,
+  previewPrintAvailability,
+  previewShotFailureText,
+  previewStepHeading,
   reconcileGuideSteps,
   resolveDeleteSelection,
   resolveInitialStepId,
@@ -28,6 +35,7 @@ import {
   stepAutosaveKey,
   stepDisplayTitle,
   stepMainHeading,
+  workspaceDisposeOrder,
 } from '../../src/guide/guide-ui.js';
 import { createAutosaveCoordinator } from '../../src/guide/autosave.js';
 import { GUIDE_ERROR, GuideError } from '../../src/guide/guide-domain.js';
@@ -505,4 +513,204 @@ test('saveAsStepErrorView maps quota exhaustion to the storage-full message, nev
   assert.doesNotMatch(view.message, /QuotaExceededError: \.\.\./);
   // Non-quota failures keep the generic bounded message.
   assert.equal(saveAsStepErrorView({ code: 'DB_WRITE_FAILED' }).message, 'The step could not be saved. Your screenshot is unchanged — please try again.');
+});
+
+// ---- M-G5 Slice A: Guide Preview read model ----------------------------------
+
+function previewGuide(overrides = {}) {
+  return {
+    id: 'guide-1',
+    title: 'Preview Guide',
+    description: '',
+    stepOrder: [],
+    revision: 1,
+    createdAt: 1,
+    updatedAt: 1,
+    ...overrides,
+  };
+}
+
+test('previewStepHeading never uses the workspace untitled fallback', () => {
+  assert.equal(previewStepHeading(1, 'Open the app'), 'Step 1 — Open the app');
+  assert.equal(previewStepHeading(2, ''), 'Step 2');
+  assert.equal(previewStepHeading(3, '   '), 'Step 3');
+  assert.equal(previewStepHeading(4, null), 'Step 4');
+  assert.equal(previewStepHeading(5, '  Padded  '), 'Step 5 — Padded');
+});
+
+test('buildPreviewModel follows stepOrder with stable numbering and omission', () => {
+  const s1 = stepRecord(UUID_1, { title: 'First', instruction: 'Do this' });
+  const s2 = stepRecord(UUID_2);
+  const guide = previewGuide({ description: 'About\nthis guide', stepOrder: [UUID_1, UUID_2] });
+  const model = buildPreviewModel({ guide, stepRecords: [s2, s1] });
+  assert.equal(model.title, 'Preview Guide');
+  assert.equal(model.description, 'About\nthis guide');
+  assert.equal(model.empty, false);
+  assert.deepEqual(model.steps, [
+    { number: 1, stepId: UUID_1, title: 'First', instruction: 'Do this', missing: false, missingDocument: false },
+    { number: 2, stepId: UUID_2, title: '', instruction: '', missing: false, missingDocument: false },
+  ]);
+});
+
+test('buildPreviewModel keeps missing-step positions and ignores unreferenced records', () => {
+  const s1 = stepRecord(UUID_1, { title: 'First' });
+  const s3 = stepRecord(UUID_3, { title: 'Third' });
+  const guide = previewGuide({ stepOrder: [UUID_1, 'ghost-id', UUID_3] });
+  const model = buildPreviewModel({ guide, stepRecords: [s1, s3, stepRecord('stray-id')] });
+  assert.deepEqual(model.steps, [
+    { number: 1, stepId: UUID_1, title: 'First', instruction: '', missing: false, missingDocument: false },
+    { number: 2, stepId: 'ghost-id', title: '', instruction: '', missing: true, missingDocument: false },
+    { number: 3, stepId: UUID_3, title: 'Third', instruction: '', missing: false, missingDocument: false },
+  ]);
+});
+
+test('buildPreviewModel keeps text shells for document-less records (missing-document, not missing-step)', () => {
+  const malformed = stepRecord(UUID_1, { revision: 'corrupt', doc: null });
+  const guide = previewGuide({ stepOrder: [UUID_1] });
+  const model = buildPreviewModel({ guide, stepRecords: [malformed] });
+  assert.equal(model.steps.length, 1);
+  assert.equal(model.steps[0].missing, false);
+  assert.equal(model.steps[0].missingDocument, true);
+  assert.equal(model.steps[0].number, 1);
+});
+
+test('buildPreviewModel reports empty guides and rejects invalid input', () => {
+  const empty = buildPreviewModel({ guide: previewGuide() });
+  assert.equal(empty.empty, true);
+  assert.deepEqual(empty.steps, []);
+  assert.throws(() => buildPreviewModel({ guide: null }), TypeError);
+  assert.throws(() => buildPreviewModel({ guide: { id: 'x' } }), TypeError);
+});
+
+// ---- M-G5 Slice B: Preview failure copy + settled state ----------------------
+
+test('previewShotFailureText keeps the bounded four-reason taxonomy', () => {
+  assert.equal(previewShotFailureText('missing-source'), 'The saved screenshot for this step is missing.');
+  assert.equal(previewShotFailureText('missing-document'), 'This step has no saved edit data.');
+  assert.equal(previewShotFailureText('invalid-document'), "This screenshot's edit data could not be loaded.");
+  assert.equal(previewShotFailureText('render-failed'), 'This screenshot could not be rendered.');
+  assert.equal(previewShotFailureText('anything-else'), 'This screenshot could not be rendered.');
+  assert.equal(previewShotFailureText(null), 'This screenshot could not be rendered.');
+});
+
+test('derivePreviewSummary settles only when every ordered step finished', () => {
+  assert.deepEqual(derivePreviewSummary({ total: 3, settled: 1, failed: 0 }), {
+    state: 'loading', hasFailures: false, settledCount: 1, total: 3,
+  });
+  assert.deepEqual(derivePreviewSummary({ total: 3, settled: 3, failed: 0 }), {
+    state: 'settled', hasFailures: false, settledCount: 3, total: 3,
+  });
+  // Failures still settle (ready-with-gaps): never stuck loading.
+  assert.deepEqual(derivePreviewSummary({ total: 3, settled: 3, failed: 2 }), {
+    state: 'settled', hasFailures: true, settledCount: 3, total: 3,
+  });
+  assert.deepEqual(derivePreviewSummary({ total: 0, settled: 0, failed: 0 }), {
+    state: 'settled', hasFailures: false, settledCount: 0, total: 0,
+  });
+});
+
+// ---- M-G5 Slice C: Preview eligibility + dispose ordering --------------------
+
+test('isPreviewAvailable follows the ordered step count only', () => {
+  assert.equal(isPreviewAvailable(['a']), true);
+  assert.equal(isPreviewAvailable(['a', 'b']), true);
+  assert.equal(isPreviewAvailable([]), false);
+  assert.equal(isPreviewAvailable(null), false);
+  assert.equal(isPreviewAvailable('a'), false);
+});
+
+test('workspaceDisposeOrder flushes first and never tears down on refusal', async () => {
+  const calls = [];
+  const blocked = await workspaceDisposeOrder({
+    deleted: false,
+    flush: async () => {
+      calls.push('flush');
+      return [{ ok: false, conflict: true }];
+    },
+    onBlocked: async () => {
+      calls.push('blocked');
+    },
+    teardown: async () => {
+      calls.push('teardown');
+    },
+  });
+  assert.equal(blocked, false);
+  assert.deepEqual(calls, ['flush', 'blocked']);
+});
+
+test('workspaceDisposeOrder tears down only after a successful flush', async () => {
+  const calls = [];
+  const ok = await workspaceDisposeOrder({
+    deleted: false,
+    flush: async () => {
+      calls.push('flush');
+      return [{ ok: true }, { ok: true }];
+    },
+    onBlocked: async () => {
+      calls.push('blocked');
+    },
+    teardown: async () => {
+      calls.push('teardown');
+    },
+  });
+  assert.equal(ok, true);
+  assert.deepEqual(calls, ['flush', 'teardown']);
+});
+
+test('workspaceDisposeOrder skips the flush for deleted guides', async () => {
+  const calls = [];
+  const ok = await workspaceDisposeOrder({
+    deleted: true,
+    flush: async () => {
+      calls.push('flush');
+      return [];
+    },
+    teardown: async () => {
+      calls.push('teardown');
+    },
+  });
+  assert.equal(ok, true);
+  assert.deepEqual(calls, ['teardown']);
+});
+
+// ---- M-G5 Slice D: Print availability + invocation seam ----------------------
+
+test('previewPrintAvailability enables only settled non-empty previews', () => {
+  assert.deepEqual(previewPrintAvailability({ state: 'loading', empty: false }), { enabled: false });
+  assert.deepEqual(previewPrintAvailability({ state: 'settled', empty: true }), { enabled: false });
+  assert.deepEqual(previewPrintAvailability({ state: 'settled', empty: false }), { enabled: true });
+  assert.deepEqual(previewPrintAvailability(), { enabled: false });
+});
+
+test('createPrintRequest invokes once when available, never when blocked', () => {
+  let calls = 0;
+  const request = createPrintRequest({ isAvailable: () => true, invoke: () => {
+    calls += 1;
+  } });
+  assert.equal(request(), true);
+  assert.equal(calls, 1);
+  const refused = createPrintRequest({ isAvailable: () => false, invoke: () => {
+    calls += 1;
+  } });
+  assert.equal(refused(), false);
+  assert.equal(calls, 1);
+  assert.throws(() => createPrintRequest({}), TypeError);
+});
+
+test('createPrintRequest guards re-entrant invocation without persisting state', () => {
+  let calls = 0;
+  let nested = null;
+  const request = createPrintRequest({
+    isAvailable: () => true,
+    invoke: () => {
+      calls += 1;
+      nested = request();
+    },
+  });
+  assert.equal(request(), true);
+  assert.equal(calls, 1);
+  assert.equal(nested, false);
+  // The guard releases after return: printing again later still works.
+  assert.equal(request(), true);
+  assert.equal(calls, 2);
 });

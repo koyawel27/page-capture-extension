@@ -562,3 +562,44 @@ Append-only; never edit or delete an entry (supersede with a new entry instead).
   Alternatives: separate text/image revisions (rejected: permits silent
   cross-surface overwrites); auto-merge or silent retry (rejected: hides data
   loss from the owner).
+
+- **D047 — Guide Preview reconstructs full-resolution privacy-safe screenshots
+  from immutable source + persisted semantic editor document; thumbnails are
+  never authoritative Preview/Print output.** Persisted `stepOrder` defines
+  the sequence (missing ordered Steps keep their number as visible gaps;
+  unreferenced stored Steps are never inserted). Strict document validation
+  fails visibly per Step (`missing-source` / `missing-document` /
+  `invalid-document` / `render-failed`) with no raw-source and no thumbnail
+  fallback; rendering is sequential with settled/gaps state and bounded
+  resource lifetime (bitmaps closed, canvases dropped, object URLs revoked on
+  dispose). The existing `flattenEditorDocument` renderer is reused, so
+  source → privacy → Focus Zoom → annotation order cannot diverge; source
+  blobs stay immutable. Alternatives: rendering from thumbnails (rejected:
+  illegible and not privacy-authoritative); a second renderer for Preview
+  (rejected: D042 privacy-divergence risk).
+
+- **D048 — v1 Guide output uses browser/system Print and Save as PDF rather
+  than native PDF generation.** Preview must settle before Print is enabled
+  (settled-with-gaps prints with an honest warning; zero-Step stays
+  disabled); `window.print()` is the only print invocation. The browser/OS
+  owns destination, orientation, paper size, and final pagination: no PDF
+  library, no native export, no persisted print settings in M-G5. Accepted
+  Step-page-start policy is intro + Step 1 sharing the first printed page
+  with Step 2+ each starting fresh (`.preview-step + .preview-step` →
+  `break-before: page` + legacy fallback; no whole-Step avoidance, no JS
+  pagination, no image slicing). Alternatives: shipping a PDF writer
+  (rejected: scope, D039/D043); a dedicated cover page (rejected by owner:
+  unwanted blank-first-page output).
+
+- **D049 — Guide Preview is read-only; Workspace flushes pending edits before
+  Preview navigation and refuses navigation when persistence is unresolved.**
+  Router `navigate()` goes through Workspace `dispose()`, which flushes
+  pending autosaves BEFORE any destructive cleanup; a blocked/conflicted
+  flush renders the existing failure UI, returns false, and preserves
+  Workspace drafts, screenshot, and sidebar. Preview itself performs zero
+  writes (verified by revision/digest comparison across visit + Print); only
+  the pre-entry autosave flush may persist pending user edits. Active Guide
+  and the app-tab registry remain unchanged by Preview/Print. Alternatives:
+  manual text writes in the Preview entry handler (rejected: duplicates
+  Workspace ownership); cleanup-before-flush (rejected: a refused flush
+  would strand a torn-down Workspace).

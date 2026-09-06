@@ -793,6 +793,87 @@ Technical debt (non-blocking): `preview.js` orchestration grew across M-G4
 and should be modularized after the editor + Guide workflow stabilizes —
 do NOT refactor it as part of closure.
 
+### M-G5 — Guide Preview / Print (CLOSED — Slice C + Slice D owner acceptance PASS, real Google Chrome; final owner PDF retest PASS)
+
+Workspace → Preview → full ordered privacy-safe Guide → Print →
+browser/system Save as PDF → Back to same Guide + Step. Shipped on branch
+`guide-creator/m-g5-preview-print`, uncommitted pending owner final sanity
+gate:
+
+- **Slice A — Preview route/read model/shell:** third Guide-shell view in
+  the existing `guide.html` (no second app, no `preview.js` coupling);
+  canonical `?guide=<id>&view=preview[&step=<returnId>]` via
+  `buildPreviewUrl`/`parseGuideLocation`; read-only model from persisted
+  `stepOrder` (`buildPreviewModel`, missing Steps keep numbering,
+  unreferenced Steps never inserted, bare `Step N` headings, omission
+  rules); Workspace Preview button stayed disabled.
+- **Slice B — Privacy-safe full rendering:** single DOM-free
+  `preview-render.js` path (source → strict `resolveStepRenderPlan` →
+  bitmap → `flattenEditorDocument` → PNG Blob object-URL `<img>`,
+  thumbnails never authoritative); bounded failure taxonomy
+  (`missing-step`/`missing-source`/`missing-document`/`invalid-document`/
+  `render-failed`, never raw-source fallback); sequential render with
+  settled/gaps state (`derivePreviewSummary`); bitmap/canvas/URL cleanup
+  on dispose — D047.
+- **Slice C — Workspace entry + return:** existing Preview button enabled
+  iff non-empty; click only `navigate(buildPreviewUrl(...))` (same tab,
+  no manual writes); flush-FIRST `dispose()` correction (blocked flush
+  renders existing failure UI and preserves Workspace/drafts/screenshot);
+  Back via `buildWorkspaceUrl` + browser history; same-Step return;
+  Active Guide + tab registry neutral — D049.
+- **Slice D — Print readiness + browser Print:** Print primary/Back
+  secondary in the existing bar; enabled iff settled + non-empty
+  (`previewPrintAvailability`, click-time recheck, no timeouts);
+  Ready-with-gaps warning; `window.print()` seam only, zero writes;
+  print CSS scoped to `body[data-guide-view='preview']` (chrome/eyebrow/
+  status hidden, printable document, shots keep aspect with
+  `print-color-adjust` presentation-only); owner-accepted pagination is
+  intro + Step 1 sharing page 1 with Step 2+ each starting fresh
+  (`.preview-step + .preview-step` → `break-before: page` + legacy
+  fallback; no whole-Step avoidance, no JS pagination — first correction's
+  cover-only page was rejected by owner PDF, second correction retest
+  PASS); stale-guide redirects reset the print-scope hook to `my-guides`
+  (Slice E §13 fix, 2 lines) — D048.
+- **Slice E — Closure:** this section + D047–D049; full regression below.
+
+Automation evidence (closure): **324/324 unit**; **63/63 E2E** (full
+current suite: 55 inherited + 8 guide-preview) in deterministic foreground
+groups — `--parts=8` parts 1, 2, 5, 6 whole plus split pairs/triples for
+the ranges that hit the environment/tool foreground cap or the known
+full-session stalls (`rectangle editor`, `stage6 menu anchoring`,
+step-edit heavies; each proven green in smaller groups or the permanent
+`rect`/`conflict`/`privacy`/`saved-step-edit` isolation focuses — every
+scenario executed exactly once, no failures); required focused gates all
+green in Slice E (guide-preview 8/8, guide-steps 3/3,
+guide-step-management 2/2, guides-ui 6/6, guide-idb 1/1, privacy 3/3,
+focus 3/3, menus 2/2, saved-fallback 1/1); print-media gate is
+deterministic CSSOM + structural asserts (CDP media emulation proved
+racy: OOPIF vs in-process frame placement varies per launch — removed,
+no product change); capture pipeline (`src/background`, `src/content`,
+`src/shared`, `manifest.json`) and editor core (`preview.js`,
+`preview-guide.js`, `preview-step-edit.js`, `editor-flatten.js`)
+zero-diff; `git diff --check` clean. Background execution is unusable in
+this environment (any background task dies with `stdin is not a tty`);
+all runs are foreground. Owner real-Chrome acceptance PASS covers
+Workspace → Preview entry, same-Step Back, Print → PDF appearance,
+Redact privacy, zero-Step disabled Preview, both pagination corrections'
+PDF retests, and fresh-capture regression.
+
+Known limitations / deferred: browser owns final PDF pagination (very
+long instructions/tall screenshots may span pages; no repeated Step
+heading on continuations); no native PDF/JPEG/HTML/ZIP/long-PNG export;
+no page-size/orientation/margin controls or persisted print settings; no
+cover designer/themes; Preview is a point-in-time snapshot (no live
+watcher); large Guides retain flattened Blobs/URLs while open; physical
+HiDPI/DPR > 1 still unverified; full visual polish still deferred.
+
+Technical debt (non-blocking): Workspace view and `preview.js`
+orchestration remain large; Guide Preview orchestration is separate but
+correctly shares the flatten/document seams — do NOT refactor as closure.
+
+No next milestone is named in ROADMAP.md; the next milestone is
+owner-directed.
+
 ## Files to read first (in order)
 
 1. `HANDOFF.md` (this file) → `PROJECT_BRIEF.md` → `DECISIONS.md` (D001–D036)

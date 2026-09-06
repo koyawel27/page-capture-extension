@@ -925,3 +925,197 @@ textarea {
     min-width: 140px;
   }
 }
+
+/* Guide Preview shell (M-G5 Slice A): read-only document presentation.
+   Screen-only structural styles; print styling belongs to Slice D. */
+.preview-actions {
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 12px 20px 0;
+}
+
+/* Screen-only readiness status: loading text while shots render, honest gaps
+   warning when settled with failures. Hidden from print below. */
+.preview-status {
+  max-width: 820px;
+  margin: 8px auto 0;
+  padding: 0 20px;
+  font-size: 14px;
+  opacity: 0.75;
+}
+
+.preview-doc {
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 24px 20px 64px;
+}
+
+.preview-eyebrow {
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.6;
+}
+
+.preview-title {
+  margin: 0 0 8px;
+  font-size: 28px;
+  line-height: 1.25;
+}
+
+.preview-title:focus {
+  outline: none;
+}
+
+.preview-description {
+  margin: 0 0 24px;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  line-height: 1.6;
+}
+
+.preview-empty,
+.preview-error {
+  margin: 24px 0;
+  padding: 16px 20px;
+  border: 1px solid currentColor;
+  border-radius: 8px;
+}
+
+.preview-step {
+  margin: 0 0 32px;
+  padding-top: 24px;
+  border-top: 1px solid currentColor;
+}
+
+.preview-step-heading {
+  margin: 0 0 8px;
+  font-size: 20px;
+  line-height: 1.3;
+}
+
+.preview-step-instruction {
+  margin: 0 0 12px;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  line-height: 1.6;
+}
+
+.preview-shot-slot {
+  min-height: 120px;
+  border: 1px dashed currentColor;
+  border-radius: 8px;
+  opacity: 0.5;
+}
+
+/* Flattened privacy-safe screenshot (M-G5 Slice B): full column width,
+   natural aspect ratio, no distortion. Privacy lives in the image PIXELS
+   (flattenEditorDocument) — this CSS only presents them. */
+.preview-shot {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 8px;
+}
+
+.preview-shot-failure {
+  padding: 12px 16px;
+  border: 1px solid currentColor;
+  border-radius: 8px;
+}
+
+.preview-shot-failure-lead {
+  margin: 0 0 4px;
+  font-weight: 700;
+}
+
+.preview-shot-failure-reason {
+  margin: 0;
+  opacity: 0.8;
+}
+
+.preview-step.is-missing .preview-step-heading {
+  opacity: 0.7;
+}
+
+.preview-missing-text {
+  margin: 0;
+  font-style: italic;
+  opacity: 0.8;
+}
+
+/* Guide Preview print treatment (M-G5 Slice D — browser/system Print only).
+   Privacy already exists in the flattened IMAGE PIXELS; this CSS owns
+   presentation alone and must never be relied upon for Redact/Blur/Pixelate
+   safety. Pagination policy (owner-gated): Guide intro + Step 1 share the
+   first printed page (no cover page); Step 2+ each start on a fresh page
+   (deterministic Step starts, no JS pagination engine); long Steps paginate
+   naturally via the browser. Whole steps are
+   deliberately NOT break-inside:avoid (tall content must not overflow);
+   screenshots keep aspect and paginate per browser rules. */
+@page {
+  margin: 12mm;
+}
+
+@media print {
+  body[data-guide-view='preview'] {
+    background: #fff;
+    color: #000;
+    color-scheme: light;
+  }
+
+  /* App shell + screen-only chrome never reach paper. The PREVIEW eyebrow
+     is screen-only presentation: the Guide title carries print identity. */
+  body[data-guide-view='preview'] .topbar,
+  body[data-guide-view='preview'] .preview-actions,
+  body[data-guide-view='preview'] .preview-status,
+  body[data-guide-view='preview'] .preview-eyebrow {
+    display: none !important;
+  }
+
+  /* The document uses the printable width; screenshots scale, never distort. */
+  body[data-guide-view='preview'] .preview-doc {
+    max-width: none;
+    padding: 0;
+  }
+
+  /* Guide intro keeps its heading together; the description may flow. */
+  body[data-guide-view='preview'] .preview-title {
+    break-after: avoid-page;
+    break-inside: avoid-page;
+    page-break-after: avoid;
+    page-break-inside: avoid;
+  }
+
+  /* Guide intro + Step 1 share the first printed page (no cover page).
+     Step 2+ each start on a fresh printed page. Long Steps continue
+     naturally — no whole-Step break-inside:avoid. */
+  body[data-guide-view='preview'] .preview-step + .preview-step {
+    break-before: page;
+    page-break-before: always;
+  }
+
+  body[data-guide-view='preview'] .preview-step {
+    margin-bottom: 20px;
+    padding-top: 0;
+    border-top: none;
+  }
+
+  /* Step heading stays with the start of its instruction; the instruction
+     itself may paginate (never break-inside:avoid on long text). */
+  body[data-guide-view='preview'] .preview-step-heading {
+    break-after: avoid-page;
+    break-inside: avoid-page;
+    page-break-after: avoid;
+    page-break-inside: avoid;
+  }
+
+  body[data-guide-view='preview'] .preview-shot {
+    max-width: 100%;
+    border-radius: 0;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+}

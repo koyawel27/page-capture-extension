@@ -251,6 +251,168 @@ export function stepMainHeading(number, displayTitle) {
   return `Step ${number} — ${title}`;
 }
 
+/**
+ * Guide Preview step heading (M-G5 Slice A — presentation contract differs
+ * from the Workspace on purpose): a non-empty persisted title appends to the
+ * derived number, an empty title renders the bare number. Never the
+ * Workspace's "Untitled step" fallback. Pure and DOM-free.
+ */
+export function previewStepHeading(number, title) {
+  const clean = typeof title === 'string' ? title.trim() : '';
+  return clean ? `Step ${number} — ${clean}` : `Step ${number}`;
+}
+
+/**
+ * Persisted Guide Preview read model (M-G5 Slice A — READ-ONLY, pure).
+ *
+ * The persisted stepOrder is the single sequence authority via the existing
+ * reconcileGuideSteps() contract: every ordered id keeps its exact Step
+ * number, a missing (or unidentifiable) ordered record becomes a bounded
+ * `{ missing: true }` entry instead of collapsing numbering, and stored
+ * records outside stepOrder are never inserted. A present record whose editor
+ * document is absent is NOT a missing step: its text shell still renders and
+ * the shot pipeline reports `missingDocument` (Slice B). No store access, no
+ * writes.
+ *
+ * @param {{guide: object, stepRecords?: object[]}} args
+ * @returns {{title: string, description: string, empty: boolean,
+ *   steps: Array<{number: number, stepId: string|null, title: string,
+ *   instruction: string, missing: boolean, missingDocument: boolean}>}}
+ */
+export function buildPreviewModel({ guide, stepRecords } = {}) {
+  if (!isGuideRecordLike(guide)) throw new TypeError('preview model requires a valid guide record');
+  const { entries } = reconcileGuideSteps(guide.stepOrder, stepRecords);
+  const steps = entries.map((entry, index) => {
+    const number = index + 1;
+    const step = entry.kind === 'step' ? entry.step : null;
+    if (step && typeof step.id === 'string' && step.id) {
+      return {
+        number,
+        stepId: step.id,
+        title: typeof step.title === 'string' ? step.title : '',
+        instruction: typeof step.instruction === 'string' ? step.instruction : '',
+        missing: false,
+        missingDocument: !(step.doc && typeof step.doc === 'object'),
+      };
+    }
+    return {
+      number,
+      stepId: entry.kind === 'missing' ? entry.stepId : null,
+      title: '',
+      instruction: '',
+      missing: true,
+      missingDocument: false,
+    };
+  });
+  return {
+    title: guide.title,
+    description: typeof guide.description === 'string' ? guide.description : '',
+    empty: steps.length === 0,
+    steps,
+  };
+}
+
+/**
+ * Bounded user-facing reason lines for Preview screenshot failures (M-G5
+ * Slice B). Unknown reasons collapse to the generic render failure — the
+ * taxonomy visible to owners stays fixed.
+ */
+const PREVIEW_SHOT_FAILURE_TEXT = Object.freeze({
+  'missing-source': 'The saved screenshot for this step is missing.',
+  'missing-document': 'This step has no saved edit data.',
+  'invalid-document': "This screenshot's edit data could not be loaded.",
+  'render-failed': 'This screenshot could not be rendered.',
+});
+
+export function previewShotFailureText(reason) {
+  return PREVIEW_SHOT_FAILURE_TEXT[reason] ?? PREVIEW_SHOT_FAILURE_TEXT['render-failed'];
+}
+
+/**
+ * Derive the Preview settled state for the render pipeline (M-G5 Slice B):
+ * settled means every ordered step finished as rendered or bounded failure —
+ * never pending. Pure and DOM-free so Slice D can reuse the same gate.
+ */
+export function derivePreviewSummary({ total = 0, settled = 0, failed = 0 } = {}) {
+  const done = Math.max(0, Math.min(settled, total));
+  return {
+    state: done >= total ? 'settled' : 'loading',
+    hasFailures: failed > 0,
+    settledCount: done,
+    total,
+  };
+}
+
+/**
+ * Preview entry eligibility (M-G5 Slice C): the persisted order authority
+ * alone decides. Any ordered step enables entry — screenshot asset health is
+ * Preview's own bounded-gap concern, never the button's.
+ */
+export function isPreviewAvailable(stepOrder) {
+  return Array.isArray(stepOrder) && stepOrder.length > 0;
+}
+
+/**
+ * Preview Print availability (M-G5 Slice D): enabled if and only if the
+ * render pipeline settled AND the guide has at least one ordered step.
+ * Loading stays disabled (never a timeout guess); zero-step stays disabled
+ * (no blank document); settled-with-gaps stays enabled (gaps print honestly).
+ */
+export function previewPrintAvailability({ state = 'loading', empty = true } = {}) {
+  return { enabled: state === 'settled' && !empty };
+}
+
+/**
+ * Narrow browser-print invocation seam (M-G5 Slice D): re-verifies
+ * availability at click time and guards re-entrant invocation with a
+ * lightweight in-memory flag (no persisted print state). Returns whether the
+ * print seam ran. The view passes `() => window.print()`; tests inject fakes.
+ */
+export function createPrintRequest({ isAvailable, invoke } = {}) {
+  if (typeof isAvailable !== 'function' || typeof invoke !== 'function') {
+    throw new TypeError('print request requires availability and invoke functions');
+  }
+  let busy = false;
+  return () => {
+    if (busy || !isAvailable()) return false;
+    busy = true;
+    try {
+      invoke();
+    } finally {
+      busy = false;
+    }
+    return true;
+  };
+}
+
+/**
+ * Workspace dispose ordering (M-G5 Slice C correction): flush FIRST, and a
+ * blocked (conflicted/failed) flush refuses navigation WITHOUT destructive
+ * cleanup — the visible Workspace (screenshot, thumbnails, drafts, status)
+ * stays exactly as it was. Only a successful flush proceeds to teardown.
+ * The deleted-guide path skips the flush (nothing to persist) but still
+ * tears down through the same callback so both paths share one order.
+ *
+ * @param {object} args
+ * @param {boolean} args.deleted the guide was deleted; persist nothing
+ * @param {() => Promise<Array<{ok: boolean, conflict?: boolean}>>} args.flush
+ * @param {(blocked: object) => unknown} [args.onBlocked] surfaces the refusal
+ * @param {() => unknown} args.teardown destructive final cleanup
+ * @returns {Promise<boolean>} true when navigation may proceed
+ */
+export async function workspaceDisposeOrder({ deleted, flush, onBlocked, teardown } = {}) {
+  if (!deleted) {
+    const outcomes = await flush();
+    const blocked = (outcomes ?? []).find((outcome) => outcome?.conflict || !outcome?.ok);
+    if (blocked) {
+      await onBlocked?.(blocked);
+      return false;
+    }
+  }
+  await teardown();
+  return true;
+}
+
 /** Coordinator key for one step's text autosave (independent of 'guide'). */
 export function stepAutosaveKey(stepId) {
   return `step:${stepId}`;
