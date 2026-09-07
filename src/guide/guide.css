@@ -114,7 +114,7 @@ body {
     radial-gradient(circle at 50% 58%, var(--surface) 0 2px, transparent 2.5px),
     radial-gradient(circle at 50% 58%, #312e81 0 3.5px, transparent 4px),
     #fff;
-  background-color: var(--accent);
+  background-color: var(--pc-accent);
 }
 
 .brand-name {
@@ -261,10 +261,45 @@ textarea {
   align-items: center;
 }
 
-/* ---- My Guides list ------------------------------------------------------ */
+/* ---- My Guides list ------------------------------------------------------
+   Owner-approved compact rows, M-GQ1: rows are a separator list, not a
+   stack of cards. The hairline between rows is the only row chrome;
+   hover gives a whisper of surface. Corrupt/unreadable keeps its state
+   accent border (meaningful boundary, never removed). */
 
 .guide-list {
   display: grid;
+  gap: 0;
+}
+
+.guide-list .guide-row {
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--pc-border);
+  border-radius: 0;
+  padding: 10px 6px;
+}
+
+.guide-list .guide-row:last-child {
+  border-bottom-color: transparent;
+}
+
+.guide-list .guide-row:hover {
+  background: color-mix(in srgb, var(--pc-text-muted) 6%, transparent);
+}
+
+/* Borderless empty states: whitespace + CTA carry the meaning, not a
+   giant card. Failure states keep role=alert semantics + their actions;
+   the screenshot-unavailable card keeps its full error chrome. */
+.guide-list .empty-state {
+  background: transparent;
+  border: none;
+  padding: 56px 20px;
+  gap: 10px;
+}
+
+.workspace-main .empty-state {
+  padding: 48px 20px;
   gap: 10px;
 }
 
@@ -411,23 +446,34 @@ textarea {
 
 .workspace-grid {
   display: grid;
-  grid-template-columns: 280px minmax(0, 1fr);
-  gap: 14px;
+  grid-template-columns: 264px minmax(0, 1fr);
+  gap: 20px;
   align-items: start;
 }
 
+/* LEFT: the compact navigation surface. Keeps its card boundary — the
+   nav-vs-document split is a real boundary worth one border. */
 .steps-sidebar {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 10px;
-  padding: 12px 14px;
+  padding: 10px;
   min-height: 160px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--btn-border) transparent;
 }
 
 .steps-sidebar h2 {
-  margin: 0 0 8px;
-  font-size: 13px;
+  margin: 2px 4px 10px;
+  font-size: 12px;
   font-weight: 650;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+
+/* Tighter sidebar rhythm: rows read as one list, not spaced cards. */
+.steps-sidebar .stack {
+  gap: 4px;
 }
 
 .toggle-sidebar {
@@ -438,24 +484,32 @@ textarea {
   display: inline-flex;
 }
 
+/* RIGHT: the open document surface. Borderless by design — hierarchy comes
+   from the page background contrast, section spacing, and typography, not
+   another nested card. The single restrained shadow is the only page-level
+   elevation (menus/drag keep their own transient elevation). */
 .workspace-main {
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 12px 14px;
+  border: none;
+  border-radius: 14px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
+  padding: 20px;
   min-height: 240px;
 }
 
-/* Real step rows (M-G3 Slice A). The whole row is one selectable button. */
+/* Real step rows (M-G3 Slice A). M-GQ1: unselected rows are quiet list
+   items — transparent chrome, hover whisper only. The selected row keeps
+   its accent border + tint (unmistakable selection AND the E2E token
+   bridge), so the border still means exactly one thing: selection. */
 .step-row {
   display: flex;
   align-items: center;
   gap: 9px;
   width: 100%;
   padding: 6px 8px;
-  border: 1px solid var(--btn-border);
+  border: 1px solid transparent;
   border-radius: 8px;
-  background: var(--btn-bg);
+  background: transparent;
   color: var(--fg);
   font: inherit;
   text-align: left;
@@ -469,6 +523,10 @@ textarea {
 .step-row.is-selected {
   border-color: var(--pc-accent);
   background: color-mix(in srgb, var(--pc-accent) 8%, var(--btn-bg));
+}
+
+.step-row.is-selected:hover {
+  background: color-mix(in srgb, var(--pc-accent) 12%, var(--btn-bg));
 }
 
 .step-row:focus-visible {
@@ -509,11 +567,21 @@ textarea {
 }
 
 /* Selected-step main render: fills the panel width, tall images stay
-   inspectable through the normal page scroll, never overflow horizontally. */
+   inspectable through the normal page scroll, never overflow horizontally.
+   M-GQ1: the slot is a quiet neutral matte (no border of its own); the
+   canvas keeps one thin frame so the screenshot edge reads against any
+   background. Matte + frame never stack — one background, one hairline. */
+.step-shot-slot:has(.step-main-render) {
+  background: color-mix(in srgb, var(--pc-text-muted) 7%, transparent);
+  border-radius: 10px;
+  padding: 12px;
+}
+
 .step-main-render {
   display: block;
   max-width: 100%;
   height: auto;
+  margin: 0 auto;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--checker-a, #ffffff);
@@ -521,8 +589,9 @@ textarea {
 
 .step-main-title {
   margin: 0;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 650;
+  line-height: 1.4;
   overflow-wrap: anywhere;
 }
 
@@ -532,7 +601,7 @@ textarea {
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
 }
 
 .step-menu-wrap {
@@ -599,10 +668,39 @@ textarea {
 }
 
 .step-instruction-field {
-  margin-top: 10px;
+  margin-top: 12px;
 }
 
-.step-title-input,
+/* M-GQ1 document-authoring fields: the Step title is hierarchy, not a box —
+   transparent face with a single hairline; affordance + focus survive via
+   the underline and the global :focus-visible ring. The instruction keeps a
+   soft full frame (a writing surface needs an edge) with document-like
+   padding and line-height. */
+.step-title-input {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.4;
+  color: var(--fg);
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--btn-border);
+  border-radius: 0;
+  padding: 6px 2px;
+}
+
+.step-title-input:focus {
+  border-bottom-color: var(--pc-accent);
+}
+
+/* Mouse/touch focus takes the underline only; the global :focus-visible
+   ring still owns keyboard focus (never suppressed). */
+.step-title-input:focus:not(:focus-visible) {
+  outline: none;
+}
+
 .step-instruction-input {
   width: 100%;
   box-sizing: border-box;
@@ -610,14 +708,58 @@ textarea {
   color: var(--fg);
   background: var(--input-bg, var(--btn-bg));
   border: 1px solid var(--btn-border);
-  border-radius: 6px;
-  padding: 6px 8px;
+  border-radius: 8px;
+  padding: 10px 12px;
+  resize: vertical;
+  min-height: 120px;
+  line-height: 1.6;
+  overflow-y: auto;
+  /* Purely visual auto-grow: the field sizes with content up to the cap,
+     then scrolls. No JS, no persistence impact — autosave still reads the
+     same value at the send boundary. Pre-Cr123 falls back to the
+     min-height + scrollbar behavior above. */
+  field-sizing: content;
+  max-height: 360px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--btn-border) transparent;
 }
 
-.step-instruction-input {
-  resize: vertical;
-  min-height: 64px;
-  line-height: 1.4;
+.step-instruction-input::-webkit-scrollbar {
+  width: 8px;
+}
+
+.step-instruction-input::-webkit-scrollbar-thumb {
+  background: var(--btn-border);
+  border-radius: 4px;
+}
+
+.step-instruction-input::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* Guide identity: the workspace title reads as the document name. */
+.workspace-title-field input {
+  font-weight: 700;
+  font-size: 16px;
+  background: transparent;
+  border-color: transparent;
+  border-bottom-color: var(--btn-border);
+  border-radius: 0;
+  padding: 4px 2px;
+}
+
+.workspace-title-field input:focus {
+  border-bottom-color: var(--pc-accent);
+}
+
+.workspace-title-field input:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.workspace-description textarea {
+  line-height: 1.6;
+  scrollbar-width: thin;
+  scrollbar-color: var(--btn-border) transparent;
 }
 
 /* Screenshot slot (Slice E §4): the stable shell's loading state. A restrained
@@ -625,7 +767,7 @@ textarea {
    height reserved inline (min-height only, so tall/short captures still size
    naturally once decoded). No animation project. */
 .step-shot-slot {
-  margin-top: 10px;
+  margin-top: 14px;
 }
 
 .step-shot-slot.is-loading {
@@ -780,7 +922,7 @@ textarea {
 }
 
 .step-row-wrap.is-dragging .step-row {
-  border-color: var(--accent);
+  border-color: var(--pc-accent);
   box-shadow: 0 6px 18px rgb(0 0 0 / 0.22);
 }
 
@@ -833,9 +975,9 @@ textarea {
   display: grid;
   gap: 4px;
   padding: 8px 10px;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--pc-accent);
   border-radius: 8px;
-  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  background: color-mix(in srgb, var(--pc-accent) 8%, var(--surface));
 }
 
 .active-guide-chip[hidden] {
@@ -947,6 +1089,10 @@ textarea {
    overflowing — destructive action drops to its own trailing row. Sidebar,
    cards, fields, menu, and screenshot already flow single-column here. */
 @media (max-width: 560px) {
+  .workspace-main {
+    padding: 14px;
+  }
+
   .workspace-header {
     grid-template-columns: auto auto 1fr;
   }
