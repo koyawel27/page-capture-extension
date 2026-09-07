@@ -62,13 +62,46 @@ body {
   background: var(--bg);
 }
 
+/* ---- PageCapture UX tokens (M-UX1 Slice A) ----
+   Stable --pc-* contract for editor surfaces (Guide consumes the same names
+   in Slice E). Aliased to the existing single-source values so light/dark
+   color-scheme behavior follows automatically; no visual change by itself. */
+:root {
+  --pc-bg: var(--bg);
+  --pc-surface: var(--surface);
+  --pc-surface-raised: var(--btn-hover);
+  --pc-border: var(--border);
+  --pc-text: var(--fg);
+  --pc-text-muted: var(--muted);
+  --pc-accent: var(--accent);
+  --pc-accent-contrast: var(--accent-fg);
+  --pc-accent-pressed: var(--accent-pressed);
+  --pc-hover: var(--btn-hover);
+  --pc-active: var(--accent);
+  --pc-active-contrast: var(--accent-fg);
+  --pc-danger: var(--error);
+  --pc-focus: var(--accent);
+  --pc-radius-sm: 7px;
+  --pc-radius-md: 10px;
+  --pc-shadow: 0 10px 28px rgba(0, 0, 0, 0.2);
+  --pc-space-xs: 4px;
+  --pc-space-sm: 8px;
+  --pc-space-md: 12px;
+  --pc-space-lg: 16px;
+  --pc-space-xl: 24px;
+}
+
 /* ---- toolbar ---- */
 
+/* ---- toolbar: single coherent document/action bar ----
+   Identity (title + dimensions) left, viewport + document actions right, in
+   ONE wrapping row — no second action row, no wasted vertical chrome. Narrow
+   widths wrap deliberately (reachability first). */
 .toolbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  justify-content: flex-start;
+  gap: 8px 12px;
   flex-wrap: wrap;
   padding: 8px 12px;
   background: var(--surface);
@@ -81,22 +114,124 @@ body {
   gap: 6px;
 }
 
-.editor-controls {
+.doc-actions {
   flex-wrap: wrap;
+}
+
+/* ---- bottom primary tool dock (M-UX1 Slice A) ----
+   Stable icon+label home for creation tools. In normal document flow after
+   the viewport (never overlaying the screenshot), so Fit/100%/scroll
+   geometry is untouched. Slice B docks the contextual bar above this
+   element without another structural rewrite. Owner polish: the footer is a
+   centering column — the bar and the dock size to their content and sit
+   centered instead of stretching full width. Shell refinement: the outer
+   footer stays a safe in-flow structural container but renders invisibly —
+   the context bar and the dock row are the visible floating surfaces. */
+.tool-dock {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  margin: 0 12px 12px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+/* Inner horizontal scroller: owns overflow-x so the outer shell never
+   becomes a clipping context for the upward-opening dropdown menus.
+   `safe center` keeps a fitting row centered while an overflowing row stays
+   reachable from its start edge (no stranded buttons); without `safe`
+   support the declaration drops to start-aligned, still scrollable. */
+.dock-scroll {
+  display: flex;
+  justify-content: safe center;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.dock-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  min-width: max-content;
+  padding: var(--pc-space-xs);
+  border: 1px solid var(--pc-border);
+  border-radius: var(--pc-radius-md);
+  background: var(--pc-surface-raised);
+}
+
+.dock-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 64px;
+  min-height: 54px;
+  padding: 6px 10px;
+  transition: background-color 90ms ease, border-color 90ms ease;
+}
+
+/* Reduced motion (Slice D §14): M-UX1's only transitions are tiny
+   color/border state fades — drop them for users who prefer less motion.
+   Functional timing, capture, pointer, crop, and focus are untouched. */
+@media (prefers-reduced-motion: reduce) {
+  .dock-btn {
+    transition: none;
+  }
+}
+
+.dock-icon {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+
+.dock-label {
+  font-size: 12px;
+  line-height: 1.2;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.dock-separator {
+  flex: none;
+  align-self: stretch;
+  width: 1px;
+  margin: 6px 2px;
+  background: var(--pc-border);
+}
+
+/* Dock-anchored menus escape the inner horizontal scroller via fixed
+   positioning (an overflow-x container would otherwise paint-clip them),
+   anchored above their trigger by positionDockMenu. All menu visuals, roles,
+   keyboard behavior, and mutual exclusion are unchanged. */
+.tool-dock .shapes-menu,
+.tool-dock .privacy-menu {
+  position: fixed;
+  top: auto;
+  bottom: auto;
 }
 
 /* Secondary action row (Slice E §9): Export left, Guide actions right — the
    crowded primary editing row keeps only zoom + editing tools. The Guide
    anchor-wrap moves with its trigger, so chooser geometry is unchanged. */
+/* Secondary actions (export/Guide/step-edit) join the same document row,
+   right-aligned — never a stranded second row of their own. */
 .toolbar-secondary {
-  flex: 1 1 100%;
+  flex: 0 1 auto;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 8px 12px;
   flex-wrap: wrap;
-  border-top: 1px solid var(--border);
-  padding-top: 8px;
+  margin-left: auto;
+  border-top: 0;
+  padding-top: 0;
 }
 
 /* A wrapped Guide group still hugs the right edge, so its absolutely anchored
@@ -146,21 +281,35 @@ body {
   text-align: left;
 }
 
-.options-popover {
-  position: fixed;
-  z-index: 10;
-  top: 8px;
-  left: 8px;
-  display: grid;
-  gap: 10px;
-  width: min(304px, calc(100vw - 16px));
-  max-width: calc(100vw - 16px);
-  box-sizing: border-box;
-  padding: 10px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.2);
+/* ---- contextual properties bar (M-UX1 Slice B) ----
+   In-flow strip structurally associated with the dock below it (never a
+   free-floating overlay): renders the SAME renderOptions() controls,
+   plus crop actions in Crop mode and Delete for a selection. Owner polish:
+   centered working strip with breathing room (comfortable minimum width,
+   capped at the available width) — never a packed chip, never a full-width
+   dashboard. Long sets wrap deliberately. */
+.context-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 16px;
+  width: fit-content;
+  min-width: min(440px, 100%);
+  max-width: 100%;
+  margin: 0 auto;
+  padding: 10px 16px;
+  border: 1px solid var(--pc-border);
+  border-radius: var(--pc-radius-md);
+  background: var(--pc-surface);
+  box-shadow: var(--pc-shadow);
+}
+
+/* Destructive selection action: distinct but not oversized. Stays grouped
+   with its context (no auto-margin isolation in the compact bar). */
+.context-delete {
+  color: var(--pc-danger);
+  border-color: var(--pc-danger);
 }
 
 .properties-context {
@@ -170,8 +319,11 @@ body {
 }
 
 .property-controls {
-  display: grid;
-  gap: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px 16px;
+  flex: 0 1 auto;
   min-width: 0;
 }
 
@@ -224,13 +376,17 @@ body {
   border-color: var(--fg);
 }
 
+/* Document identity: title + dimensions/metadata inline (one row, not a
+   stacked block). The group takes only the space it needs; actions cluster
+   right via margin. */
 .info {
-  flex: 1;
-  min-width: 200px;
+  flex: 0 1 auto;
+  min-width: 0;
   overflow: hidden;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 8px;
+  margin-right: auto;
 }
 
 .info-name {
@@ -239,11 +395,14 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  flex: none;
 }
 
 .info-dim {
   color: var(--muted);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
 }
 
 .btn {
@@ -277,9 +436,18 @@ body {
    styling on some surfaces, so give every interactive control a consistent,
    clearly visible focus ring that never appears for pointer users. */
 .btn:focus-visible,
-.color-swatch:focus-visible {
+.color-swatch:focus-visible,
+.property-select:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+/* Viewport keyboard focus (Slice D §10): inset ring only for keyboard
+   modality — no layout/geometry impact (outline), no export impact, and
+   pointer users never see it. */
+.viewport:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 /* Guide actions (M-G3): restrained context + Save as Step next to export. */

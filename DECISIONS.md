@@ -603,3 +603,14 @@ Append-only; never edit or delete an entry (supersede with a new entry instead).
   manual text writes in the Preview entry handler (rejected: duplicates
   Workspace ownership); cleanup-before-flush (rejected: a refused flush
   would strand a torn-down Workspace).
+
+- **D050 — Continuous Numbers Placement.** When Numbers is activated, each
+  canvas placement creates the next stable numbered marker and Numbers
+  remains active until the user explicitly chooses Move, another tool, or
+  exits through the editor's Escape hierarchy. Existing marker numbers are
+  not renumbered; the next number is derived from current document state.
+  User-facing name is Numbers; the internal annotation type remains marker /
+  TOOL.MARKER with no schema migration. Alternatives: keeping one-shot
+  placement (rejected by owner: annotating sequences needs continuous
+  placement); a sticky-mode flag or placement-session state (rejected: the
+  active tool already represents the mode, so no new state exists).

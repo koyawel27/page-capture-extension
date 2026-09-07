@@ -984,8 +984,11 @@ async function testRectangleEditor() {
       pointer(overlay, 'pointermove', end, pointerId);
       pointer(overlay, 'pointerup', end, pointerId);
     };
-    const stageBounds = stage.getBoundingClientRect();
-    const point = (x, y) => ({ x: stageBounds.left + stageBounds.width * x, y: stageBounds.top + stageBounds.height * y });
+    // Fresh stage rect per call: the in-flow context bar legitimately shifts
+    // stage geometry when it shows/hides (Slice B), so a cached rect would
+    // silently offset every drag after the first toggle — same pattern as the
+    // crop-local croppedPoint helper below.
+    const point = (x, y) => { const bounds = stage.getBoundingClientRect(); return { x: bounds.left + bounds.width * x, y: bounds.top + bounds.height * y }; };
     const problems = [];
 
     doc.getElementById('btn-rectangle').click();
@@ -1393,6 +1396,11 @@ async function testStage4MixedAnnotations() {
     await sleep(30);
     let markers = [...doc.querySelectorAll('.annotation-marker:not(.is-draft)')];
     if (markers.length !== 3 || markers.map((item) => item.textContent).join(',') !== '1,2,3') problems.push(`Marker numbering was not 1,2,3 (${markers.map((item) => item.textContent).join(',')})`);
+    // Numbers is continuous (Slice C): exit via Move so layer gestures below
+    // select/move instead of placing further markers.
+    doc.getElementById('btn-select').click();
+    await sleep(30);
+    markers = [...doc.querySelectorAll('.annotation-marker:not(.is-draft)')];
     const markerTwo = markers[1];
     if (markerTwo) {
       const markerTwoBounds = markerTwo.getBoundingClientRect();
@@ -1406,6 +1414,20 @@ async function testStage4MixedAnnotations() {
     await sleep(30);
     markers = [...doc.querySelectorAll('.annotation-marker:not(.is-draft)')];
     if (markers.map((item) => item.textContent).join(',') !== '1,3,4') problems.push(`Marker deletion renumbered survivors or new marker did not use max+1 (${markers.map((item) => item.textContent).join(',')})`);
+    doc.getElementById('btn-select').click();
+    await sleep(30);
+    markers = [...doc.querySelectorAll('.annotation-marker:not(.is-draft)')];
+    // Select first, then measure: a mid-gesture bar toggle would shift the
+    // stage under the absolute ±1px move assert.
+    {
+      const target = markers.at(-1);
+      const targetBounds = target.getBoundingClientRect();
+      const targetCenter = { x: targetBounds.left + targetBounds.width / 2, y: targetBounds.top + targetBounds.height / 2 };
+      pointer(target, 'pointerdown', targetCenter, 64);
+      pointer(overlay, 'pointerup', targetCenter, 64);
+      await sleep(30);
+    }
+    markers = [...doc.querySelectorAll('.annotation-marker:not(.is-draft)')];
     const marker = markers.at(-1);
     if (marker) {
       const beforeMove = marker.getBoundingClientRect();
@@ -1417,13 +1439,35 @@ async function testStage4MixedAnnotations() {
       if (!moved || moved.textContent !== '4' || Math.abs(moved.getBoundingClientRect().left - (beforeMove.left - 16.5)) > 1) problems.push('Marker move was not continuous or changed its number');
     }
 
-    // Crop excludes the first Rectangle/Arrow while preserving document objects; Reset reveals them again.
+    // Crop excludes content outside the retained rect while preserving document
+    // objects; Reset reveals them again. The crop top is derived live from the
+    // arrow's actual source bounds: the arrow's viewport-px setup offsets map
+    // through layout-dependent Fit zoom, so the old fixed 0.45 fraction grazed
+    // the arrow under the in-flow bar layout (renderer correctly kept the
+    // intersecting arrow). Rectangle stays far outside in all layouts; marker 4
+    // must stay intersecting as positive proof. Reset restores as before.
+    let cropTopFrac = 0.45;
+    let expectMarkerInside = false;
+    {
+      const overlayBox = overlay.getBoundingClientRect();
+      const liveZoom = Number(overlay.dataset.imageScale);
+      const dimsMatch = (doc.getElementById('info-dims').textContent ?? '').match(/([\d.]+) × ([\d.]+) px/);
+      const arrowEl = doc.querySelector('.annotation-arrow:not(.is-draft)');
+      if (arrowEl && liveZoom > 0 && dimsMatch) {
+        const arrowBox = arrowEl.getBoundingClientRect();
+        const fullH = Number(dimsMatch[2]);
+        const arrowBottomSrc = (arrowBox.bottom - overlayBox.top) / liveZoom;
+        cropTopFrac = Math.min(0.8, (arrowBottomSrc + 24) / fullH);
+        expectMarkerInside = true;
+      }
+    }
     doc.getElementById('btn-crop').click();
     point = points();
-    drag(overlay, point(0.46, 0.45), point(0.96, 0.96), 64);
+    drag(overlay, point(0.46, cropTopFrac), point(0.96, 0.96), 64);
     doc.getElementById('btn-apply-crop').click();
     await sleep(30);
     if (doc.querySelector('.annotation-arrow:not(.is-draft)') || doc.querySelector('.annotation-rectangle:not(.is-draft)')) problems.push('Crop did not hide excluded mixed annotations');
+    if (expectMarkerInside && !doc.querySelector('.annotation-marker:not(.is-draft)')) problems.push('Crop hid every marker although marker 4 intersects the retained rect');
     doc.getElementById('btn-reset-crop').click();
     await sleep(30);
     if (!doc.querySelector('.annotation-arrow:not(.is-draft)') || !doc.querySelector('.annotation-rectangle:not(.is-draft)')) problems.push('Reset Crop did not restore excluded mixed annotations');
@@ -1462,6 +1506,252 @@ async function testStage4MixedAnnotations() {
   }
 }
 
+/**
+ * M-UX1 Slice A: bottom primary tool dock shell. Structural proof that DOM
+ * re-homing preserved every tool, label, active state, menu, and document
+ * action — behavior must be identical, only presentation moved.
+ */
+async function testEditorDockShell() {
+  const name = 'preview: bottom tool dock order, labels, active states, and menus';
+  let tab;
+  let iframe;
+  try {
+    const captured = await captureFixture('visible', 'short.html');
+    tab = captured.tab;
+    if (!captured.done.ok) { record(name, false, `capture failed: ${captured.done.code}`); return; }
+    iframe = document.createElement('iframe');
+    iframe.src = chrome.runtime.getURL('src/preview/preview.html') + `?id=${encodeURIComponent(captured.done.captureId)}`;
+    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:560px;height:480px;border:0;z-index:9999';
+    document.body.appendChild(iframe);
+    const deadline = Date.now() + 15000;
+    let ready = null;
+    while (Date.now() < deadline && !ready) { await sleep(100); ready = probePreview(iframe); }
+    if (ready?.state !== 'rendered') { record(name, false, `preview did not render: ${ready?.text ?? 'stuck'}`); return; }
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+    const overlay = doc.getElementById('editor-overlay');
+    const popover = doc.getElementById('options-popover');
+    const problems = [];
+    const waitForLayout = () => sleep(30);
+    // Fresh stage rect per call: the in-flow context bar shifts stage geometry
+    // when it shows/hides, so a cached rect would offset drags after a toggle.
+    const point = (x, y) => { const bounds = doc.getElementById('editor-stage').getBoundingClientRect(); return { x: bounds.left + bounds.width * x, y: bounds.top + bounds.height * y }; };
+    const pointer = (target, type, pt, pointerId) => target.dispatchEvent(new win.PointerEvent(type, { bubbles: true, clientX: pt.x, clientY: pt.y, pointerId, button: 0 }));
+
+    // Dock exists with the owner-approved tool order and visible labels.
+    const dock = doc.querySelector('.tool-dock');
+    if (!dock) problems.push('bottom tool dock missing');
+    const expectedOrder = ['btn-select', 'btn-shapes', 'btn-highlight', 'btn-text', 'btn-marker', 'btn-privacy', 'btn-focus', 'btn-crop'];
+    const dockOrder = [...dock.querySelectorAll('button[id]')].map((button) => button.id).filter((id) => expectedOrder.includes(id));
+    if (dockOrder.join(',') !== expectedOrder.join(',')) problems.push(`dock order wrong: ${dockOrder.join(',')}`);
+    for (const [id, label] of [['btn-select', 'Move'], ['btn-shapes', 'Shapes'], ['btn-highlight', 'Highlight'], ['btn-text', 'Text'], ['btn-marker', 'Numbers'], ['btn-privacy', 'Privacy'], ['btn-focus', 'Focus'], ['btn-crop', 'Crop']]) {
+      const button = doc.getElementById(id);
+      if (!button) { problems.push(`dock button missing: ${id}`); continue; }
+      if (!button.textContent.includes(label)) problems.push(`${id} visible label must include ${label}`);
+      if (!button.querySelector('svg.dock-icon')) problems.push(`${id} missing dock icon`);
+      if (doc.querySelectorAll(`#${id}`).length !== 1) problems.push(`duplicate button id after DOM move: ${id}`);
+    }
+
+    // Document actions live in the top bar, not the dock. Delete belongs to
+    // the context bar since Slice B (selection context, not document action).
+    for (const id of ['btn-undo', 'btn-redo', 'btn-copy', 'btn-download']) {
+      const node = doc.getElementById(id);
+      if (!node) { problems.push(`document action missing: ${id}`); continue; }
+      if (!node.closest('.toolbar') || node.closest('.tool-dock')) problems.push(`${id} must live in the top document bar`);
+    }
+    {
+      const deleteButton = doc.getElementById('btn-delete-annotation');
+      if (!deleteButton) problems.push('document action missing: btn-delete-annotation');
+      else if (!deleteButton.closest('.context-bar')) problems.push('btn-delete-annotation must live in the context bar');
+    }
+
+    // aria-pressed is truthful and parent buttons reflect subtype tools.
+    const pressed = (id) => doc.getElementById(id).getAttribute('aria-pressed') === 'true';
+    doc.getElementById('btn-select').click();
+    await waitForLayout();
+    if (!pressed('btn-select')) problems.push('Move did not take aria-pressed select state');
+    for (const [sub, parent, tool] of [['btn-rectangle', 'btn-shapes', 'rectangle'], ['btn-ellipse', 'btn-shapes', 'ellipse'], ['btn-line', 'btn-shapes', 'line'], ['btn-arrow', 'btn-shapes', 'arrow'], ['btn-blur', 'btn-privacy', 'blur'], ['btn-pixelate', 'btn-privacy', 'pixelate'], ['btn-redact', 'btn-privacy', 'redact']]) {
+      doc.getElementById(parent === 'btn-shapes' ? 'btn-shapes' : 'btn-privacy').click();
+      await waitForLayout();
+      doc.getElementById(sub).click();
+      await waitForLayout();
+      if (!pressed(parent)) problems.push(`${sub} did not light its ${parent} parent`);
+      if (overlay.dataset.tool !== tool) problems.push(`${sub} did not activate internal tool ${tool}`);
+    }
+    for (const [id, tool] of [['btn-highlight', 'highlight'], ['btn-text', 'text'], ['btn-marker', 'marker'], ['btn-focus', 'focus-zoom']]) {
+      doc.getElementById(id).click();
+      await waitForLayout();
+      if (!pressed(id)) problems.push(`${id} did not take aria-pressed state`);
+      if (overlay.dataset.tool !== tool) problems.push(`${id} did not activate internal tool ${tool} (ids must stay unchanged)`);
+    }
+
+    // Numbers display wording; internal tool identity unchanged. Re-activate
+    // Numbers first: the loop above ends on Focus, and wording/placement
+    // must be asserted while the Numbers tool itself is active.
+    doc.getElementById('btn-marker').click();
+    await waitForLayout();
+    const numbersButton = doc.getElementById('btn-marker');
+    if (numbersButton.title !== 'Add numbered markers') problems.push('Numbers tooltip wrong');
+    if (popover.hidden || !popover.textContent.includes('Next Numbers')) problems.push('Numbers popover context must read Next Numbers');
+
+    // Continuous Numbers (Slice C): placing stays on Numbers with Next context.
+    pointer(overlay, 'pointerdown', point(0.5, 0.5), 71);
+    await waitForLayout();
+    if (doc.querySelectorAll('.annotation-marker:not(.is-draft)').length !== 1) problems.push('Numbers placement failed from the dock');
+    if (overlay.dataset.tool !== 'marker' || !pressed('btn-marker')) problems.push('Numbers must stay active after placement (continuous)');
+    if (popover.hidden || !popover.textContent.includes('Next Numbers')) problems.push('Numbers context must remain Next Numbers after placement');
+
+    // Menu semantics intact: radio roles, Escape closes, focus discipline.
+    // (Escape lives on the menu/trigger keydown contract, so dispatch there —
+    // doc-level Escape only closes the popover. Exit Numbers first so no
+    // context bar competes with the menu.)
+    doc.getElementById('btn-select').click();
+    await waitForLayout();
+    doc.getElementById('btn-shapes').click();
+    await waitForLayout();
+    const shapesMenu = doc.getElementById('shapes-menu');
+    if (shapesMenu.hidden || doc.getElementById('btn-shapes').getAttribute('aria-expanded') !== 'true') problems.push('Shapes menu did not open with aria-expanded');
+    if (doc.getElementById('shapes-menu').getAttribute('role') !== 'menu') problems.push('Shapes menu role lost in the move');
+    shapesMenu.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }));
+    await waitForLayout();
+    if (!shapesMenu.hidden) problems.push('Escape did not close the Shapes menu');
+
+    // Crop mode still swaps dock buttons via the existing hidden flags.
+    doc.getElementById('btn-crop').click();
+    await waitForLayout();
+    if (doc.getElementById('btn-apply-crop').hidden || !pressed('btn-crop')) problems.push('Crop mode did not arm from the dock');
+    doc.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }));
+    await waitForLayout();
+    if (!doc.getElementById('btn-apply-crop').hidden) problems.push('Escape did not leave Crop mode');
+
+    // Focus options trigger reports expanded state truthfully.
+    doc.getElementById('btn-focus').click();
+    await waitForLayout();
+    if (popover.hidden) problems.push('Focus did not open its options popover');
+    if (doc.getElementById('btn-focus').getAttribute('aria-expanded') !== 'true') problems.push('Focus options open but aria-expanded is not true');
+    doc.getElementById('btn-highlight').click();
+    await waitForLayout();
+    if (doc.getElementById('btn-focus').getAttribute('aria-expanded') !== 'false') problems.push('Focus aria-expanded did not return to false after switching tools');
+    if (doc.getElementById('btn-highlight').getAttribute('aria-expanded') !== 'true') problems.push('Highlight aria-expanded did not take over after switching tools');
+
+    // Narrow dock (380px): menus must paint fully inside the viewport even
+    // though the tool row overflows horizontally; the dock itself must not
+    // gain vertical scroll, and first/last items must stay activatable.
+    iframe.style.width = '380px';
+    await sleep(100);
+    for (const [triggerId, menuId, firstTool, lastTool] of [['btn-shapes', 'shapes-menu', 'rectangle', 'arrow'], ['btn-privacy', 'privacy-menu', 'blur', 'redact']]) {
+      doc.getElementById(triggerId).click();
+      await waitForLayout();
+      const menu = doc.getElementById(menuId);
+      if (menu.hidden) { problems.push(`${menuId} did not open at 380px width`); continue; }
+      const rect = menu.getBoundingClientRect();
+      if (rect.left < -1 || rect.top < -1 || rect.right > win.innerWidth + 1 || rect.bottom > win.innerHeight + 1) {
+        problems.push(`${menuId} clipped outside the viewport at 380px width (${rect.left.toFixed(0)},${rect.top.toFixed(0)},${rect.right.toFixed(0)},${rect.bottom.toFixed(0)})`);
+      }
+      const scroller = doc.getElementById('dock-scroll');
+      if (scroller.scrollHeight > scroller.clientHeight + 1) problems.push(`dock acquired vertical scroll with ${menuId} open at 380px width`);
+      const items = [...menu.querySelectorAll('button')];
+      if (items.length < 2) { problems.push(`${menuId} missing menu items at 380px width`); continue; }
+      items[0].click();
+      await waitForLayout();
+      if (overlay.dataset.tool !== firstTool) problems.push(`first ${menuId} item did not activate ${firstTool} at 380px width`);
+      doc.getElementById(triggerId).click();
+      await waitForLayout();
+      const reopened = [...doc.getElementById(menuId).querySelectorAll('button')];
+      reopened[reopened.length - 1].click();
+      await waitForLayout();
+      if (overlay.dataset.tool !== lastTool) problems.push(`last ${menuId} item did not activate ${lastTool} at 380px width`);
+    }
+    iframe.style.width = '560px';
+    await sleep(100);
+
+    // Context visibility matrix: Move + no selection hides; tool and
+    // selection states show their own contexts.
+    doc.getElementById('btn-select').click();
+    await waitForLayout();
+    pointer(overlay, 'pointerdown', point(0.06, 0.08), 72);
+    pointer(overlay, 'pointerup', point(0.06, 0.08), 72);
+    await waitForLayout();
+    if (!popover.hidden) problems.push('Move with no selection must hide the context bar');
+    if (!doc.getElementById('btn-delete-annotation').hidden) problems.push('Delete must stay hidden with no selection');
+    doc.getElementById('btn-highlight').click();
+    await waitForLayout();
+    if (popover.hidden || !popover.textContent.includes('Next Highlight')) problems.push('Highlight must show its next-object context');
+
+    // Tool switch swaps controls; stale previous controls disappear.
+    doc.getElementById('btn-blur').click();
+    await waitForLayout();
+    if (popover.querySelector('[aria-label="Highlight color: White"]')) problems.push('stale Highlight controls survived the switch to Blur');
+    if (!popover.querySelector('select[aria-label="Strength"]')) problems.push('Blur strength control missing after switch');
+
+    // Delete flow: select → visible → removes → one undo restores.
+    pointer(overlay, 'pointerdown', point(0.5, 0.5), 73);
+    pointer(overlay, 'pointerup', point(0.5, 0.5), 73);
+    await waitForLayout();
+    doc.getElementById('btn-marker').click();
+    await waitForLayout();
+    pointer(overlay, 'pointerdown', point(0.62, 0.6), 74);
+    pointer(overlay, 'pointerup', point(0.62, 0.6), 74);
+    await waitForLayout();
+    const placed = [...doc.querySelectorAll('.annotation-marker:not(.is-draft)')];
+    if (!placed.length) { problems.push('setup placement failed for the Delete flow'); }
+    else {
+      // Numbers is continuous (Slice C): exit via Move before the empty-tap,
+      // or the tap would place another marker instead of deselecting.
+      // Re-query afterwards: the selection change re-renders the layer, so
+      // earlier node references are stale.
+      doc.getElementById('btn-select').click();
+      await waitForLayout();
+      if (overlay.dataset.tool !== 'select') problems.push('Move did not exit continuous Numbers');
+      pointer(overlay, 'pointerdown', point(0.06, 0.08), 76);
+      pointer(overlay, 'pointerup', point(0.06, 0.08), 76);
+      await waitForLayout();
+      const fresh = [...doc.querySelectorAll('.annotation-marker:not(.is-draft)')];
+      if (fresh.length !== placed.length) { problems.push('marker set changed across deselect'); }
+      else {
+      const markerCenter = (() => {
+        const bounds = fresh[fresh.length - 1].getBoundingClientRect();
+        return { x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 };
+      })();
+      pointer(fresh[fresh.length - 1], 'pointerdown', markerCenter, 75);
+      pointer(overlay, 'pointerup', markerCenter, 75);
+      await waitForLayout();
+      const deleteButton = doc.getElementById('btn-delete-annotation');
+      if (deleteButton.hidden) problems.push('Delete must appear for a selected annotation');
+      if (!deleteButton.closest('.context-bar')) problems.push('Delete must live in the context bar');
+      if (popover.hidden || !popover.textContent.includes('selected')) problems.push('selection must show its selected-object context');
+      deleteButton.click();
+      await waitForLayout();
+      if (doc.querySelectorAll('.annotation-marker:not(.is-draft)').length !== placed.length - 1) problems.push('Delete did not remove the selected marker');
+      doc.getElementById('btn-undo').click();
+      await waitForLayout();
+      if (doc.querySelectorAll('.annotation-marker:not(.is-draft)').length !== placed.length) problems.push('one Undo did not restore the deleted marker (Delete must be exactly one history action)');
+      }
+    }
+
+    // Hidden focus: Escape inside a bar control returns focus to the trigger;
+    // Delete never strands focus on its hidden button.
+    doc.getElementById('btn-highlight').click();
+    await waitForLayout();
+    const swatch = popover.querySelector('.color-swatch');
+    if (!swatch) problems.push('no swatch available for the hidden-focus check');
+    else {
+      swatch.focus();
+      doc.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }));
+      await waitForLayout();
+      if (!popover.hidden) problems.push('Escape did not close the context bar from inside a control');
+      if (doc.activeElement !== doc.getElementById('btn-highlight')) problems.push('Escape inside a bar control did not return focus to its trigger');
+    }
+
+    record(name, problems.length === 0, problems.join('; '));
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}`);
+  } finally {
+    iframe?.remove();
+    if (tab) await cleanupTab(tab);
+  }
+}
+
 async function testStage6ToolPopovers() {
   const name = 'preview: compact tool popovers stay anchored, contained, and history-free';
   let tab;
@@ -1483,14 +1773,14 @@ async function testStage6ToolPopovers() {
     const popover = doc.getElementById('options-popover');
     const problems = [];
     const waitForLayout = () => sleep(30);
-    const waitForPlacement = async (expected) => {
-      const deadline = Date.now() + 1000;
-      while (Date.now() < deadline && popover.dataset.placement !== expected) await sleep(20);
-      return popover.dataset.placement === expected;
-    };
-    const assertContained = (label) => {
-      const rect = popover.getBoundingClientRect();
-      if (rect.left < 7 || rect.top < 7 || rect.right > win.innerWidth - 7 || rect.bottom > win.innerHeight - 7) problems.push(`${label} popover escaped the preview viewport (${rect.left},${rect.top},${rect.right},${rect.bottom})`);
+    // Slice B: the context bar is in-flow above the dock (no free-floating
+    // placement). It must sit structurally between viewport and dock row,
+    // span the available width without escaping it, and never overlay canvas.
+    const assertBarPlaced = (label) => {
+      const bar = popover.getBoundingClientRect();
+      const scroll = doc.querySelector('.dock-scroll').getBoundingClientRect();
+      if (bar.bottom > scroll.top + 1) problems.push(`${label} context bar is not stacked above the dock row`);
+      if (bar.left < -1 || bar.right > win.innerWidth + 1) problems.push(`${label} context bar escaped the preview width (${bar.left},${bar.right} vs ${win.innerWidth})`);
     };
     const assertPalette = (label) => {
       const swatches = [...popover.querySelectorAll('.color-swatch')];
@@ -1508,26 +1798,22 @@ async function testStage6ToolPopovers() {
     await waitForLayout();
     if (popover.hidden || !popover.querySelector('select[aria-label="Fill"]')) problems.push('Rectangle did not open compact shape/style controls');
     assertPalette('Rectangle');
-    assertContained('Rectangle');
+    assertBarPlaced('Rectangle');
 
-    for (const [id, expected] of [['btn-highlight', 'Highlight color'], ['btn-marker', 'Marker color'], ['btn-text', 'Text color']]) {
+    for (const [id, expected] of [['btn-highlight', 'Highlight color'], ['btn-marker', 'Numbers color'], ['btn-text', 'Text color']]) {
       doc.getElementById(id).click();
       await waitForLayout();
       if (popover.hidden || !popover.querySelector(`[aria-label="${expected}: White"]`)) problems.push(`${id} did not open its own color popover`);
       assertPalette(id);
-      assertContained(id);
+      assertBarPlaced(id);
     }
     if (!popover.querySelector('select[aria-label="Font"]') || !popover.querySelector('select[aria-label="Font size"]')) problems.push('Text popover did not include Font, Font size, and Text color');
 
-    const textButton = doc.getElementById('btn-text');
-    const originalStyle = textButton.getAttribute('style');
-    textButton.style.cssText = `position:fixed;right:8px;top:${win.innerHeight - 36}px`;
-    textButton.click();
-    await waitForPlacement('above');
-    assertContained('right/bottom Text');
-    if (popover.dataset.placement !== 'above') problems.push(`bottom-edge Text trigger did not flip the popover above (placement=${popover.dataset.placement || 'unset'})`);
-    if (originalStyle === null) textButton.removeAttribute('style'); else textButton.setAttribute('style', originalStyle);
+    // The static bar has no above/below flip: it is always stacked above the
+    // dock, even for a bottom-edge trigger (the old popover's flip case).
+    assertBarPlaced('Text context');
 
+    const textButton = doc.getElementById('btn-text');
     doc.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }));
     await waitForLayout();
     if (!popover.hidden) problems.push('Escape did not close the current tool popover');
@@ -1569,21 +1855,6 @@ async function testToolbarMenuAnchoringAndKeyboard() {
     const win = iframe.contentWindow;
     const problems = [];
     const wait = (ms) => sleep(ms);
-    /** A popup anchors to its own trigger when its left edge sits within one
-        trigger-width of the trigger's left edge (allowing viewport clamping
-        to pull it right near the window's right side). */
-    const assertOwnTriggerAnchor = (label, popoverRect, triggerRect) => {
-      const delta = Math.abs(popoverRect.left - triggerRect.left);
-      const clampedLeft = Math.max(8, Math.min(triggerRect.left, win.innerWidth - 8 - popoverRect.width));
-      const clampShift = Math.abs(clampedLeft - triggerRect.left);
-      // Anchored = the popover's left edge stays within one trigger-width OR
-      // the placement helper's viewport-clamp shift of the trigger's left edge.
-      // A popup under the NEXT tool would sit a full trigger-width + gap away
-      // and fail this check.
-      if (!(delta <= clampShift + 4 || delta <= triggerRect.width + 4)) {
-        problems.push(`${label} is not anchored to its own trigger (|popover.left - trigger.left| = ${delta.toFixed(1)}px; allowed shift ${clampShift.toFixed(1)}px)`);
-      }
-    };
     const keyOn = (target, key) => target.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key }));
 
     const shapesButton = doc.getElementById('btn-shapes');
@@ -1648,34 +1919,66 @@ async function testToolbarMenuAnchoringAndKeyboard() {
     shapesButton.click();
     await wait(40);
     if (shapesMenu.hidden) problems.push('mouse click did not open the Shapes menu');
-    else assertMenuUnderOwnTrigger('Shapes menu', shapesMenu, shapesButton, privacyButton);
+    else assertMenuUnderOwnTrigger('Shapes menu', shapesMenu, shapesButton, doc.getElementById('btn-highlight'));
     privacyButton.click();
     await wait(40);
     if (shapesMenu.hidden === false) problems.push('opening Privacy did not close the Shapes menu');
     if (privacyMenu.hidden) problems.push('mouse click did not open the Privacy menu');
-    assertMenuUnderOwnTrigger('Privacy menu', privacyMenu, privacyButton, doc.getElementById('btn-highlight'));
+    assertMenuUnderOwnTrigger('Privacy menu', privacyMenu, privacyButton, doc.getElementById('btn-focus'));
     // The old defect signature: a menu whose left edge lands under the NEXT
-    // control. Assert the Privacy menu starts at or left of Highlight's left
-    // edge minus a small tolerance (Highlight follows Privacy in the toolbar).
-    const highlightLeft = doc.getElementById('btn-highlight').getBoundingClientRect().left;
-    if (privacyMenu.getBoundingClientRect().left > highlightLeft + 2) problems.push('Privacy menu appears anchored under Highlight (the next tool), not under Privacy');
+    // control. Assert the Privacy menu starts at or left of Focus' left
+    // edge minus a small tolerance (Focus follows Privacy in the dock).
+    const focusLeft = doc.getElementById('btn-focus').getBoundingClientRect().left;
+    if (privacyMenu.getBoundingClientRect().left > focusLeft + 2) problems.push('Privacy menu appears anchored under Focus (the next tool), not under Privacy');
     privacyButton.focus();
     keyOn(privacyButton, 'Escape');
     await wait(30);
     if (!privacyMenu.hidden) problems.push('Escape did not close the open Privacy menu');
     if (doc.activeElement !== privacyButton) problems.push('Escape did not restore focus to the Privacy trigger');
 
-    // ---- Tool options popovers must each anchor to their own trigger.
-    for (const id of ['btn-highlight', 'btn-marker', 'btn-text', 'btn-focus']) {
+    // Menu focus-leave (Slice D §12): Tab is not trapped, but focus leaving
+    // the trigger+menu group must close the menu; moving within keeps it open.
+    // Harness note: headless programmatic .focus() moves activeElement WITHOUT
+    // dispatching focus events (proven by probe: document-capture spy saw none
+    // while activeElement changed), so the handler contract is exercised with
+    // synthetic focusout — listeners observe the same end state a real Tab
+    // produces (delivery itself is platform-guaranteed in real browsers).
+    shapesButton.click();
+    await wait(40);
+    if (shapesMenu.hidden) problems.push('click did not open Shapes for the focus-leave check');
+    else {
+      doc.getElementById('btn-rectangle').dispatchEvent(new win.FocusEvent('focusout', { bubbles: true, cancelable: true, relatedTarget: doc.getElementById('btn-highlight') }));
+      await wait(30);
+      if (!shapesMenu.hidden) problems.push('menu stayed open after focus left its trigger+menu group');
+      shapesButton.click();
+      await wait(40);
+      if (shapesMenu.hidden) problems.push('click did not reopen Shapes for the focus-leave check');
+      else {
+        doc.getElementById('btn-rectangle').dispatchEvent(new win.FocusEvent('focusout', { bubbles: true, cancelable: true, relatedTarget: doc.getElementById('btn-ellipse') }));
+        await wait(30);
+        if (shapesMenu.hidden) problems.push('menu closed while focus stayed inside its trigger+menu group');
+        doc.getElementById('btn-ellipse').dispatchEvent(new win.FocusEvent('focusout', { bubbles: true, cancelable: true, relatedTarget: null }));
+        await wait(30);
+        if (!shapesMenu.hidden) problems.push('menu did not close when focus dropped out of its group');
+      }
+    }
+
+    // ---- Tool options render in the static context bar above the dock
+    // (Slice B: no per-trigger anchoring — the bar is in-flow). Each tool
+    // must open the bar with its own controls; Escape closes it.
+    for (const [id, control] of [['btn-highlight', '[aria-label="Highlight color: White"]'], ['btn-marker', '[aria-label="Numbers color: White"]'], ['btn-text', 'select[aria-label="Font"]'], ['btn-focus', 'select[aria-label="Border thickness"]']]) {
       const trigger = doc.getElementById(id);
       trigger.click();
       await wait(60);
       const popoverEl = doc.getElementById('options-popover');
-      if (popoverEl.hidden) { problems.push(`${id} did not open its options popover`); continue; }
-      assertOwnTriggerAnchor(`${id} options popover`, popoverEl.getBoundingClientRect(), trigger.getBoundingClientRect());
+      if (popoverEl.hidden) { problems.push(`${id} did not open the context bar`); continue; }
+      if (!popoverEl.querySelector(control)) problems.push(`${id} context bar missing its controls (${control})`);
+      const barRect = popoverEl.getBoundingClientRect();
+      const scrollRect = doc.querySelector('.dock-scroll').getBoundingClientRect();
+      if (barRect.bottom > scrollRect.top + 1) problems.push(`${id} context bar is not stacked above the dock`);
       keyOn(trigger, 'Escape');
       await wait(30);
-      if (!popoverEl.hidden) problems.push(`${id}: Escape did not close its options popover`);
+      if (!popoverEl.hidden) problems.push(`${id}: Escape did not close the context bar`);
     }
 
     // ---- MUTUAL EXCLUSION MATRIX (M-38 second finding): exactly one toolbar
@@ -1744,6 +2047,493 @@ async function testToolbarMenuAnchoringAndKeyboard() {
 }
 
 function overlayTool(doc) { return doc.getElementById('editor-overlay').dataset.tool; }
+
+async function testResponsiveChrome() {
+  const name = 'preview: responsive editor chrome across desktop and narrow widths';
+  let tab;
+  let iframe;
+  try {
+    const captured = await captureFixture('visible', 'short.html');
+    tab = captured.tab;
+    if (!captured.done.ok) { record(name, false, `capture failed: ${captured.done.code}`); return; }
+    iframe = document.createElement('iframe');
+    iframe.src = chrome.runtime.getURL('src/preview/preview.html') + `?id=${encodeURIComponent(captured.done.captureId)}`;
+    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:1366px;height:480px;border:0;z-index:9999';
+    document.body.appendChild(iframe);
+    const deadline = Date.now() + 15000;
+    let ready = null;
+    while (Date.now() < deadline && !ready) { await sleep(100); ready = probePreview(iframe); }
+    if (ready?.state !== 'rendered') { record(name, false, `preview did not render: ${ready?.text ?? 'stuck'}`); return; }
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+    const overlay = doc.getElementById('editor-overlay');
+    const popover = doc.getElementById('options-popover');
+    const problems = [];
+    const waitForLayout = () => sleep(30);
+    const point = (x, y) => { const bounds = doc.getElementById('editor-stage').getBoundingClientRect(); return { x: bounds.left + bounds.width * x, y: bounds.top + bounds.height * y }; };
+    const pointer = (target, type, pt, pointerId) => target.dispatchEvent(new win.PointerEvent(type, { bubbles: true, clientX: pt.x, clientY: pt.y, pointerId, button: 0 }));
+    const withinViewportX = (el) => { const r = el.getBoundingClientRect(); return r.left >= -1 && r.right <= win.innerWidth + 1; };
+
+    // Static proofs (Slice D §§10/14): intentional viewport focus treatment and
+    // reduced-motion handling live in the stylesheet (no browser-preference
+    // emulation needed for non-essential 90ms state fades).
+    const css = await (await win.fetch(chrome.runtime.getURL('src/preview/preview.css'))).text();
+    if (!css.includes('.viewport:focus-visible')) problems.push('viewport focus-visible treatment missing from preview.css');
+    if (!css.includes('prefers-reduced-motion')) problems.push('reduced-motion handling missing from preview.css');
+
+    doc.getElementById('btn-highlight').click();
+    await waitForLayout();
+    for (const width of [1366, 1000, 900, 560, 380]) {
+      iframe.style.width = `${width}px`;
+      await sleep(120);
+      if (doc.documentElement.scrollWidth > doc.documentElement.clientWidth + 1) problems.push(`document-level horizontal overflow at ${width}px`);
+      for (const id of ['btn-undo', 'btn-redo', 'zoom-out', 'zoom-in', 'zoom-fit', 'zoom-full', 'btn-copy', 'btn-download']) {
+        const node = doc.getElementById(id);
+        if (node.hidden) problems.push(`${id} hidden at ${width}px`);
+        else if (!withinViewportX(node)) problems.push(`${id} unreachable at ${width}px`);
+      }
+      if (popover.hidden) problems.push(`context bar closed at ${width}px`);
+      else if (!withinViewportX(popover)) problems.push(`context bar escapes viewport at ${width}px`);
+      // Dock: first/last tools reachable through the horizontal scroller.
+      const scroller = doc.getElementById('dock-scroll');
+      scroller.scrollLeft = 0;
+      await waitForLayout();
+      if (!withinViewportX(doc.getElementById('btn-select'))) problems.push(`first dock tool unreachable at ${width}px`);
+      scroller.scrollLeft = scroller.scrollWidth;
+      await waitForLayout();
+      const crop = doc.getElementById('btn-crop');
+      if (!withinViewportX(crop)) problems.push(`last dock tool unreachable at ${width}px`);
+      if (scroller.scrollHeight > scroller.clientHeight + 1) problems.push(`dock gained vertical scroll at ${width}px`);
+    }
+    // Functional reachability at the narrowest width: scrolled-to-end Crop arms.
+    iframe.style.width = '380px';
+    await sleep(120);
+    {
+      const scroller = doc.getElementById('dock-scroll');
+      scroller.scrollLeft = scroller.scrollWidth;
+      await waitForLayout();
+      doc.getElementById('btn-crop').click();
+      await waitForLayout();
+      if (doc.getElementById('btn-apply-crop').hidden) problems.push('scrolled-to Crop did not arm at 380px');
+      // Shapes menu still anchors fully in-viewport after dock scroll.
+      doc.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }));
+      await waitForLayout();
+      doc.getElementById('btn-shapes').click();
+      await waitForLayout();
+      const menu = doc.getElementById('shapes-menu');
+      if (menu.hidden) problems.push('Shapes menu did not open at 380px after scroll');
+      else {
+        const r = menu.getBoundingClientRect();
+        if (r.left < -1 || r.top < -1 || r.right > win.innerWidth + 1 || r.bottom > win.innerHeight + 1) problems.push('Shapes menu clipped at 380px after scroll');
+      }
+      doc.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }));
+      await waitForLayout();
+    }
+    // Delete stays reachable inside the wrapped narrow bar (place + select).
+    doc.getElementById('btn-marker').click();
+    await waitForLayout();
+    pointer(overlay, 'pointerdown', point(0.5, 0.4), 101);
+    pointer(overlay, 'pointerup', point(0.5, 0.4), 101);
+    await waitForLayout();
+    doc.getElementById('btn-select').click();
+    await waitForLayout();
+    {
+      const marker = doc.querySelector('.annotation-marker:not(.is-draft)');
+      if (!marker) problems.push('setup placement failed for narrow Delete reachability');
+      else {
+        const bounds = marker.getBoundingClientRect();
+        const center = { x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 };
+        pointer(marker, 'pointerdown', center, 102);
+        pointer(overlay, 'pointerup', center, 102);
+        await waitForLayout();
+        const deleteButton = doc.getElementById('btn-delete-annotation');
+        if (deleteButton.hidden) problems.push('Delete did not appear at 380px');
+        else if (!withinViewportX(deleteButton)) problems.push('Delete unreachable at 380px');
+      }
+    }
+    iframe.style.width = '560px';
+    await sleep(100);
+
+    record(name, problems.length === 0, problems.join('; '));
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}`);
+  } finally {
+    iframe?.remove();
+    if (tab) await cleanupTab(tab);
+  }
+}
+
+async function testContinuousNumbers() {
+  const name = 'preview: continuous Numbers placement, exits, and stable numbering';
+  let tab;
+  let iframe;
+  try {
+    const captured = await captureFixture('visible', 'short.html');
+    tab = captured.tab;
+    if (!captured.done.ok) { record(name, false, `capture failed: ${captured.done.code}`); return; }
+    iframe = document.createElement('iframe');
+    iframe.src = chrome.runtime.getURL('src/preview/preview.html') + `?id=${encodeURIComponent(captured.done.captureId)}`;
+    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:560px;height:480px;border:0;z-index:9999';
+    document.body.appendChild(iframe);
+    const deadline = Date.now() + 15000;
+    let ready = null;
+    while (Date.now() < deadline && !ready) { await sleep(100); ready = probePreview(iframe); }
+    if (ready?.state !== 'rendered') { record(name, false, `preview did not render: ${ready?.text ?? 'stuck'}`); return; }
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+    const overlay = doc.getElementById('editor-overlay');
+    const popover = doc.getElementById('options-popover');
+    const problems = [];
+    const waitForLayout = () => sleep(30);
+    const point = (x, y) => { const bounds = doc.getElementById('editor-stage').getBoundingClientRect(); return { x: bounds.left + bounds.width * x, y: bounds.top + bounds.height * y }; };
+    const pointer = (target, type, pt, pointerId) => target.dispatchEvent(new win.PointerEvent(type, { bubbles: true, clientX: pt.x, clientY: pt.y, pointerId, button: 0 }));
+    const tap = (x, y, pointerId) => { const pt = point(x, y); pointer(overlay, 'pointerdown', pt, pointerId); pointer(overlay, 'pointerup', pt, pointerId); };
+    const numbers = () => [...doc.querySelectorAll('.annotation-marker:not(.is-draft)')].map((item) => item.textContent).join(',');
+    const pressed = (id) => doc.getElementById(id).getAttribute('aria-pressed') === 'true';
+    const assertSticky = (label) => {
+      if (overlay.dataset.tool !== 'marker' || !pressed('btn-marker')) problems.push(`${label}: Numbers did not stay active`);
+      if (popover.hidden || !popover.textContent.includes('Next Numbers')) problems.push(`${label}: context must remain Next Numbers`);
+    };
+
+    // Core continuous flow: ONE activation, three taps, 1-2-3, still active.
+    doc.getElementById('btn-marker').click();
+    await waitForLayout();
+    tap(0.3, 0.3, 91);
+    await waitForLayout();
+    if (numbers() !== '1') problems.push(`first placement wrong (${numbers() || 'none'}, expected 1)`);
+    assertSticky('after marker 1');
+    tap(0.5, 0.4, 92);
+    tap(0.7, 0.3, 93);
+    await waitForLayout();
+    if (numbers() !== '1,2,3') problems.push(`continuous placements wrong (${numbers() || 'none'}, expected 1,2,3)`);
+    assertSticky('after markers 1-3');
+
+    // Mid-run default change routes to the tool default, not placed markers.
+    const bgBefore = [...doc.querySelectorAll('.annotation-marker:not(.is-draft)')][0]?.style.backgroundColor;
+    const swatches = [...popover.querySelectorAll('.color-swatch')];
+    const other = swatches.find((item) => item.getAttribute('aria-pressed') !== 'true');
+    if (!other) problems.push('no alternate Numbers color to switch to');
+    else {
+      other.click();
+      await waitForLayout();
+      assertSticky('after color change');
+      tap(0.4, 0.6, 94);
+      await waitForLayout();
+      const placed = [...doc.querySelectorAll('.annotation-marker:not(.is-draft)')];
+      if (numbers() !== '1,2,3,4') problems.push(`post-color placement wrong (${numbers()}, expected 1,2,3,4)`);
+      if (placed[0]?.style.backgroundColor !== bgBefore) problems.push('existing marker color changed with the default');
+      if (placed[3]?.style.backgroundColor === bgBefore) problems.push('new marker did not use the changed Numbers default');
+      assertSticky('after marker 4');
+    }
+
+    // Undo/redo keep Numbers active; next number follows document state.
+    doc.getElementById('btn-undo').click();
+    await waitForLayout();
+    if (numbers() !== '1,2,3') problems.push(`undo did not remove exactly marker 4 (${numbers()})`);
+    assertSticky('after undo');
+    doc.getElementById('btn-redo').click();
+    await waitForLayout();
+    if (numbers() !== '1,2,3,4') problems.push(`redo did not restore marker 4 (${numbers()})`);
+    assertSticky('after redo');
+    tap(0.6, 0.65, 95);
+    await waitForLayout();
+    if (numbers() !== '1,2,3,4,5') problems.push(`post-redo placement wrong (${numbers()}, expected 1,2,3,4,5)`);
+    assertSticky('after marker 5');
+
+    // Escape exit: first Escape closes the open context bar (accepted one-layer
+    // hierarchy), second Escape exits Numbers to Move; empty taps then idle.
+    doc.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }));
+    await waitForLayout();
+    if (!popover.hidden) problems.push('first Escape did not close the Numbers context bar');
+    if (overlay.dataset.tool !== 'marker') problems.push('first Escape must only close the bar, not exit Numbers');
+    doc.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }));
+    await waitForLayout();
+    if (overlay.dataset.tool !== 'select' || !pressed('btn-select')) problems.push('second Escape did not exit Numbers to Move');
+    tap(0.5, 0.75, 96);
+    await waitForLayout();
+    if (numbers() !== '1,2,3,4,5') problems.push('canvas tap after Escape placed a marker');
+
+    // Gap stability: delete 2 → next is max+1 (6), no renumbering.
+    {
+      const two = [...doc.querySelectorAll('.annotation-marker:not(.is-draft)')].find((item) => item.textContent === '2');
+      if (!two) problems.push('marker 2 missing before the deletion check');
+      else {
+        const bounds = two.getBoundingClientRect();
+        const center = { x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 };
+        pointer(two, 'pointerdown', center, 97);
+        pointer(overlay, 'pointerup', center, 97);
+        await waitForLayout();
+        doc.getElementById('btn-delete-annotation').click();
+        await waitForLayout();
+        if (numbers() !== '1,3,4,5') problems.push(`deletion wrong (${numbers()}, expected 1,3,4,5)`);
+      }
+    }
+    doc.getElementById('btn-marker').click();
+    await waitForLayout();
+    tap(0.5, 0.75, 98);
+    await waitForLayout();
+    if (numbers() !== '1,3,4,5,6') problems.push(`next number after gap wrong (${numbers()}, expected 1,3,4,5,6)`);
+    assertSticky('after marker 6');
+
+    // Move exit and representative tool-switch exit.
+    doc.getElementById('btn-select').click();
+    await waitForLayout();
+    if (overlay.dataset.tool !== 'select') problems.push('Move click did not exit Numbers');
+    doc.getElementById('btn-marker').click();
+    await waitForLayout();
+    doc.getElementById('btn-highlight').click();
+    await waitForLayout();
+    if (overlay.dataset.tool !== 'highlight' || pressed('btn-marker')) problems.push('tool switch did not exit Numbers');
+
+    record(name, problems.length === 0, problems.join('; '));
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}`);
+  } finally {
+    iframe?.remove();
+    if (tab) await cleanupTab(tab);
+  }
+}
+
+async function testContextBarA11y() {
+  const name = 'preview: context bar keyboard and aria contract';
+  let tab;
+  let iframe;
+  try {
+    const captured = await captureFixture('visible', 'short.html');
+    tab = captured.tab;
+    if (!captured.done.ok) { record(name, false, `capture failed: ${captured.done.code}`); return; }
+    iframe = document.createElement('iframe');
+    iframe.src = chrome.runtime.getURL('src/preview/preview.html') + `?id=${encodeURIComponent(captured.done.captureId)}`;
+    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:560px;height:480px;border:0;z-index:9999';
+    document.body.appendChild(iframe);
+    const deadline = Date.now() + 15000;
+    let ready = null;
+    while (Date.now() < deadline && !ready) { await sleep(100); ready = probePreview(iframe); }
+    if (ready?.state !== 'rendered') { record(name, false, `preview did not render: ${ready?.text ?? 'stuck'}`); return; }
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+    const overlay = doc.getElementById('editor-overlay');
+    const popover = doc.getElementById('options-popover');
+    const problems = [];
+    const waitForLayout = () => sleep(30);
+    // Fresh stage rect per call: the in-flow context bar shifts stage geometry
+    // when it shows/hides, so a cached rect would offset drags after a toggle.
+    const point = (x, y) => { const bounds = doc.getElementById('editor-stage').getBoundingClientRect(); return { x: bounds.left + bounds.width * x, y: bounds.top + bounds.height * y }; };
+    const pointer = (target, type, pt, pointerId) => target.dispatchEvent(new win.PointerEvent(type, { bubbles: true, clientX: pt.x, clientY: pt.y, pointerId, button: 0 }));
+    const keyOn = (target, key) => target.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key }));
+    const isVisible = (el) => el && el.isConnected && !el.hidden && !el.disabled && !el.closest('[hidden]');
+
+    // Static association: direct triggers own the bar; Crop tracks crop mode;
+    // the region label covers both properties and crop actions.
+    for (const id of ['btn-highlight', 'btn-text', 'btn-marker', 'btn-focus', 'btn-crop']) {
+      if (doc.getElementById(id).getAttribute('aria-controls') !== 'options-popover') problems.push(`${id} must carry aria-controls="options-popover"`);
+    }
+    if (popover.getAttribute('aria-label') !== 'Tool options and crop actions') problems.push('context bar accessible name must cover properties and crop actions');
+    if (doc.getElementById('btn-crop').getAttribute('aria-expanded') !== 'false') problems.push('Crop aria-expanded must start false');
+    // Owner-locked wording: visible Focus vs tooltip Focus Zoom is intentional.
+    if (doc.getElementById('btn-focus').title !== 'Focus Zoom') problems.push('Focus tooltip must stay "Focus Zoom"');
+    // Owner polish: no visible dropdown chevrons beside dock labels (menus and
+    // their aria semantics stay fully intact — visual glyph removal only).
+    for (const id of ['btn-select', 'btn-shapes', 'btn-highlight', 'btn-text', 'btn-marker', 'btn-privacy', 'btn-focus', 'btn-crop']) {
+      if ((doc.getElementById(id).textContent ?? '').includes('▾')) problems.push(`${id} still shows a visible dropdown chevron`);
+    }
+    // Owner polish: dock icons/labels scaled up moderately (not tiny, not giant).
+    {
+      const icon = doc.querySelector('#btn-shapes .dock-icon').getBoundingClientRect();
+      const labelStyle = win.getComputedStyle(doc.querySelector('#btn-shapes .dock-label'));
+      if (icon.width < 18.5 || icon.width > 22.5) problems.push(`dock icon size out of polish range (got ${icon.width.toFixed(1)}px, want ~19-21px)`);
+      if (labelStyle.fontSize !== '12px') problems.push(`dock label size must be 12px (got ${labelStyle.fontSize})`);
+    }
+    // Owner polish: compact context bar centered above the dock (not stretched).
+    doc.getElementById('btn-highlight').click();
+    await waitForLayout();
+    {
+      const footer = doc.querySelector('.tool-dock').getBoundingClientRect();
+      const bar = popover.getBoundingClientRect();
+      if (popover.hidden) problems.push('Highlight did not open the context bar for the centering check');
+      else {
+        if (bar.width >= footer.width - 32) problems.push(`context bar still stretches full footer width (bar ${bar.width.toFixed(0)}px vs footer ${footer.width.toFixed(0)}px)`);
+        const offset = Math.abs((bar.left + bar.right) / 2 - (footer.left + footer.right) / 2);
+        if (offset > 14) problems.push(`context bar not centered above the dock (offset ${offset.toFixed(1)}px)`);
+        if (bar.left < footer.left - 1 || bar.right > footer.right + 1) problems.push('context bar escapes the footer width');
+        // Owner refinement: breathing room — a comfortable strip, not a chip.
+        if (bar.width < 380) problems.push(`context bar too compact (width ${bar.width.toFixed(0)}px, want breathing room)`);
+      }
+    }
+    // Owner refinement: ONE coherent top document/action bar at desktop width
+    // (identity left, actions right — no stranded second row).
+    iframe.style.width = '1300px';
+    await sleep(100);
+    {
+      const header = doc.querySelector('.toolbar');
+      const info = doc.querySelector('.toolbar-group.info');
+      const secondary = doc.querySelector('.toolbar-secondary');
+      const dims = doc.getElementById('info-dims').textContent ?? '';
+      if (!dims.includes('×')) problems.push('screenshot dimensions missing from the document bar');
+      for (const id of ['btn-undo', 'btn-redo', 'btn-copy', 'btn-download']) {
+        if (doc.getElementById(id).hidden) problems.push(`${id} unreachable after top-bar consolidation`);
+      }
+      const rowOffset = Math.abs(info.getBoundingClientRect().top - secondary.getBoundingClientRect().top);
+      if (rowOffset > 12) problems.push(`top document bar split across rows at desktop width (offset ${rowOffset.toFixed(0)}px)`);
+      if (secondary.getBoundingClientRect().width >= header.getBoundingClientRect().width - 24) problems.push('secondary actions still claim a full row');
+    }
+    iframe.style.width = '560px';
+    await sleep(100);
+
+    // Swatch path: keyboard focus survives the rebuild its own activation causes.
+    doc.getElementById('btn-highlight').click();
+    await waitForLayout();
+    const swatch = popover.querySelector('.color-swatch[aria-pressed="false"]') ?? popover.querySelector('.color-swatch');
+    if (!swatch) problems.push('no Highlight swatch for the focus-preservation check');
+    else {
+      const swatchName = swatch.getAttribute('aria-label');
+      swatch.focus();
+      swatch.click();
+      await waitForLayout();
+      if (popover.hidden) problems.push('swatch activation closed the context bar');
+      if (doc.activeElement === doc.body) problems.push('swatch activation dropped focus to body');
+      if (!popover.contains(doc.activeElement)) problems.push('swatch activation moved focus outside the context bar');
+      if (doc.activeElement?.getAttribute?.('aria-label') !== swatchName) problems.push('focus did not return to the same swatch after rebuild');
+    }
+
+    // Select path: changing a dropdown keeps focus on the replacement select.
+    doc.getElementById('btn-text').click();
+    await waitForLayout();
+    const fontSize = popover.querySelector('select[aria-label="Font size"]');
+    if (!fontSize) problems.push('no Font size select for the focus-preservation check');
+    else {
+      fontSize.focus();
+      fontSize.selectedIndex = (fontSize.selectedIndex + 1) % fontSize.options.length;
+      fontSize.dispatchEvent(new win.Event('change', { bubbles: true }));
+      await waitForLayout();
+      if (popover.hidden) problems.push('select change closed the context bar');
+      if (doc.activeElement === doc.body) problems.push('select change dropped focus to body');
+      if (doc.activeElement?.getAttribute?.('aria-label') !== 'Font size') problems.push('focus did not stay on the Font size select after rebuild');
+    }
+
+    // One-Escape layering, Shapes trigger path: menu closes, tool survives.
+    doc.getElementById('btn-shapes').click();
+    await waitForLayout();
+    doc.getElementById('btn-rectangle').click();
+    await waitForLayout();
+    if (popover.hidden) problems.push('Rectangle did not open its context bar');
+    if (doc.getElementById('btn-shapes').getAttribute('aria-expanded') !== 'false') problems.push('Shapes aria-expanded must be false while only the context bar is open');
+    doc.getElementById('btn-shapes').click();
+    await waitForLayout();
+    const shapesMenu = doc.getElementById('shapes-menu');
+    if (shapesMenu.hidden) problems.push('Shapes menu did not open for the Escape check');
+    else {
+      if (doc.getElementById('btn-shapes').getAttribute('aria-expanded') !== 'true') problems.push('Shapes aria-expanded must be true while its menu is open');
+      keyOn(doc.getElementById('btn-shapes'), 'Escape');
+      await waitForLayout();
+      if (!shapesMenu.hidden) problems.push('trigger Escape did not close the Shapes menu');
+      if (overlayTool(doc) !== 'rectangle') problems.push(`trigger Escape also reset the tool (tool=${overlayTool(doc)}, expected rectangle)`);
+    }
+
+    // One-Escape layering, Shapes menu-item path.
+    doc.getElementById('btn-shapes').focus();
+    keyOn(doc.getElementById('btn-shapes'), 'ArrowDown');
+    await waitForLayout();
+    if (shapesMenu.hidden) problems.push('ArrowDown did not reopen the Shapes menu');
+    else {
+      keyOn(doc.activeElement, 'Escape');
+      await waitForLayout();
+      if (!shapesMenu.hidden) problems.push('item Escape did not close the Shapes menu');
+      if (overlayTool(doc) !== 'rectangle') problems.push(`item Escape also reset the tool (tool=${overlayTool(doc)}, expected rectangle)`);
+      if (doc.activeElement !== doc.getElementById('btn-shapes')) problems.push('item Escape did not return focus to the Shapes trigger');
+    }
+
+    // One-Escape layering, Privacy trigger path.
+    doc.getElementById('btn-privacy').click();
+    await waitForLayout();
+    doc.getElementById('btn-blur').click();
+    await waitForLayout();
+    doc.getElementById('btn-privacy').click();
+    await waitForLayout();
+    const privacyMenu = doc.getElementById('privacy-menu');
+    if (privacyMenu.hidden) problems.push('Privacy menu did not open for the Escape check');
+    else {
+      if (doc.getElementById('btn-privacy').getAttribute('aria-expanded') !== 'true') problems.push('Privacy aria-expanded must be true while its menu is open');
+      keyOn(doc.getElementById('btn-privacy'), 'Escape');
+      await waitForLayout();
+      if (!privacyMenu.hidden) problems.push('trigger Escape did not close the Privacy menu');
+      if (overlayTool(doc) !== 'blur') problems.push(`trigger Escape also reset the tool (tool=${overlayTool(doc)}, expected blur)`);
+      if (doc.getElementById('btn-privacy').getAttribute('aria-expanded') !== 'false') problems.push('Privacy aria-expanded must be false after its menu closes');
+    }
+
+    // Delete recovery: focused Delete hides itself; focus must land visible.
+    // Numbers is continuous (Slice C): placement leaves no selection, so exit
+    // via Move and select the placed marker through the layer to reveal Delete.
+    doc.getElementById('btn-select').click();
+    await waitForLayout();
+    doc.getElementById('btn-marker').click();
+    await waitForLayout();
+    pointer(overlay, 'pointerdown', point(0.62, 0.6), 81);
+    pointer(overlay, 'pointerup', point(0.62, 0.6), 81);
+    await waitForLayout();
+    doc.getElementById('btn-select').click();
+    await waitForLayout();
+    {
+      const marker = doc.querySelector('.annotation-marker:not(.is-draft)');
+      if (!marker) problems.push('setup placement failed for the Delete recovery check');
+      else {
+        const bounds = marker.getBoundingClientRect();
+        const center = { x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 };
+        pointer(marker, 'pointerdown', center, 83);
+        pointer(overlay, 'pointerup', center, 83);
+        await waitForLayout();
+      }
+    }
+    const deleteButton = doc.getElementById('btn-delete-annotation');
+    if (deleteButton.hidden) problems.push('Delete did not appear for the placed marker');
+    else {
+      // Owner polish: Delete must sit grouped with its context, not isolated
+      // across a stretched-bar gap (measured before activation).
+      const controlsRect = doc.getElementById('property-controls').getBoundingClientRect();
+      const deleteRect = deleteButton.getBoundingClientRect();
+      if (deleteRect.left - controlsRect.right > 48) problems.push(`Delete isolated from its context (gap ${(deleteRect.left - controlsRect.right).toFixed(0)}px)`);
+      deleteButton.focus();
+      deleteButton.click();
+      await waitForLayout();
+      if (doc.querySelectorAll('.annotation-marker:not(.is-draft)').length !== 0) problems.push('Delete did not remove the placed marker');
+      if (!deleteButton.hidden) problems.push('Delete stayed visible with no selection');
+      if (!isVisible(doc.activeElement)) problems.push(`focus stranded on a hidden control after Delete (activeElement=${doc.activeElement?.id ?? 'none'})`);
+      if (!popover.contains(doc.activeElement) && doc.activeElement !== doc.getElementById('btn-marker') && doc.activeElement !== doc.getElementById('btn-select')) problems.push('Delete recovery did not land in the bar or on the tool trigger');
+    }
+
+    // Reset recovery: seed a cropRect, then focus-activate Reset.
+    doc.getElementById('btn-crop').click();
+    await waitForLayout();
+    if (doc.getElementById('btn-crop').getAttribute('aria-expanded') !== 'true') problems.push('Crop aria-expanded must be true in Crop mode');
+    if (!doc.getElementById('dock-scroll').hidden) problems.push('Crop mode must collapse the empty primary dock row');
+    pointer(overlay, 'pointerdown', point(0.2, 0.2), 82);
+    pointer(overlay, 'pointermove', point(0.7, 0.7), 82);
+    pointer(overlay, 'pointerup', point(0.7, 0.7), 82);
+    await waitForLayout();
+    doc.getElementById('btn-apply-crop').click();
+    await waitForLayout();
+    if (doc.getElementById('dock-scroll').hidden) problems.push('leaving Crop mode must restore the primary dock row');
+    if (doc.getElementById('btn-crop').getAttribute('aria-expanded') !== 'false') problems.push('Crop aria-expanded must return to false after Crop mode');
+    doc.getElementById('btn-highlight').click();
+    await waitForLayout();
+    const resetButton = doc.getElementById('btn-reset-crop');
+    if (resetButton.hidden) problems.push('Reset Crop did not appear with a committed cropRect');
+    else {
+      resetButton.focus();
+      resetButton.click();
+      await waitForLayout();
+      if (!resetButton.hidden) problems.push('Reset Crop stayed visible after clearing the cropRect');
+      if (!isVisible(doc.activeElement)) problems.push(`focus stranded on a hidden control after Reset (activeElement=${doc.activeElement?.id ?? 'none'})`);
+    }
+
+    record(name, problems.length === 0, problems.join('; '));
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}`);
+  } finally {
+    iframe?.remove();
+    if (tab) await cleanupTab(tab);
+  }
+}
 
 async function testStage7ShapesAndInteractions() {
   const name = 'preview: Stage 7 Shapes menu, Line, Ellipse, crop, styles, history, and export';
@@ -3893,6 +4683,67 @@ async function testGuidesUiLayoutKeyboard() {
       const misaligned = visible.filter((button) => Math.abs(button.getBoundingClientRect().bottom - inputBottom) > 3);
       if (misaligned.length) problems.push(`${misaligned.length} header control(s) not bottom-aligned with the title input at desktop width`);
     }
+  } catch (err) {
+    problems.push(`exception: ${err?.message ?? err}`);
+  } finally {
+    iframe?.remove();
+  }
+  record(name, problems.length === 0, problems.join('; '));
+}
+
+async function testGuidesUiVisualAlignment() {
+  const name = 'guides-ui: visual alignment tokens, rows, narrow My Guides';
+  const problems = [];
+  await resetGuidesDatabase();
+  await withProbeStore(async (store) => {
+    await store.createGuide({ title: 'Alpha guide', description: 'First' });
+    await store.createGuide({ title: 'Beta guide', description: 'Second' });
+    await store.createGuide({ title: 'Gamma guide' });
+  });
+  let iframe = null;
+  try {
+    iframe = openExtensionPageIframe('src/guide/guide.html', '');
+    await waitForGuideView(iframe, 10000, 'my-guides');
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+
+    // Shared token language + motion parity live in the Guide stylesheet.
+    const css = await (await win.fetch(chrome.runtime.getURL('src/guide/guide.css'))).text();
+    if (!css.includes('--pc-accent')) problems.push('shared --pc-* token bridge missing from guide.css');
+    if (!css.includes('prefers-reduced-motion')) problems.push('reduced-motion handling missing from guide.css');
+
+    // Compact rows (list manager, not card gallery) with reachable actions.
+    const rows = [...doc.querySelectorAll('#view-my-guides .guide-row')];
+    if (rows.length !== 3) problems.push(`expected 3 compact rows, got ${rows.length}`);
+    for (const row of rows) {
+      if (row.getBoundingClientRect().height > 160) problems.push('guide row is card-sized, not compact');
+      if (!row.querySelector('.guide-title') || !row.querySelector('.guide-actions .btn')) problems.push('guide row missing title or actions');
+    }
+    const newGuide = doc.querySelector('#topbar-actions .btn-primary');
+    if (!newGuide || newGuide.textContent !== 'New Guide') problems.push('New Guide primary action missing from the topbar');
+
+    // Token bridge resolves live to the editor's accent (light scheme).
+    const probePrimary = doc.createElement('button');
+    probePrimary.className = 'btn btn-primary';
+    const probeSelected = doc.createElement('div');
+    probeSelected.className = 'step-row is-selected';
+    doc.body.append(probePrimary, probeSelected);
+    const ACCENT_RGB = 'rgb(79, 70, 229)';
+    if (win.getComputedStyle(probePrimary).backgroundColor !== ACCENT_RGB) problems.push(`primary bridge broken (got ${win.getComputedStyle(probePrimary).backgroundColor})`);
+    if (win.getComputedStyle(probeSelected).borderColor !== ACCENT_RGB) problems.push(`selected-state bridge broken (got ${win.getComputedStyle(probeSelected).borderColor})`);
+    probePrimary.remove();
+    probeSelected.remove();
+
+    // Narrow My Guides: no overflow, rows readable, actions reachable.
+    iframe.style.width = '380px';
+    await sleep(200);
+    if (doc.documentElement.scrollWidth > doc.documentElement.clientWidth + 1) problems.push('horizontal overflow on My Guides at 380px');
+    const withinX = (el) => { const r = el.getBoundingClientRect(); return r.left >= -1 && r.right <= win.innerWidth + 1; };
+    if (!withinX(doc.querySelector('#topbar-actions .btn-primary'))) problems.push('New Guide unreachable at 380px');
+    const firstRowActions = doc.querySelector('#view-my-guides .guide-row .guide-actions');
+    if (!firstRowActions || !withinX(firstRowActions)) problems.push('row actions unreachable at 380px');
+    iframe.style.width = '980px';
+    await sleep(200);
   } catch (err) {
     problems.push(`exception: ${err?.message ?? err}`);
   } finally {
@@ -6810,8 +7661,11 @@ async function testCaptureFirstAddToGuide() {
           if (doc.getElementById(id)?.closest('.toolbar-secondary') == null) problems.push(`phase 1: ${id} is not in the secondary action row`);
         }
       }
-      if (doc.querySelector('.toolbar-group.editor-controls #guide-controls, .toolbar-group.editor-controls #btn-add-to-guide, .toolbar-group.editor-controls #btn-save-step')) {
+      if (doc.querySelector('.toolbar-group.doc-actions #guide-controls, .toolbar-group.doc-actions #btn-add-to-guide, .toolbar-group.doc-actions #btn-save-step')) {
         problems.push('phase 1: Guide actions leaked into the primary editing row');
+      }
+      for (const id of ['guide-controls', 'btn-add-to-guide', 'btn-save-step', 'btn-save-step-edit', 'btn-copy', 'btn-download']) {
+        if (doc.getElementById(id)?.closest('.tool-dock')) problems.push(`phase 1: document action ${id} leaked into the primary tool dock`);
       }
       for (const id of ['btn-select', 'btn-shapes', 'btn-privacy', 'btn-highlight', 'btn-marker', 'btn-text', 'btn-focus', 'btn-crop', 'btn-undo', 'btn-redo']) {
         if (!doc.getElementById(id)) problems.push(`phase 1: primary editing control missing after restructure: ${id}`);
@@ -7836,6 +8690,10 @@ async function main() {
     ['stage4 mixed', testStage4MixedAnnotations],
     ['stage6 popovers', testStage6ToolPopovers],
     ['stage6 menu anchoring', testToolbarMenuAnchoringAndKeyboard],
+    ['editor dock shell', testEditorDockShell],
+    ['context bar a11y', testContextBarA11y],
+    ['continuous numbers', testContinuousNumbers],
+    ['responsive chrome', testResponsiveChrome],
     ['stage7 shapes', testStage7ShapesAndInteractions],
     ['stage7 tall shapes', testStage7TallShapes],
     ['stage8 privacy', testStage8PrivacyAnnotations],
@@ -7856,6 +8714,7 @@ async function main() {
     ['guides-ui autosave + conflict', testGuidesUiAutosaveConflict],
     ['guides-ui deletion + corrupt + stale', testGuidesUiDeletionCorruptStale],
     ['guides-ui layout + keyboard', testGuidesUiLayoutKeyboard],
+    ['guides-ui visual alignment', testGuidesUiVisualAlignment],
     ['popup guides entry', testPopupGuidesEntry],
     ['popup stale active preserves registry', testPopupStaleActivePreservesRegistry],
     ['guide-step-management text', testStepTextAutosave],
@@ -7877,7 +8736,13 @@ async function main() {
   if (FOCUS === 'privacy') {
     scenarios = FULL_SCENARIOS.filter(([label]) => label === 'stage8 privacy' || label === 'stage8 tall privacy' || label.startsWith('guide-step-edit privacy'));
   } else if (FOCUS === 'menus') {
-    scenarios = FULL_SCENARIOS.filter(([label]) => label === 'stage6 popovers' || label === 'stage6 menu anchoring');
+    scenarios = FULL_SCENARIOS.filter(([label]) => label === 'stage6 popovers' || label === 'stage6 menu anchoring' || label === 'editor dock shell' || label === 'context bar a11y');
+  } else if (FOCUS === 'context-bar') {
+    scenarios = FULL_SCENARIOS.filter(([label]) => label === 'context bar a11y');
+  } else if (FOCUS === 'numbers') {
+    scenarios = FULL_SCENARIOS.filter(([label]) => label === 'continuous numbers' || label === 'stage4 mixed');
+  } else if (FOCUS === 'responsive') {
+    scenarios = FULL_SCENARIOS.filter(([label]) => label === 'responsive chrome');
   } else if (FOCUS === 'focus') {
     scenarios = FULL_SCENARIOS.filter(([label]) => label === 'stage11 focus zoom' || label === 'stage11 focus magnification' || label === 'stage11 ring contrast');
   } else if (FOCUS === 'ring') {
