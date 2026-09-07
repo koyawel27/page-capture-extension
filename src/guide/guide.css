@@ -21,6 +21,30 @@
   --notice-fg: #7a5b0d;
 }
 
+/* ---- Shared PageCapture tokens (M-UX1 Slice E) ----
+   Same --pc-* contract as the screenshot editor (preview.css): aliased to
+   this stylesheet's single-source values so light/dark color-scheme behavior
+   follows automatically. Zero visual change by itself; rules below consume
+   these names so both surfaces speak one token language. */
+:root {
+  --pc-bg: var(--bg);
+  --pc-surface: var(--surface);
+  --pc-text: var(--fg);
+  --pc-text-muted: var(--muted);
+  --pc-accent: var(--accent);
+  --pc-accent-pressed: var(--accent-pressed);
+  --pc-accent-contrast: var(--accent-fg);
+  --pc-border: var(--border);
+  --pc-btn-bg: var(--btn-bg);
+  --pc-btn-border: var(--btn-border);
+  --pc-hover: var(--btn-hover);
+  --pc-danger: var(--error);
+  --pc-danger-bg: var(--error-bg);
+  --pc-focus: var(--accent);
+  --pc-radius-sm: 7px;
+  --pc-radius-md: 10px;
+}
+
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #17181d;
@@ -61,17 +85,17 @@ body {
   background: var(--bg);
 }
 
-/* ---- Top bar ----------------------------------------------------------- */
+/* ---- Top bar (shares the editor document-bar rhythm) ---------------------- */
 
 .topbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 8px;
-  padding: 10px 16px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
+  gap: 8px 12px;
+  padding: 8px 12px;
+  background: var(--pc-surface);
+  border-bottom: 1px solid var(--pc-border);
 }
 
 .brand {
@@ -137,23 +161,23 @@ body {
 }
 
 .btn-primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-fg);
+  background: var(--pc-accent);
+  border-color: var(--pc-accent);
+  color: var(--pc-accent-contrast);
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: var(--accent-pressed);
-  border-color: var(--accent-pressed);
+  background: var(--pc-accent-pressed);
+  border-color: var(--pc-accent-pressed);
 }
 
 .btn-danger {
-  color: var(--error);
+  color: var(--pc-danger);
 }
 
 .btn-danger:hover:not(:disabled) {
-  background: var(--error-bg);
-  border-color: var(--error);
+  background: var(--pc-danger-bg);
+  border-color: var(--pc-danger);
 }
 
 .btn:focus-visible,
@@ -162,7 +186,7 @@ textarea:focus-visible,
 .toggle-sidebar:focus-visible,
 .step-menu-button:focus-visible,
 .step-menu .step-menu-item:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--pc-focus);
   outline-offset: 2px;
 }
 
@@ -269,6 +293,7 @@ textarea {
 }
 
 .guide-title {
+  font-size: 14px;
   font-weight: 650;
   overflow-wrap: anywhere;
 }
@@ -442,12 +467,12 @@ textarea {
 }
 
 .step-row.is-selected {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 8%, var(--btn-bg));
+  border-color: var(--pc-accent);
+  background: color-mix(in srgb, var(--pc-accent) 8%, var(--btn-bg));
 }
 
 .step-row:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--pc-focus);
   outline-offset: 2px;
 }
 
@@ -691,7 +716,7 @@ textarea {
 }
 
 .step-move-handle:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--pc-focus);
   outline-offset: 2px;
 }
 
@@ -737,6 +762,15 @@ textarea {
 
 .steps-sidebar .is-reordering .step-row-wrap {
   transition: transform 120ms ease;
+}
+
+/* Reduced motion (M-UX1 Slice E): the sibling-glide transition is decorative
+   reorder polish — the dragged wrap itself already tracks with NO transition.
+   Functional drag pointer handling is untouched. */
+@media (prefers-reduced-motion: reduce) {
+  .steps-sidebar .is-reordering .step-row-wrap {
+    transition: none;
+  }
 }
 
 .step-row-wrap.is-dragging {

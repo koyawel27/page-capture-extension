@@ -35,6 +35,16 @@ Only after Phase A is validated in real Chrome.
 - Architecture note: overlay-based command list rendered onto an export canvas; the
   editor must not mutate the original capture bitmap
 
+## M-UX1 — PageCapture UI/UX Foundation & Editor Interaction Polish (CLOSED)
+
+Delivered after the Guide Creator milestones (M-G1–M-G5, owner-accepted):
+editor bottom dock (Move · Shapes · Highlight · Text · Numbers · Privacy ·
+Focus · Crop), centered contextual properties bar, unified top document bar,
+Continuous Numbers placement (D050, marker schema unchanged), responsive /
+keyboard / focus / reduced-motion hardening, and Guide visual alignment on the
+shared `--pc-*` token language. No schema migration, no workflow changes.
+Branch: `ux/m-ux1-product-foundation`. Next milestone: OWNER-DIRECTED.
+
 ## Phase C — Capture reliability improvements
 
 - Selected-area capture

@@ -1,5 +1,16 @@
 # HANDOFF
 
+## Current status (2026-09-07): M-UX1 CLOSED, owner closure review pending
+
+M-UX1 (slices A–F) is complete on branch `ux/m-ux1-product-foundation`
+(base 775c15c, uncommitted, nothing staged): editor dock + contextual
+properties + unified document bar, Continuous Numbers (D050), responsive/a11y/
+motion hardening, Guide visual alignment. Units 318/318; full E2E 68/68 green;
+no schema migration; Print contract unchanged. Next milestone: OWNER-DIRECTED.
+Deferred polish (not defects): Guide Workspace panel density, Step instruction
+textarea/scroll treatment, broader editor/Guide aesthetic pass, export
+expansion, hotkeys, other sticky tools. HiDPI/DPR > 1 remains unverified.
+
 Read this first. Written so a fresh engineering session (human or AI) can continue
 without any prior conversation. Last updated: 2026-08-26 (Phase B Closure &
 Editor Hardening). Stages 1–11 are owner-accepted in real Google Chrome
