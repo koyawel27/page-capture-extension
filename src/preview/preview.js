@@ -8,6 +8,7 @@ import { createEditorDocument, withCropRect, createRectangleAnnotation, createEl
 import { createDocumentHistory, currentDocument, commitDocument, undoDocument, redoDocument, canUndo, canRedo } from './editor-history.js';
 import { createEditorViewState, withCustomZoom, withFitZoom, withActiveTool, withSelectionId, ZOOM_MODE } from './editor-view-state.js';
 import { createImageViewportTransform, imageRectToViewport, sourcePointFromViewport, normalizeSourceRect, finalizeSourceRect, isSourceRectValid, moveSourceRect, resizeSourceRect, moveLine, moveLineEndpoint, finalizeLine, isLineValid, moveArrow, moveArrowEndpoint, finalizeArrow, isArrowValid, clampMarkerCenter, moveMarker, clampTextAnchor, moveText, resizeTextBox, finalizeTextBox, textBlockSize, annotationBounds, sourceRectsIntersect, moveFocusSource, moveFocusCallout, resizeFocusCallout, placeFocusZoomCallout, normalizeFocusSourceSquare, focusZoomCalloutDiameterForSourceSize, focusZoomConnectorSegment } from './editor-geometry.js';
+import { editorHistoryShortcut, isEditableKeyboardTarget, canHandleEditorSingleKeyShortcut, resolveEditorToolShortcut, EDITOR_TOOL_SHORTCUT, isUnmodifiedBackspace } from './editor-keyboard.js';
 import { renderEditorExport } from './editor-export.js';
 import { createToolDefaults, toolDefaultFor, withToolDefault } from './editor-tool-defaults.js';
 import { DEFAULT_TEXT_BOX_WIDTH, DEFAULT_TEXT_BOX_HEIGHT, MIN_TEXT_BOX_WIDTH, textBoxLayout } from './editor-text-layout.js';
@@ -263,6 +264,106 @@ function setCropMode(enabled) {
   else els.crop.focus?.({ preventScroll: true });
 }
 
+/**
+ * Slice B transient keyboard ownership (M-PROD1 review precondition): while
+ * any of these states owns the keyboard, single-letter tool shortcuts must
+ * not fire — the user resolves the transient through its existing workflow
+ * (Escape/menus/Apply/Cancel). textEditingActive() is covered by the
+ * document handler's early return and the eligibility context below.
+ */
+function guideChooserOwnsKeyboard() {
+  // preview-guide.js setChooserOpen() always syncs chooser.hidden with its
+  // open state, so the rendered attribute is the source of truth here.
+  const chooser = document.getElementById('guide-chooser');
+  return Boolean(chooser && !chooser.hidden);
+}
+
+function editorTransientOwnsKeyboard() {
+  // Menus, chooser, Crop, and live gestures own the keyboard by state.
+  // The options popover owns it only while keyboard focus is INSIDE it:
+  // popover inputs/selects are already covered by the editable guard, and a
+  // merely-visible popover must not block tool switching (mouse users switch
+  // tools without closing it — keyboard/mouse convergence, §4). Focus on a
+  // popover button/swatch means the user is tuning: letters stay suppressed
+  // until focus leaves.
+  if (shapesMenuOpen || privacyMenuOpen) return true;
+  if (optionsPopoverOpen && els.optionsPopover.contains(document.activeElement)) return true;
+  if (cropModeActive()
+    || Boolean(annotationInteraction)
+    || Boolean(annotationDraft)) return true;
+  return guideChooserOwnsKeyboard();
+}
+
+/**
+ * Canonical tool activation for keyboard shortcuts: .click() on the real
+ * dock/menu button runs the EXACT listener a mouse click runs (lastShapeTool
+ * / lastPrivacyTool, active tool, popover, aria-expanded, UI render), so
+ * keyboard and mouse converge on one state transition. No keyboard-only
+ * tool behavior exists. Hidden/disabled/detached buttons never activate.
+ */
+function activateEditorToolButton(button) {
+  if (!button || button.disabled || button.hidden || !button.isConnected) return;
+  button.click();
+}
+
+function shapeMenuItemForTool(tool) {
+  if (tool === TOOL.ELLIPSE) return els.ellipse;
+  if (tool === TOOL.LINE) return els.line;
+  if (tool === TOOL.ARROW) return els.arrow;
+  return els.rectangle;
+}
+
+function privacyMenuItemForTool(tool) {
+  if (tool === TOOL.PIXELATE) return els.pixelate;
+  if (tool === TOOL.REDACT) return els.redact;
+  return els.blur;
+}
+
+/** S/P open their menu (never a direct child): focus the current child when
+ *  it supports it, else the same first-item target as ArrowDown opening. */
+function openShapesMenuForKeyboard() {
+  if (shapesMenuOpen) return;
+  setShapesMenuOpen(true);
+  const current = shapeMenuItemForTool(lastShapeTool);
+  if (current && !current.disabled) current.focus();
+  else openMenuAndFocus(els.shapesMenu, shapesMenuItems(), 'first');
+}
+
+function openPrivacyMenuForKeyboard() {
+  if (privacyMenuOpen) return;
+  setPrivacyMenuOpen(true);
+  const current = privacyMenuItemForTool(lastPrivacyTool);
+  if (current && !current.disabled) current.focus();
+  else openMenuAndFocus(els.privacyMenu, privacyMenuItems(), 'first');
+}
+
+function dispatchEditorToolShortcut(intent) {
+  switch (intent) {
+    case EDITOR_TOOL_SHORTCUT.MOVE: activateEditorToolButton(els.select); break;
+    case EDITOR_TOOL_SHORTCUT.RECTANGLE: activateEditorToolButton(els.rectangle); break;
+    case EDITOR_TOOL_SHORTCUT.HIGHLIGHT: activateEditorToolButton(els.highlight); break;
+    case EDITOR_TOOL_SHORTCUT.TEXT: activateEditorToolButton(els.text); break;
+    case EDITOR_TOOL_SHORTCUT.NUMBERS: activateEditorToolButton(els.marker); break;
+    case EDITOR_TOOL_SHORTCUT.BLUR: activateEditorToolButton(els.blur); break;
+    case EDITOR_TOOL_SHORTCUT.FOCUS: activateEditorToolButton(els.focus); break;
+    case EDITOR_TOOL_SHORTCUT.CROP: activateEditorToolButton(els.crop); break;
+    case EDITOR_TOOL_SHORTCUT.SHAPES_MENU: openShapesMenuForKeyboard(); break;
+    case EDITOR_TOOL_SHORTCUT.PRIVACY_MENU: openPrivacyMenuForKeyboard(); break;
+    default: break; // unknown intents do nothing by contract
+  }
+}
+
+/** Document-level single-letter dispatch (Slice B): gate first, pure mapping
+ *  second, canonical UI action last. No preventDefault here — these keys
+ *  have no native default outside editable targets. */
+function handleEditorToolShortcut(event) {
+  if (!canHandleEditorSingleKeyShortcut(event, { textEditingActive: textEditingActive(), transientOwnsKey: editorTransientOwnsKeyboard() })) return false;
+  const intent = resolveEditorToolShortcut(event.key);
+  if (!intent) return false;
+  dispatchEditorToolShortcut(intent);
+  return true;
+}
+
 function wireZoomControls() {
   els.zoomIn.addEventListener('click', () => setCustomZoom(currentZoom() * 1.25));
   els.zoomOut.addEventListener('click', () => setCustomZoom(currentZoom() / 1.25));
@@ -270,20 +371,29 @@ function wireZoomControls() {
   els.zoomFull.addEventListener('click', () => setCustomZoom(1));
   document.addEventListener('keydown', (event) => {
     if (textEditingActive()) return;
-    if (event.target?.matches?.('input, textarea, select, [contenteditable="true"]')) return;
+    // Centralized editable-target guard (M-PROD1 Slice A): also covers nested
+    // contenteditable descendants, which a bare matches() selector misses.
+    if (isEditableKeyboardTarget(event.target)) return;
     if (event.key === 'Escape') {
       if (optionsPopoverOpen) { event.preventDefault(); setOptionsPopoverOpen(false); }
       else if (cropModeActive()) { event.preventDefault(); setCropMode(false); }
       else if (annotationInteraction || annotationDraft) { event.preventDefault(); cancelAnnotationInteraction(); }
       else if (editorViewState.activeTool !== TOOL.SELECT) { event.preventDefault(); setActiveTool(TOOL.SELECT); }
       else if (editorViewState.selectionId) { event.preventDefault(); setSelection(null); updateEditorUi(); }
-    } else if (event.key === 'Delete' && !cropModeActive()) {
+    } else if ((event.key === 'Delete' || isUnmodifiedBackspace(event)) && !cropModeActive()) {
+      // Slice C: plain Backspace joins Delete on the exact same path and
+      // contract (editable/text-edit guards above, no-selection no-op inside
+      // deleteSelectedAnnotation). Modified/repeat Backspace never reaches
+      // here; plain Delete keeps its existing behavior.
       event.preventDefault(); deleteSelectedAnnotation();
     } else if (event.key === 'Enter' && !cropModeActive() && selectedAnnotation()?.type === TEXT_ANNOTATION_TYPE) {
       event.preventDefault(); beginTextEdit(selectedAnnotation());
-    } else if (event.ctrlKey && !event.altKey && event.key.toLowerCase() === 'z') {
-      event.preventDefault(); if (event.shiftKey) redo(); else undo();
-    } else if (event.ctrlKey && !event.altKey && event.key.toLowerCase() === 'y') {
+    } else if (editorHistoryShortcut(event) === 'undo') {
+      // Ctrl/Cmd+Z → canvas history (Meta parity added Slice A; editable
+      // targets return above so native text undo always wins there).
+      event.preventDefault(); undo();
+    } else if (editorHistoryShortcut(event) === 'redo') {
+      // Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y → canvas redo.
       event.preventDefault(); redo();
     } else if (event.ctrlKey && (event.key === '+' || event.key === '=')) {
       event.preventDefault(); setCustomZoom(currentZoom() * 1.25);
@@ -292,6 +402,10 @@ function wireZoomControls() {
     } else if (event.key === '0') {
       editorViewState = withFitZoom(editorViewState); applyZoom();
     } else if (event.key === '1') setCustomZoom(1);
+    else if (handleEditorToolShortcut(event)) {
+      // Single-letter tool shortcut dispatched through the canonical UI
+      // action (Slice B). Unknown letters return false and do nothing.
+    }
   });
   new ResizeObserver(() => { if (editorViewState.zoomMode === ZOOM_MODE.FIT) applyZoom(); }).observe(els.viewport);
 }
