@@ -1,6 +1,8 @@
 # HANDOFF
 
-## Current status (2026-09-08): M-PROD1 CLOSED, final review / owner smoke pending
+## Current status (2026-09-09): M-PROD1 CLOSED AND MERGED through PR #6 (merge commit 7bd7dbf); M-EXP1 Export Expansion Foundation now active
+
+M-EXP1 Slice A = locked decisions D054–D056 plus the pure export-format/quality/filename policy foundation. No JPEG runtime behavior has landed yet: no encoding, no downloads, no Export menu, no UI/Copy/Guide changes.
 
 M-PROD1 (slices A–D) is complete on branch `productivity/m-prod1-foundation`
 (HEAD 83d324f, clean, nothing staged): editor-local tool shortcuts

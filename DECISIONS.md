@@ -681,3 +681,60 @@ Append-only; never edit or delete an entry (supersede with a new entry instead).
   OS-wide interception); broad host permission (rejected: activeTab
   suffices); auto-rebinding conflicting keys (rejected: user customization
   wins); a default key for Area (rejected: declared but unbound).
+
+- **D054 — Format-Neutral Rendering, Format-Specific Encoding.**
+  `flattenEditorDocument()` remains the single authoritative renderer for
+  edited screenshot pixels and MUST remain format-neutral. PNG and JPEG are
+  output/encoding layers after the authoritative rendered pixels: no second
+  annotation renderer, no second privacy renderer, and no JPEG-specific
+  recreation of Crop, privacy, Focus, or annotation composition. PNG retains
+  its pristine source-byte bypass (an unchanged document returns the exact
+  original PNG bytes without decode/re-encode). JPEG has NO source-byte or
+  pristine bypass: even a pristine screenshot is decoded/rendered and
+  JPEG-encoded. The JPEG encoder receives only privacy-safe flattened canvas
+  pixels and must never directly encode the immutable source screenshot.
+  Rationale: a single pixel authority keeps privacy composition (D042/D047),
+  Guide thumbnails, Preview, print, Download, and Copy pixel-identical across
+  formats; format differences live only in the final encode. Alternatives: a
+  JPEG-specific renderer (rejected: privacy-divergence risk); service-worker
+  side encoding (rejected: the canvas already lives in the preview page);
+  byte-reuse for pristine JPEG (rejected: JPEG mandates re-encoding).
+  Implementation consequences: Slice A adds pure format/quality/filename
+  policy only; Slice B adds a canvas-only JPEG encoder beside `canvasToBlob`.
+
+- **D055 — JPEG Output Contract.** JPEG Download is in M-EXP1 using native
+  browser Canvas/Blob APIs only, no dependency. MIME `image/jpeg`,
+  extension `.jpg`. Quality presets HIGH 0.92, MEDIUM 0.80, COMPACT 0.60;
+  High is the default presentation with no persisted selection. Transparent
+  pixels flatten against opaque WHITE before encoding. Filenames reuse the
+  PageCapture basename, local timestamp, and sanitized-host contract; only
+  the extension differs. JPEG export is output-only and side-effect-free:
+  it never mutates the editor document, the immutable source, saved Guide
+  Step state, or Guide thumbnail/revision/storage. No persistent preference,
+  no chrome.storage preference, no settings page. Rationale: smallest safe
+  v1 — white matches preview/print paper expectations; presets avoid numeric
+  quality illiteracy; statelessness preserves PRVN-005. Alternatives: quality
+  slider (deferred: labeling/a11y cost without demonstrated need); black or
+  inferred background (rejected: fringe risk / scope creep); `.jpeg`
+  (rejected: longer, no benefit); persistent preference (rejected: settings
+  posture). Implementation consequences: pure preset/policy module with
+  unknown-preset safe failure; defensive quality normalization only if Slice
+  B needs raw values.
+
+- **D056 — Export Menu & Clipboard Separation.** Preview Copy stays PNG-only
+  and independent: no JPEG ClipboardItem support, no MIME behavior change.
+  Guide Preview / browser Print / Save-as-PDF remain outside M-EXP1. The
+  Slice C Export menu uses immediate actions — PNG Lossless, JPEG High
+  (92%), JPEG Medium (80%), JPEG Compact (60%) — each directly
+  exporting/downloading. These are ACTIONS, not persistent selections, so
+  menuitemradio semantics MUST NOT be used for the presets. No quality
+  slider, no settings, no extra confirmation/download button. Saved Guide
+  Step editor exposes the same actions read-only with respect to Guide
+  persistence. Rationale: one menu avoids document-bar clutter and stays
+  narrow-safe on existing primitives; action semantics avoid a phantom
+  "selected quality" state with nothing persisted. Alternatives: twin
+  Download buttons (rejected: permanent clutter); Copy format choice
+  (rejected: compatibility risk, no demonstrated need); radio semantics
+  (rejected: implies persistence that does not exist). Implementation
+  consequences: Slice C wires preview.html/js menu only; Copy and Guide
+  code paths remain untouched.
