@@ -9106,6 +9106,100 @@ async function testStepReorderDelete() {
   record(name, problems.length === 0, problems.join('; '));
 }
 
+/**
+ * M-EXP1 Slice B: JPEG encode-core proofs through the real browser encoder.
+ * One boot covers pristine encode, MIME, dimensions, transparent→white,
+ * crop dimensions, Redact privacy-safe interior, all three presets, and
+ * invalid-preset rejection. The critical invariant under test is that JPEG
+ * consumes the already privacy-safe flattened canvas — never source pixels.
+ */
+async function testMexp1JpegCore() {
+  const name = 'jpeg core: pristine/MIME/dims/white/crop/redact/presets';
+  const problems = [];
+  try {
+    const docs = await import('../preview/editor-document.js');
+    const { renderEditorJpegBlob } = await import('../preview/jpeg-export.js');
+    // Deterministic source: 96x64, stripes on [0,64), transparency on [64,96).
+    const paint = document.createElement('canvas');
+    paint.width = 96;
+    paint.height = 64;
+    const pctx = paint.getContext('2d');
+    for (let x = 0; x < 64; x += 8) {
+      pctx.fillStyle = (x / 8) % 2 ? '#000000' : '#ffffff';
+      pctx.fillRect(x, 0, 8, 64);
+    }
+    const decode = async (blob) => {
+      const bitmap = await createImageBitmap(blob);
+      const width = bitmap.width;
+      const height = bitmap.height;
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext('2d');
+      context.drawImage(bitmap, 0, 0);
+      const data = context.getImageData(0, 0, width, height).data;
+      bitmap.close();
+      canvas.width = canvas.height = 0;
+      return { width, height, data, stride: width };
+    };
+    const sample = (decoded, x, y) => {
+      const i = (y * decoded.stride + x) * 4;
+      return [decoded.data[i], decoded.data[i + 1], decoded.data[i + 2]];
+    };
+    // Pristine document still renders through flatten into a JPEG Blob.
+    const pristine = docs.createEditorDocument({ imageWidth: 96, imageHeight: 64 });
+    const pristineBlob = await renderEditorJpegBlob({ image: paint, document: pristine, preset: 'HIGH' });
+    if (pristineBlob.type !== 'image/jpeg') problems.push(`pristine MIME wrong: ${pristineBlob.type}`);
+    if (!pristineBlob.size) problems.push('pristine JPEG blob is empty');
+    const decoded = await decode(pristineBlob);
+    if (decoded.stride !== 96 || decoded.data.length / 4 !== 96 * 64) problems.push('pristine JPEG dimensions wrong');
+    // Transparent region flattens to approximately white (JPEG variance allowed).
+    for (const [x, y] of [[80, 32], [70, 8], [90, 56]]) {
+      const [r, g, b] = sample(decoded, x, y);
+      if (r < 235 || g < 235 || b < 235) problems.push(`transparent pixel (${x},${y}) not white: ${r},${g},${b}`);
+    }
+    // Opaque stripe pattern survives away from edges (generous lossy tolerance).
+    {
+      const [wr] = sample(decoded, 4, 32);
+      const [br] = sample(decoded, 12, 32);
+      if (wr < 180) problems.push(`white stripe degraded: ${wr}`);
+      if (br > 100) problems.push(`black stripe degraded: ${br}`);
+    }
+    // Redact over the stripes: interior shows no hidden-pattern evidence.
+    const redacted = docs.withAddedAnnotation(
+      pristine,
+      docs.createRedactAnnotation({ id: 'redact-jpeg-1', x: 8, y: 8, width: 48, height: 48 }, pristine),
+    );
+    const redactBlob = await renderEditorJpegBlob({ image: paint, document: redacted, preset: 'MEDIUM' });
+    if (redactBlob.type !== 'image/jpeg') problems.push(`redacted MIME wrong: ${redactBlob.type}`);
+    const redactedDecoded = await decode(redactBlob);
+    for (const [x, y] of [[32, 32], [20, 32], [44, 32], [32, 20], [32, 44]]) {
+      const [r, g, b] = sample(redactedDecoded, x, y);
+      if (r > 50 || g > 50 || b > 50) problems.push(`redact interior leaks at (${x},${y}): ${r},${g},${b}`);
+    }
+    // Crop flows through the same boundary with crop dimensions.
+    const cropped = docs.withCropRect(pristine, { x: 0, y: 0, width: 32, height: 32 });
+    const cropBlob = await renderEditorJpegBlob({ image: paint, document: cropped, preset: 'COMPACT' });
+    const cropDecoded = await decode(cropBlob);
+    if (cropDecoded.stride !== 32 || cropDecoded.data.length / 4 !== 32 * 32) problems.push('cropped JPEG dimensions wrong');
+    // Every preset encodes; an unknown preset rejects explicitly.
+    for (const preset of ['HIGH', 'MEDIUM', 'COMPACT']) {
+      const blob = await renderEditorJpegBlob({ image: paint, document: pristine, preset });
+      if (blob.type !== 'image/jpeg') problems.push(`preset ${preset} MIME wrong: ${blob.type}`);
+    }
+    let rejected = false;
+    try {
+      await renderEditorJpegBlob({ image: paint, document: pristine, preset: 'ULTRA' });
+    } catch {
+      rejected = true;
+    }
+    if (!rejected) problems.push('unknown preset did not reject');
+  } catch (error) {
+    problems.push(`exception: ${error?.message ?? error}`);
+  }
+  record(name, problems.length === 0, problems.join('; '));
+}
+
 async function main() {
   log('runner starting; base =', BASE, 'focus =', FOCUS || 'all', 'part =', PART ? `${PART}/${PARTS}` : '-');
   // Every scenario runs through step() so the CLI harness sees starts as well
@@ -9205,6 +9299,7 @@ async function main() {
     ['guide-preview-print-media: action chrome hidden, document visible', testGuidePreviewPrintMedia],
     ['guide-preview-render: privacy-safe pixels, order, full resolution, settled', testGuidePreviewRender],
     ['guide-preview-failures: bounded errors, settle-with-gaps, no raw fallback', testGuidePreviewFailures],
+    ['jpeg core', testMexp1JpegCore],
   ];
   let scenarios = FULL_SCENARIOS;
   if (FOCUS === 'privacy') {
@@ -9243,6 +9338,9 @@ async function main() {
   } else if (FOCUS === 'rect') {
     // Diagnostic isolation: run the scenario that stalls in the full suite.
     scenarios = FULL_SCENARIOS.filter(([label]) => label === 'rectangle editor' || label === 'tall rectangle scroll');
+  } else if (FOCUS === 'jpeg') {
+    // M-EXP1 Slice B: JPEG encode-core proofs without the full inventory.
+    scenarios = FULL_SCENARIOS.filter(([label]) => label === 'jpeg core');
   } else if (PARTS > 1) {
     // The CLI harness splits the suite across fresh browser sessions: a hidden
     // runner page's timers get intensively throttled after a couple of minutes,
