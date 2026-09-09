@@ -281,6 +281,38 @@ body {
   text-align: left;
 }
 
+/* Export menu (M-EXP1 Slice C): same surface language as the dock menus, but
+   anchored below its top-toolbar trigger. The wrap is the containing block;
+   right-alignment keeps the menu inside the viewport at narrow widths. */
+.export-anchor-wrap {
+  position: relative;
+}
+
+.export-menu {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 5px);
+  right: 0;
+  display: grid;
+  min-width: 168px;
+  gap: 4px;
+  padding: 5px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+
+.export-menu .btn {
+  text-align: left;
+}
+
+.export-separator {
+  height: 1px;
+  margin: 2px 4px;
+  background: var(--border);
+}
+
 /* ---- contextual properties bar (M-UX1 Slice B) ----
    In-flow strip structurally associated with the dock below it (never a
    free-floating overlay): renders the SAME renderOptions() controls,

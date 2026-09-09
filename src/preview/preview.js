@@ -3,13 +3,15 @@
 
 import { MSG } from '../shared/messages.js';
 import { USER_MESSAGES, ERR } from '../shared/errors.js';
-import { buildPngFilename } from '../shared/naming.js';
+import { buildPngFilename, buildJpegFilename } from '../shared/naming.js';
 import { createEditorDocument, withCropRect, createRectangleAnnotation, createEllipseAnnotation, createLineAnnotation, createArrowAnnotation, createHighlightAnnotation, createMarkerAnnotation, createTextAnnotation, createBlurAnnotation, createPixelateAnnotation, createRedactAnnotation, createFocusZoomAnnotation, nextMarkerNumber, withAddedAnnotation, withUpdatedAnnotation, withoutAnnotation, RECTANGLE_ANNOTATION_TYPE, ELLIPSE_ANNOTATION_TYPE, LINE_ANNOTATION_TYPE, ARROW_ANNOTATION_TYPE, HIGHLIGHT_ANNOTATION_TYPE, MARKER_ANNOTATION_TYPE, TEXT_ANNOTATION_TYPE, BLUR_ANNOTATION_TYPE, PIXELATE_ANNOTATION_TYPE, REDACT_ANNOTATION_TYPE, FOCUS_ZOOM_ANNOTATION_TYPE, PRIVACY_ANNOTATION_TYPES, DEFAULT_TEXT_STYLE, ANNOTATION_COLORS, STROKE_WIDTHS, RECTANGLE_FILL_MODES, TEXT_FONT_FAMILIES, TEXT_FONT_SIZES, BLUR_STRENGTHS, PIXELATE_BLOCK_SIZES, REDACT_COLORS, MIN_RECTANGLE_SIZE, MIN_LINE_LENGTH, MIN_ARROW_LENGTH, MIN_FOCUS_SOURCE_SIZE, DEFAULT_FOCUS_SOURCE_SIZE, MIN_CALLOUT_DIAMETER, DEFAULT_FOCUS_MAGNIFICATION } from './editor-document.js';
 import { createDocumentHistory, currentDocument, commitDocument, undoDocument, redoDocument, canUndo, canRedo } from './editor-history.js';
 import { createEditorViewState, withCustomZoom, withFitZoom, withActiveTool, withSelectionId, ZOOM_MODE } from './editor-view-state.js';
 import { createImageViewportTransform, imageRectToViewport, sourcePointFromViewport, normalizeSourceRect, finalizeSourceRect, isSourceRectValid, moveSourceRect, resizeSourceRect, moveLine, moveLineEndpoint, finalizeLine, isLineValid, moveArrow, moveArrowEndpoint, finalizeArrow, isArrowValid, clampMarkerCenter, moveMarker, clampTextAnchor, moveText, resizeTextBox, finalizeTextBox, textBlockSize, annotationBounds, sourceRectsIntersect, moveFocusSource, moveFocusCallout, resizeFocusCallout, placeFocusZoomCallout, normalizeFocusSourceSquare, focusZoomCalloutDiameterForSourceSize, focusZoomConnectorSegment } from './editor-geometry.js';
 import { editorHistoryShortcut, isEditableKeyboardTarget, canHandleEditorSingleKeyShortcut, resolveEditorToolShortcut, EDITOR_TOOL_SHORTCUT, isUnmodifiedBackspace } from './editor-keyboard.js';
 import { renderEditorExport } from './editor-export.js';
+import { renderEditorJpegBlob } from './jpeg-export.js';
+import { jpegPresetForExportAction } from '../shared/export-format.js';
 import { createToolDefaults, toolDefaultFor, withToolDefault } from './editor-tool-defaults.js';
 import { DEFAULT_TEXT_BOX_WIDTH, DEFAULT_TEXT_BOX_HEIGHT, MIN_TEXT_BOX_WIDTH, textBoxLayout } from './editor-text-layout.js';
 import { partitionAnnotationsForRender } from './editor-render-order.js';
@@ -58,7 +60,7 @@ const els = {
   optionsPopover: document.getElementById('options-popover'), optionsContext: document.getElementById('options-context'), propertyControls: document.getElementById('property-controls'),
   dockScroll: document.getElementById('dock-scroll'),
   focus: document.getElementById('btn-focus'),
-  copy: document.getElementById('btn-copy'), download: document.getElementById('btn-download'), truncatedNote: document.getElementById('truncated-note'), messageView: document.getElementById('message-view'), messageText: document.getElementById('message-text'), messageDetail: document.getElementById('message-detail'),
+  copy: document.getElementById('btn-copy'), export: document.getElementById('btn-export'), exportMenu: document.getElementById('export-menu'), exportPng: document.getElementById('btn-export-png'), exportJpegHigh: document.getElementById('btn-export-jpeg-high'), exportJpegMedium: document.getElementById('btn-export-jpeg-medium'), exportJpegCompact: document.getElementById('btn-export-jpeg-compact'), truncatedNote: document.getElementById('truncated-note'), messageView: document.getElementById('message-view'), messageText: document.getElementById('message-text'), messageDetail: document.getElementById('message-detail'),
   stepEditControls: document.getElementById('step-edit-controls'), saveStepEdit: document.getElementById('btn-save-step-edit'), cancelStepEdit: document.getElementById('btn-cancel-step-edit'),
   stepEditNotice: document.getElementById('step-edit-notice'), stepEditNoticeText: document.getElementById('step-edit-notice-text'), stepEditNoticeActions: document.getElementById('step-edit-notice-actions'),
 };
@@ -110,6 +112,11 @@ function nextAnnotationId() {
 let shapesMenuOpen = false;
 let privacyMenuOpen = false;
 let optionsPopoverOpen = false;
+let exportMenuOpen = false;
+// View-only JPEG busy state (never document/history/storage): guards one
+// async export at a time and drives the transient trigger label.
+let exportBusy = false;
+let exportRunId = 0;
 let popoverTool = null;
 // Add-to-Guide chooser closer (M-G3 Slice C): owned by preview-guide.js and
 // registered through capabilities — the one-panel rule closes it like any
@@ -287,6 +294,7 @@ function editorTransientOwnsKeyboard() {
   // popover button/swatch means the user is tuning: letters stay suppressed
   // until focus leaves.
   if (shapesMenuOpen || privacyMenuOpen) return true;
+  if (exportMenuOpen) return true;
   if (optionsPopoverOpen && els.optionsPopover.contains(document.activeElement)) return true;
   if (cropModeActive()
     || Boolean(annotationInteraction)
@@ -415,15 +423,32 @@ function exportDataUrl() {
 }
 
 function wireExportControls() {
-  els.download.addEventListener('click', () => {
-    if (textEdit) commitTextEdit();
-    const anchor = document.createElement('a');
-    anchor.href = exportDataUrl();
-    anchor.download = buildPngFilename({ host: meta?.host });
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
+  els.export.addEventListener('click', () => setExportMenuOpen(!exportMenuOpen));
+  els.export.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowDown') { event.preventDefault(); openExportMenuAndFocus('first'); }
+    else if (event.key === 'ArrowUp') { event.preventDefault(); openExportMenuAndFocus('last'); }
+    else if (event.key === 'Escape' && exportMenuOpen) { event.preventDefault(); event.stopPropagation(); setExportMenuOpen(false); }
   });
+  els.exportMenu.addEventListener('keydown', (event) => {
+    if (handleMenuArrowKeys(event, exportMenuItems())) return;
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setExportMenuOpen(false); els.export.focus(); }
+  });
+  els.exportMenu.addEventListener('focusout', (event) => {
+    // Wrap-level leave (mirrors the dock-menu contract): Tab is not trapped,
+    // so focus moving anywhere outside the trigger+menu group closes the
+    // menu. Moves within the group (trigger ↔ items) keep it open.
+    if (!exportMenuOpen) return;
+    const wrap = event.currentTarget.parentElement;
+    if (event.relatedTarget && wrap.contains(event.relatedTarget)) return;
+    setExportMenuOpen(false);
+  });
+  els.exportPng.addEventListener('click', () => {
+    setExportMenuOpen(false);
+    downloadPng();
+  });
+  els.exportJpegHigh.addEventListener('click', () => { void downloadJpegAction('export-jpeg-high'); });
+  els.exportJpegMedium.addEventListener('click', () => { void downloadJpegAction('export-jpeg-medium'); });
+  els.exportJpegCompact.addEventListener('click', () => { void downloadJpegAction('export-jpeg-compact'); });
   els.copy.addEventListener('click', async () => {
     if (textEdit) commitTextEdit();
     const label = els.copy.textContent;
@@ -508,6 +533,7 @@ function wireEditorControls() {
   document.addEventListener('pointerdown', (event) => {
     if (shapesMenuOpen && !event.target.closest('.shapes-menu-wrap') && event.target !== els.shapes) setShapesMenuOpen(false);
     if (privacyMenuOpen && !event.target.closest('.privacy-anchor-wrap') && event.target !== els.privacy) setPrivacyMenuOpen(false);
+    if (exportMenuOpen && !event.target.closest('.export-anchor-wrap') && event.target !== els.export) setExportMenuOpen(false);
     // Canvas taps defer the popover close to pointerup (see endEditorInteraction):
     // closing here would resize the in-flow viewport mid-gesture and distort
     // Fit-mapped pointer geometry. Menus are fixed-position and still close now.
@@ -529,6 +555,7 @@ function wireEditorControls() {
 function closeToolbarTransientUI({ exceptPopoverTool = null, exceptMenu = null } = {}) {
   if (exceptMenu !== 'shapes') setShapesMenuOpen(false);
   if (exceptMenu !== 'privacy') setPrivacyMenuOpen(false);
+  if (exceptMenu !== 'export') setExportMenuOpen(false);
   if (!exceptPopoverTool || popoverTool !== exceptPopoverTool) setOptionsPopoverOpen(false);
   // The guide chooser participates in the one-panel rule; preview-guide.js
   // closes editor panels through this same function before opening it, so an
@@ -543,6 +570,7 @@ function setShapesMenuOpen(open) {
     privacyMenuOpen = false;
     els.privacyMenu.hidden = true;
     els.privacy.setAttribute('aria-expanded', 'false');
+    setExportMenuOpen(false);
     setOptionsPopoverOpen(false);
     try { guideTransientCloser?.(); } catch { /* guide closer is best-effort */ }
   }
@@ -572,6 +600,15 @@ function openMenuAndFocus(menu, items, position) {
   // .focus() so the browser can actually move DOM focus into the menu (an
   // rAF deferral raced the harness and real clicks alike).
   focusMenuItem(enabled, target);
+}
+
+/** Open the Export menu and move DOM focus to its first or last item. */
+function openExportMenuAndFocus(position) {
+  setExportMenuOpen(true);
+  if (!exportMenuOpen) return;
+  const enabled = exportMenuItems().filter((item) => !item.disabled);
+  if (!enabled.length) return;
+  focusMenuItem(enabled, position === 'last' ? enabled.length - 1 : 0);
 }
 
 /**
@@ -613,6 +650,7 @@ function setPrivacyMenuOpen(open) {
     shapesMenuOpen = false;
     els.shapesMenu.hidden = true;
     els.shapes.setAttribute('aria-expanded', 'false');
+    setExportMenuOpen(false);
     setOptionsPopoverOpen(false);
     try { guideTransientCloser?.(); } catch { /* guide closer is best-effort */ }
   }
@@ -620,6 +658,127 @@ function setPrivacyMenuOpen(open) {
   els.privacy.setAttribute('aria-expanded', String(privacyMenuOpen));
   if (privacyMenuOpen) positionDockMenu(els.privacyMenu, els.privacy);
   else if (els.privacyMenu.contains(document.activeElement)) els.privacy.focus?.({ preventScroll: true });
+}
+
+/**
+ * Export menu (M-EXP1 Slice C): immediate PNG/JPEG download actions reusing
+ * the dock-menu ownership contract. Opening excludes every other toolbar
+ * panel; the menu never holds selection state (D056).
+ */
+function setExportMenuOpen(open) {
+  exportMenuOpen = Boolean(open) && !cropModeActive() && !exportBusy;
+  if (exportMenuOpen) {
+    shapesMenuOpen = false;
+    els.shapesMenu.hidden = true;
+    els.shapes.setAttribute('aria-expanded', 'false');
+    privacyMenuOpen = false;
+    els.privacyMenu.hidden = true;
+    els.privacy.setAttribute('aria-expanded', 'false');
+    setOptionsPopoverOpen(false);
+    try { guideTransientCloser?.(); } catch { /* guide closer is best-effort */ }
+  }
+  els.exportMenu.hidden = !exportMenuOpen;
+  els.export.setAttribute('aria-expanded', String(exportMenuOpen));
+  if (exportMenuOpen) positionExportMenu();
+  else if (els.exportMenu.contains(document.activeElement)) els.export.focus?.({ preventScroll: true });
+}
+
+function exportMenuItems() { return [els.exportPng, els.exportJpegHigh, els.exportJpegMedium, els.exportJpegCompact]; }
+
+/**
+ * Anchor the Export menu below its top-toolbar trigger, clamped inside the
+ * viewport. Unlike dock menus (fixed, opening upward out of a clipped
+ * scroller), the Export menu is absolutely positioned in its anchor wrap and
+ * rides normal toolbar layout, so no resize/scroll repositioning is needed.
+ */
+function positionExportMenu() {
+  if (els.exportMenu.hidden) return;
+  const rect = els.export.getBoundingClientRect();
+  const width = els.exportMenu.offsetWidth;
+  const right = Math.min(Math.max(8, window.innerWidth - rect.right), Math.max(8, window.innerWidth - width - 8));
+  els.exportMenu.style.right = `${Math.round(right)}px`;
+  els.exportMenu.style.top = 'calc(100% + 5px)';
+}
+
+/** PNG export action: the exact pre-menu Download PNG contract (D054). */
+function downloadPng() {
+  if (textEdit) commitTextEdit();
+  const anchor = document.createElement('a');
+  anchor.href = exportDataUrl();
+  anchor.download = buildPngFilename({ host: meta?.host });
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+}
+
+/** View-only busy label; the trigger re-enables on settle (never persisted). */
+function setExportBusy(busy) {
+  exportBusy = Boolean(busy);
+  els.export.disabled = exportBusy;
+  if (exportBusy) els.export.textContent = 'Exporting…';
+}
+
+/** Brief settled feedback mirroring the Copy control's transient style. */
+function flashExportResult(ok) {
+  const run = exportRunId;
+  els.export.textContent = ok ? 'Exported ✓' : 'Export failed';
+  setTimeout(() => {
+    if (run === exportRunId && !exportBusy) els.export.textContent = 'Export';
+  }, 1600);
+}
+
+/**
+ * JPEG menu dispatch: resolve the clicked action through the pure Slice A
+ * mapping so no numeric quality can enter from UI wiring. Unknown actions
+ * close the menu and do nothing (the encoder would reject them anyway).
+ */
+function downloadJpegAction(action) {
+  const preset = jpegPresetForExportAction(action);
+  if (preset === null) {
+    console.error('[PageCapture preview] unknown export action:', action);
+    setExportMenuOpen(false);
+    return Promise.resolve();
+  }
+  return downloadJpeg(preset);
+}
+
+/**
+ * JPEG export action: Slice B pixels (flatten → white-behind → encode),
+ * downloaded through a short-lived object URL with no new permission.
+ * Revocation is deferred narrowly (not in the click-call stack): Chromium
+ * accepts a synthetic download asynchronously, and a stubbed or consumed
+ * click must never strand-or-kill the URL before the download resolves.
+ * The timer handle is intentionally not retained — a 1s grace URL cannot
+ * accumulate because exports are busy-guarded and each run revokes its own.
+ */
+async function downloadJpeg(preset) {
+  if (exportBusy) return;
+  if (textEdit) commitTextEdit();
+  setExportMenuOpen(false);
+  const run = ++exportRunId;
+  setExportBusy(true);
+  const anchor = document.createElement('a');
+  let url = null;
+  try {
+    const blob = await renderEditorJpegBlob({ image: els.shot, document: currentEditorDocument(), preset });
+    url = URL.createObjectURL(blob);
+    anchor.href = url;
+    anchor.download = buildJpegFilename({ host: meta?.host });
+    document.body.appendChild(anchor);
+    anchor.click();
+    if (run === exportRunId) flashExportResult(true);
+  } catch (err) {
+    console.error('[PageCapture preview] JPEG export failed:', err);
+    if (run === exportRunId) flashExportResult(false);
+  } finally {
+    anchor.remove();
+    if (url) setTimeout(() => URL.revokeObjectURL(url), 1000);
+    if (run === exportRunId) {
+      exportBusy = false;
+      els.export.disabled = false;
+      if (els.export.textContent === 'Exporting…') els.export.textContent = 'Export';
+    }
+  }
 }
 
 /**

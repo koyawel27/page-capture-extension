@@ -12,6 +12,8 @@ import {
   DEFAULT_JPEG_PRESET,
   jpegQualityForPreset,
   mimeForExportFormat,
+  EXPORT_MENU_ACTIONS,
+  jpegPresetForExportAction,
 } from '../../src/shared/export-format.js';
 import { buildPngFilename, buildJpegFilename } from '../../src/shared/naming.js';
 
@@ -65,6 +67,7 @@ test('export policy objects are frozen against accidental mutation', () => {
   assert.ok(Object.isFrozen(EXPORT_FORMATS));
   assert.ok(Object.isFrozen(EXPORT_EXTENSION));
   assert.ok(Object.isFrozen(JPEG_QUALITY_PRESETS));
+  assert.ok(Object.isFrozen(EXPORT_MENU_ACTIONS));
   assert.throws(() => { JPEG_QUALITY_PRESETS.HIGH = 1; }, TypeError);
   assert.equal(jpegQualityForPreset('HIGH'), 0.92);
 });
@@ -100,4 +103,26 @@ test('JPEG filenames never use .jpeg', () => {
   const jpg = buildJpegFilename({ host: 'example.com', date: FIXED_DATE });
   assert.match(jpg, /\.jpg$/);
   assert.doesNotMatch(jpg, /\.jpeg$/);
+});
+
+// ------------------------------------------------------- export actions
+
+test('export menu actions resolve to exactly one locked preset (PNG has none)', () => {
+  assert.equal(jpegPresetForExportAction(EXPORT_MENU_ACTIONS.JPEG_HIGH), 'HIGH');
+  assert.equal(jpegPresetForExportAction(EXPORT_MENU_ACTIONS.JPEG_MEDIUM), 'MEDIUM');
+  assert.equal(jpegPresetForExportAction(EXPORT_MENU_ACTIONS.JPEG_COMPACT), 'COMPACT');
+  assert.equal(jpegPresetForExportAction(EXPORT_MENU_ACTIONS.PNG), null);
+});
+
+test('export menu action mapping never yields a numeric quality', () => {
+  for (const action of Object.values(EXPORT_MENU_ACTIONS)) {
+    const preset = jpegPresetForExportAction(action);
+    assert.ok(preset === null || typeof preset === 'string', `no numeric quality for ${action}`);
+  }
+});
+
+test('unknown export actions fail safe (never a preset)', () => {
+  for (const bad of [null, undefined, '', 'export-jpeg-ultra', 'export-png ', 'HIGH', 'jpeg-high', 0]) {
+    assert.equal(jpegPresetForExportAction(bad), null, `must be null for ${String(bad)}`);
+  }
 });

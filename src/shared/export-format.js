@@ -52,3 +52,29 @@ export function mimeForExportFormat(format) {
   if (format === 'jpeg') return EXPORT_MIME.JPEG;
   return null;
 }
+
+/**
+ * Export menu action ids (D056: immediate actions, no selection state).
+ * The PNG action has no JPEG preset (null); each JPEG action maps to exactly
+ * one locked preset. Unknown actions also resolve to null so menu wiring
+ * mistakes fail safely instead of encoding at an unintended quality.
+ */
+export const EXPORT_MENU_ACTIONS = Object.freeze({
+  PNG: 'export-png',
+  JPEG_HIGH: 'export-jpeg-high',
+  JPEG_MEDIUM: 'export-jpeg-medium',
+  JPEG_COMPACT: 'export-jpeg-compact',
+});
+
+/**
+ * Resolve an Export menu action id to its JPEG preset, or null when the
+ * action is not a JPEG export (PNG) or is unknown. Never returns a numeric
+ * quality: menu handlers resolve presets through jpegQualityForPreset, so no
+ * arbitrary quality can enter the encoder from UI wiring.
+ */
+export function jpegPresetForExportAction(action) {
+  if (action === EXPORT_MENU_ACTIONS.JPEG_HIGH) return 'HIGH';
+  if (action === EXPORT_MENU_ACTIONS.JPEG_MEDIUM) return 'MEDIUM';
+  if (action === EXPORT_MENU_ACTIONS.JPEG_COMPACT) return 'COMPACT';
+  return null;
+}
