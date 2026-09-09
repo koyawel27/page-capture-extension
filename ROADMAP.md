@@ -45,6 +45,31 @@ keyboard / focus / reduced-motion hardening, and Guide visual alignment on the
 shared `--pc-*` token language. No schema migration, no workflow changes.
 Branch: `ux/m-ux1-product-foundation`. Next milestone: OWNER-DIRECTED.
 
+## M-PROD1 — Editor & Capture Productivity Foundation (CLOSED)
+
+Delivered on branch `productivity/m-prod1-foundation` (slices A–D, owner
+gates PASS, two-agent reviews PASS):
+
+- Editor-local tool shortcuts: V Move · R Rectangle · H Highlight · T Text ·
+  N Numbers · B Blur · F Focus · C Crop · S Shapes menu · P Privacy menu
+  (D052; case-insensitive, repeat-suppressed, no custom remapping in v1)
+- Safe keyboard context model: shortcuts fire only in a safe non-editable
+  editor context — never in text entry, IME, menus, Crop, Guide chooser, or
+  active drafts (D051)
+- Backspace/Delete parity: plain non-repeat Backspace shares generic
+  selected-annotation deletion outside editable/Crop contexts
+- Browser capture commands: Alt+Shift+V visible, Alt+Shift+F full page,
+  Area declared but unbound; Chromium-scoped user invocation reusing the
+  existing capture lifecycle with no new permissions (D053)
+- Tooltip/ARIA discoverability (`aria-keyshortcuts`); no Guide shortcuts;
+  no custom shortcut settings
+- Units 375/375; E2E 70/72 green with 2 Guide saved-step-edit scenarios
+  harness-blocked by a pre-existing stall flake (disclosed, no product
+  evidence); no schema migration; no permission
+  broadening; no Guide workflow change
+
+Next milestone: OWNER-DIRECTED.
+
 ## Phase C — Capture reliability improvements
 
 - Selected-area capture

@@ -97,7 +97,7 @@ PRV-P (privacy), NFR (non-functional), PER (performance), COM (compatibility).
 | PRVN-001 | No network requests; screenshots never leave the device | implemented |
 | PRVN-002 | No screenshot persistence beyond a bounded handoff buffer: worker memory + `chrome.storage.session` (≤3 captures, 10-min TTL, released when the preview closes, cleared at browser exit) | implemented |
 | PRVN-003 | No analytics, accounts, or identifiers | implemented |
-| PRVN-004 | Least-privilege permissions; no broad host permissions | implemented |
+| PRVN-004 | Least-privilege permissions; no broad host permissions | implemented (M-PROD1: browser capture commands reuse activeTab+scripting with no new host/tabs/notification permissions — D053) |
 | PRVN-005 | No persistent extension storage in V1 (no settings yet; `storage` permission is used only for the session-area handoff buffer) | implemented |
 | PRVN-006 | Blur and Pixelate are visual obscuration only; Redact flattens to opaque replacement pixels in exported PNG/clipboard output while the editor source remains non-destructive until export | implemented (automated + owner real-Chrome validation) |
 
@@ -105,10 +105,10 @@ PRV-P (privacy), NFR (non-functional), PER (performance), COM (compatibility).
 
 | ID | Requirement | Status |
 |----|-------------|--------|
-| UX-001 | Three clear actions in the popup: Full Page, Visible Area, Capture Area | implemented |
+| UX-001 | Three clear actions in the popup: Full Page, Visible Area, Capture Area | implemented (M-PROD1: the same three captures are also invokable with the popup closed via browser commands Alt+Shift+V visible / Alt+Shift+F full page; Area declared but unbound — D053) |
 | UX-002 | Capture progress is visible (popup status + toolbar badge) | implemented |
 | UX-003 | Errors are concise and actionable; technical detail goes to the console | implemented |
-| UX-004 | Accidental duplicate captures are prevented | implemented |
+| UX-004 | Accidental duplicate captures are prevented | implemented (M-PROD1: browser commands share the same guard — busy-job and live-Area-selection preflight plus the authoritative startCaptureJob reservation; owner-validated, D053) |
 | UX-005 | The preview can never remain in a loading state indefinitely (bounded claim retries + watchdog → error card) | implemented (e2e-verified) |
 | UX-006 | Handoff diagnostics available in the service-worker console (`[PageCapture:handoff]` logs) | implemented |
 

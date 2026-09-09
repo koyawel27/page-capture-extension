@@ -4,6 +4,7 @@
 import { MSG, MODE, isMode } from '../shared/messages.js';
 import { CaptureError, ERR } from '../shared/errors.js';
 import { startCaptureJob, getJobStatus } from './capture-job.js';
+import { dispatchCaptureCommand } from './capture-commands.js';
 import { getCapture, purgeExpired } from './capture-store.js';
 import { getPendingAreaSelection, putPendingAreaSelection, clearPendingAreaSelection } from './area-selection-store.js';
 import { selectionGeometryMatches } from '../shared/area-capture.js';
@@ -41,7 +42,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         sendResponse(errorPayload(new CaptureError(ERR.INTERNAL, { detail: `invalid mode ${msg.mode}` })));
         return false;
       }
-      (msg.mode === MODE.AREA ? beginAreaSelection(msg.tabId) : startNonAreaCapture(msg.mode, msg.tabId))
+      (startCaptureRequest(msg.mode, msg.tabId))
         .then((result) => sendResponse({ ok: true, ...result }))
         .catch((err) => {
           console.error('[PageCapture] rejected capture start:', err);
@@ -100,6 +101,40 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 async function startNonAreaCapture(mode, tabId) {
   if (await getPendingAreaSelection()) throw new CaptureError(ERR.CAPTURE_IN_PROGRESS, { detail: 'Capture Area selection is active' });
   return startCaptureJob({ mode, tabId });
+}
+
+// Shared start routing (Slice D): popup MSG.CAPTURE_START and
+// chrome.commands.onCommand converge here. MODE.AREA opens the existing
+// area-selection workflow; every other mode uses the existing non-area path.
+function startCaptureRequest(mode, tabId) {
+  if (mode === MODE.AREA) return beginAreaSelection(tabId);
+  return startNonAreaCapture(mode, tabId);
+}
+
+// Chrome-level keyboard commands reuse the existing capture lifecycle.
+// One static listener, registered at module initialization. Works with the
+// popup closed; preflight blocks (busy job, live Area selection, no usable
+// tab, unknown command) ignore safely without touching badge state. Start
+// failures log concisely; later job failures stay owned by the capture job.
+async function handleCaptureCommand(command, tab) {
+  try {
+    await dispatchCaptureCommand(command, tab, {
+      getJobStatus,
+      getPendingAreaSelection,
+      queryTabs: (queryInfo) => chrome.tabs.query(queryInfo),
+      startCaptureRequest,
+    });
+  } catch (err) {
+    console.error('[PageCapture] command failed:', command, err?.code ?? err);
+  }
+}
+
+if (chrome.commands?.onCommand?.addListener) {
+  chrome.commands.onCommand.addListener((command, tab) => {
+    void handleCaptureCommand(command, tab).catch((err) => {
+      console.error('[PageCapture] command failed:', command, err?.code ?? err);
+    });
+  });
 }
 
 async function beginAreaSelection(tabId) {

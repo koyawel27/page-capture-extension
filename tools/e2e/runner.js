@@ -1591,7 +1591,7 @@ async function testEditorDockShell() {
     doc.getElementById('btn-marker').click();
     await waitForLayout();
     const numbersButton = doc.getElementById('btn-marker');
-    if (numbersButton.title !== 'Add numbered markers') problems.push('Numbers tooltip wrong');
+    if (numbersButton.title !== 'Add numbered markers (N)') problems.push('Numbers tooltip wrong');
     if (popover.hidden || !popover.textContent.includes('Next Numbers')) problems.push('Numbers popover context must read Next Numbers');
 
     // Continuous Numbers (Slice C): placing stays on Numbers with Next context.
@@ -2163,6 +2163,475 @@ async function testResponsiveChrome() {
   }
 }
 
+/**
+ * M-PROD1 Slice B: single-letter tool shortcuts dispatch through the same
+ * canonical UI actions as mouse clicks. One boot: letter switching, S/P
+ * menu openers with current-child focus, menu-open suppression, unknown and
+ * modified keys ignored, Caps-Lock mapping, focused-button policy, and the
+ * shipped tooltip/aria-keyshortcuts hints.
+ */
+async function testEditorToolShortcutSwitching() {
+  const name = 'editor shortcuts: letters switch tools, S/P open menus, unknown keys ignored';
+  let tab;
+  let iframe;
+  try {
+    const captured = await captureFixture('visible', 'short.html');
+    tab = captured.tab;
+    if (!captured.done.ok) { record(name, false, `capture failed: ${captured.done.code}`); return; }
+    iframe = document.createElement('iframe');
+    iframe.src = chrome.runtime.getURL('src/preview/preview.html') + `?id=${encodeURIComponent(captured.done.captureId)}`;
+    iframe.style.cssText = 'position:fixed;left:0;top:0;width:760px;height:520px;border:0;z-index:9999';
+    document.body.appendChild(iframe);
+    const deadline = Date.now() + 15000;
+    let ready = null;
+    while (Date.now() < deadline && !ready) { await sleep(100); ready = probePreview(iframe); }
+    if (ready?.state !== 'rendered') { record(name, false, `preview did not render: ${ready?.text ?? 'stuck'}`); return; }
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+    const problems = [];
+    const keyOn = (target, key, init = {}) => target.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key, ...init }));
+    const tool = () => overlayTool(doc);
+    if (tool() !== 'select') problems.push(`editor did not start on Move (tool=${tool()})`);
+
+    // Direct tool letters converge on the canonical click path. A visible
+    // options popover with body focus must NOT block switching (mouse parity).
+    for (const [key, expected] of [['r', 'rectangle'], ['h', 'highlight'], ['t', 'text'], ['n', 'marker'], ['b', 'blur'], ['f', 'focus-zoom'], ['v', 'select']]) {
+      keyOn(doc, key);
+      await sleep(30);
+      if (tool() !== expected) problems.push(`letter ${key} did not activate ${expected} (tool=${tool()})`);
+    }
+    // Focus inside the open popover means tuning: letters stay suppressed.
+    keyOn(doc, 'r');
+    await sleep(30);
+    const popoverButton = doc.querySelector('#options-popover button');
+    if (doc.getElementById('options-popover').hidden || !popoverButton) problems.push('rectangle popover did not open for the focus-suppression check');
+    else {
+      popoverButton.focus();
+      keyOn(popoverButton, 'h');
+      await sleep(30);
+      if (tool() !== 'rectangle') problems.push('letter H fired while popover focus owned the keyboard');
+      doc.activeElement.blur();
+      keyOn(doc, 'h');
+      await sleep(30);
+      if (tool() !== 'highlight') problems.push('letter H did not work after popover focus left');
+    }
+    // Crop owns the keyboard until Escape leaves it.
+    keyOn(doc, 'c');
+    await sleep(30);
+    if (doc.getElementById('btn-apply-crop').hidden) problems.push('letter C did not enter Crop');
+    keyOn(doc, 'r');
+    await sleep(30);
+    if (!doc.getElementById('btn-apply-crop').hidden && tool() === 'rectangle') problems.push('letter R abandoned Crop');
+    keyOn(doc, 'Escape');
+    await sleep(30);
+    if (tool() !== 'select') problems.push(`Escape did not leave Crop (tool=${tool()})`);
+
+    // S opens Shapes on the current child (Rectangle by default).
+    const shapesMenu = doc.getElementById('shapes-menu');
+    keyOn(doc, 's');
+    await sleep(30);
+    if (shapesMenu.hidden) problems.push('letter S did not open the Shapes menu');
+    if (doc.activeElement !== doc.getElementById('btn-rectangle')) problems.push('S did not focus the current Shape child');
+    // Menu owns the keyboard: R must not fire through the open menu.
+    keyOn(doc, 'r');
+    await sleep(30);
+    if (tool() !== 'select') problems.push('letter R fired through the open Shapes menu');
+    if (shapesMenu.hidden) problems.push('letter R closed the Shapes menu');
+    keyOn(shapesMenu, 'Escape');
+    await sleep(30);
+    if (!shapesMenu.hidden) problems.push('Escape did not close the Shapes menu');
+
+    // P opens Privacy on Blur; letters stay suppressed while open.
+    const privacyMenu = doc.getElementById('privacy-menu');
+    keyOn(doc, 'p');
+    await sleep(30);
+    if (privacyMenu.hidden) problems.push('letter P did not open the Privacy menu');
+    if (doc.activeElement !== doc.getElementById('btn-blur')) problems.push('P did not focus the current Privacy child');
+    keyOn(doc, 'b');
+    await sleep(30);
+    if (tool() !== 'select') problems.push('letter B fired through the open Privacy menu');
+    keyOn(privacyMenu, 'Escape');
+    await sleep(30);
+
+    // Unknown and modified keys do nothing.
+    for (const key of ['e', 'l', 'a', 'x', 'q']) {
+      keyOn(doc, key);
+      await sleep(20);
+      if (tool() !== 'select') problems.push(`unmapped letter ${key} changed the tool`);
+    }
+    keyOn(doc, 'R', { shiftKey: true });
+    await sleep(20);
+    if (tool() !== 'select') problems.push('Shift+R activated Rectangle');
+    // Caps-Lock shape (uppercase, no Shift) maps.
+    keyOn(doc, 'R');
+    await sleep(20);
+    if (tool() !== 'rectangle') problems.push('Caps-Lock R did not activate Rectangle');
+    keyOn(doc, 'v');
+    await sleep(20);
+
+    // Focused-button policy: letter fires, Space/Enter stay native.
+    doc.getElementById('btn-select').focus();
+    keyOn(doc.getElementById('btn-select'), 'r');
+    await sleep(20);
+    if (tool() !== 'rectangle') problems.push('R with focused Move button did not activate Rectangle');
+
+    // Discoverability: hints + aria-keyshortcuts on shipped shortcuts.
+    if (doc.getElementById('btn-marker').title !== 'Add numbered markers (N)') problems.push('Numbers hint missing');
+    if (doc.getElementById('btn-focus').title !== 'Focus Zoom (F)') problems.push('Focus hint missing');
+    if (doc.getElementById('btn-select').getAttribute('aria-keyshortcuts') !== 'V') problems.push('Move aria-keyshortcuts missing');
+    if (doc.getElementById('btn-blur').getAttribute('aria-keyshortcuts') !== 'B') problems.push('Blur aria-keyshortcuts missing');
+    record(name, problems.length === 0, problems.join('; '));
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}`);
+  } finally {
+    iframe?.remove();
+    if (tab) await cleanupTab(tab);
+  }
+}
+
+/**
+ * M-PROD1 Slice B: placement semantics through keyboard activation — Numbers
+ * continuity + exits, one-shot returns, text-entry and mid-gesture
+ * suppression, Crop suppression. Complements the switching scenario above.
+ */
+async function testEditorToolShortcutPlacement() {
+  const name = 'editor shortcuts: Numbers flow, one-shot exits, text and transient suppression';
+  let tab;
+  let iframe;
+  try {
+    const captured = await captureFixture('visible', 'short.html');
+    tab = captured.tab;
+    if (!captured.done.ok) { record(name, false, `capture failed: ${captured.done.code}`); return; }
+    iframe = document.createElement('iframe');
+    iframe.src = chrome.runtime.getURL('src/preview/preview.html') + `?id=${encodeURIComponent(captured.done.captureId)}`;
+    iframe.style.cssText = 'position:fixed;left:0;top:0;width:760px;height:520px;border:0;z-index:9999';
+    document.body.appendChild(iframe);
+    const deadline = Date.now() + 15000;
+    let ready = null;
+    while (Date.now() < deadline && !ready) { await sleep(100); ready = probePreview(iframe); }
+    if (ready?.state !== 'rendered') { record(name, false, `preview did not render: ${ready?.text ?? 'stuck'}`); return; }
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+    const overlay = doc.getElementById('editor-overlay');
+    const problems = [];
+    const waitForLayout = () => sleep(30);
+    const point = (x, y) => { const bounds = doc.getElementById('editor-stage').getBoundingClientRect(); return { x: bounds.left + bounds.width * x, y: bounds.top + bounds.height * y }; };
+    const pointer = (target, type, pt, pointerId) => target.dispatchEvent(new win.PointerEvent(type, { bubbles: true, clientX: pt.x, clientY: pt.y, pointerId, button: 0 }));
+    const tap = (x, y, pointerId) => { const pt = point(x, y); pointer(overlay, 'pointerdown', pt, pointerId); pointer(overlay, 'pointerup', pt, pointerId); };
+    const drag = (x1, y1, x2, y2, pointerId) => { pointer(overlay, 'pointerdown', point(x1, y1), pointerId); pointer(overlay, 'pointermove', point(x2, y2), pointerId); pointer(overlay, 'pointerup', point(x2, y2), pointerId); };
+    const keyOn = (target, key, init = {}) => target.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key, ...init }));
+    const tool = () => overlayTool(doc);
+    const numbers = () => [...doc.querySelectorAll('.annotation-marker:not(.is-draft)')].map((item) => item.textContent).join(',');
+
+    // Numbers via keyboard: 1,2,3 stay on Numbers; R switches; rect one-shots to Move.
+    keyOn(doc, 'n');
+    await waitForLayout();
+    if (tool() !== 'marker') problems.push(`N did not activate Numbers (tool=${tool()})`);
+    tap(0.3, 0.3, 91); tap(0.5, 0.4, 92); tap(0.7, 0.3, 93);
+    await waitForLayout();
+    if (numbers() !== '1,2,3') problems.push(`keyboard Numbers placements wrong (${numbers() || 'none'})`);
+    if (tool() !== 'marker') problems.push('Numbers did not stay active after keyboard placements');
+    keyOn(doc, 'v');
+    await waitForLayout();
+    if (tool() !== 'select') problems.push('V did not exit Numbers');
+    keyOn(doc, 'n');
+    await waitForLayout();
+    tap(0.3, 0.6, 94);
+    await waitForLayout();
+    keyOn(doc, 'r');
+    await waitForLayout();
+    if (tool() !== 'rectangle') problems.push('R did not switch away from Numbers');
+    drag(0.2, 0.2, 0.4, 0.35, 95);
+    await waitForLayout();
+    if (!doc.querySelector('.annotation-rectangle:not(.is-draft)')) problems.push('keyboard-activated Rectangle did not draw');
+    if (tool() !== 'select') problems.push('Rectangle did not one-shot back to Move');
+
+    // Blur / Highlight / Focus one-shot through keyboard activation.
+    keyOn(doc, 'b');
+    await waitForLayout();
+    drag(0.55, 0.2, 0.7, 0.32, 96);
+    await waitForLayout();
+    if (!doc.querySelector('.annotation-blur:not(.is-draft)')) problems.push('keyboard-activated Blur did not place');
+    if (tool() !== 'select') problems.push('Blur did not one-shot back to Move');
+    keyOn(doc, 'h');
+    await waitForLayout();
+    drag(0.2, 0.65, 0.45, 0.75, 97);
+    await waitForLayout();
+    if (!doc.querySelector('.annotation-highlight:not(.is-draft)')) problems.push('keyboard-activated Highlight did not place');
+    if (tool() !== 'select') problems.push('Highlight did not one-shot back to Move');
+    keyOn(doc, 'f');
+    await waitForLayout();
+    if (tool() !== 'focus-zoom') problems.push(`F did not activate Focus (tool=${tool()})`);
+    drag(0.58, 0.58, 0.66, 0.66, 98);
+    await waitForLayout();
+    if (!doc.querySelector('.focus-callout')) problems.push('keyboard-activated Focus did not place');
+    if (tool() !== 'select') problems.push('Focus did not one-shot back to Move');
+
+    // Text transaction: drag a box, type shortcut letters, nothing switches.
+    keyOn(doc, 't');
+    await waitForLayout();
+    if (tool() !== 'text') problems.push('T did not activate Text');
+    drag(0.25, 0.45, 0.45, 0.55, 99);
+    await waitForLayout();
+    const textEditor = doc.getElementById('text-editor');
+    if (textEditor.hidden) problems.push('text box drag did not begin editing');
+    else {
+      for (const key of ['v', 'r', 'h', 't', 'n', 'b', 'f', 'c', 's', 'p']) {
+        keyOn(textEditor, key);
+        await sleep(10);
+      }
+      if (tool() !== 'text') problems.push(`typing shortcut letters switched tools (tool=${tool()})`);
+      if (textEditor.hidden) problems.push('typing shortcut letters ended text editing');
+      keyOn(textEditor, 'Escape');
+      await waitForLayout();
+    }
+
+    // Mid-gesture: N during a live Rectangle drag must not replace it.
+    keyOn(doc, 'r');
+    await waitForLayout();
+    pointer(overlay, 'pointerdown', point(0.2, 0.7), 100);
+    keyOn(doc, 'n');
+    await sleep(20);
+    if (tool() !== 'rectangle') problems.push('N replaced a live Rectangle drag');
+    pointer(overlay, 'pointerup', point(0.35, 0.8), 100);
+    await waitForLayout();
+
+    // Crop owns the keyboard; Escape leaves it (existing semantics).
+    keyOn(doc, 'c');
+    await waitForLayout();
+    keyOn(doc, 'r');
+    await sleep(20);
+    if (tool() === 'rectangle') problems.push('R abandoned Crop');
+    keyOn(doc, 'Escape');
+    await waitForLayout();
+    if (tool() !== 'select') problems.push('Escape did not leave Crop');
+    record(name, problems.length === 0, problems.join('; '));
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}`);
+  } finally {
+    iframe?.remove();
+    if (tab) await cleanupTab(tab);
+  }
+}
+
+/**
+ * M-PROD1 Slice B (§24): real document-keydown history routing — Ctrl+Z /
+ * Ctrl+Shift+Z / Ctrl+Y drive canvas history, while the same chord owned by
+ * an editable target leaves canvas history untouched. Native textarea undo
+ * itself is the platform's job and is not faked; canvas non-mutation plus
+ * intact history state is the observable proof. Meta is unit-only: headless
+ * Windows cannot exercise macOS routing.
+ */
+async function testEditorKeyboardHistoryRouting() {
+  const name = 'editor shortcuts history: Ctrl+Z/Y route to canvas, editables keep native ownership';
+  let tab;
+  let iframe;
+  try {
+    const captured = await captureFixture('visible', 'short.html');
+    tab = captured.tab;
+    if (!captured.done.ok) { record(name, false, `capture failed: ${captured.done.code}`); return; }
+    iframe = document.createElement('iframe');
+    iframe.src = chrome.runtime.getURL('src/preview/preview.html') + `?id=${encodeURIComponent(captured.done.captureId)}`;
+    iframe.style.cssText = 'position:fixed;left:0;top:0;width:760px;height:520px;border:0;z-index:9999';
+    document.body.appendChild(iframe);
+    const deadline = Date.now() + 15000;
+    let ready = null;
+    while (Date.now() < deadline && !ready) { await sleep(100); ready = probePreview(iframe); }
+    if (ready?.state !== 'rendered') { record(name, false, `preview did not render: ${ready?.text ?? 'stuck'}`); return; }
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+    const overlay = doc.getElementById('editor-overlay');
+    const problems = [];
+    const waitForLayout = () => sleep(30);
+    const point = (x, y) => { const bounds = doc.getElementById('editor-stage').getBoundingClientRect(); return { x: bounds.left + bounds.width * x, y: bounds.top + bounds.height * y }; };
+    const pointer = (target, type, pt, pointerId) => target.dispatchEvent(new win.PointerEvent(type, { bubbles: true, clientX: pt.x, clientY: pt.y, pointerId, button: 0 }));
+    const keyOn = (target, key, init = {}) => target.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key, ...init }));
+    const rects = () => doc.querySelectorAll('.annotation-rectangle:not(.is-draft)').length;
+    const undoEnabled = () => !doc.getElementById('btn-undo').disabled;
+
+    // Keyboard-drawn rectangle, then keyboard undo/redo through document routing.
+    keyOn(doc, 'r');
+    await waitForLayout();
+    pointer(overlay, 'pointerdown', point(0.2, 0.2), 111);
+    pointer(overlay, 'pointermove', point(0.4, 0.35), 111);
+    pointer(overlay, 'pointerup', point(0.4, 0.35), 111);
+    await waitForLayout();
+    if (rects() !== 1) problems.push('setup rectangle draw failed');
+    if (!undoEnabled()) problems.push('history missing after draw');
+    keyOn(doc, 'z', { ctrlKey: true });
+    await waitForLayout();
+    if (rects() !== 0) problems.push('Ctrl+Z did not undo the canvas rectangle');
+    keyOn(doc, 'z', { ctrlKey: true, shiftKey: true });
+    await waitForLayout();
+    if (rects() !== 1) problems.push('Ctrl+Shift+Z did not redo the canvas rectangle');
+    keyOn(doc, 'z', { ctrlKey: true });
+    await waitForLayout();
+    keyOn(doc, 'y', { ctrlKey: true });
+    await waitForLayout();
+    if (rects() !== 1) problems.push('Ctrl+Y did not redo the canvas rectangle');
+
+    // Same chord owned by the text editor: canvas history must not move.
+    keyOn(doc, 't');
+    await waitForLayout();
+    pointer(overlay, 'pointerdown', point(0.55, 0.55), 112);
+    pointer(overlay, 'pointermove', point(0.7, 0.65), 112);
+    pointer(overlay, 'pointerup', point(0.7, 0.65), 112);
+    await waitForLayout();
+    const textEditor = doc.getElementById('text-editor');
+    if (textEditor.hidden) problems.push('text box drag did not begin editing for the ownership check');
+    else {
+      const before = rects();
+      const undoBefore = undoEnabled();
+      keyOn(textEditor, 'z', { ctrlKey: true });
+      await waitForLayout();
+      if (rects() !== before) problems.push('Ctrl+Z in the text editor mutated canvas history');
+      if (undoEnabled() !== undoBefore) problems.push('Ctrl+Z in the text editor changed history availability');
+      if (textEditor.hidden) problems.push('Ctrl+Z in the text editor ended the edit');
+      keyOn(textEditor, 'Escape');
+      await waitForLayout();
+    }
+    record(name, problems.length === 0, problems.join('; '));
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}`);
+  } finally {
+    iframe?.remove();
+    if (tab) await cleanupTab(tab);
+  }
+}
+
+/**
+ * M-PROD1 Slice C: plain Backspace deletes the selected annotation exactly
+ * like Delete; editables keep native Backspace; Crop blocks both; Backspace
+ * deletes a middle Number without renumbering (next-number continuity is
+ * unit-pinned). History parity rides the shared path.
+ */
+async function testEditorBackspaceDeleteParity() {
+  const name = 'editor shortcuts backspace: canvas parity, editable and Crop safety, number stability';
+  let tab;
+  let iframe;
+  try {
+    const captured = await captureFixture('visible', 'short.html');
+    tab = captured.tab;
+    if (!captured.done.ok) { record(name, false, `capture failed: ${captured.done.code}`); return; }
+    iframe = document.createElement('iframe');
+    iframe.src = chrome.runtime.getURL('src/preview/preview.html') + `?id=${encodeURIComponent(captured.done.captureId)}`;
+    iframe.style.cssText = 'position:fixed;left:0;top:0;width:760px;height:520px;border:0;z-index:9999';
+    document.body.appendChild(iframe);
+    const deadline = Date.now() + 15000;
+    let ready = null;
+    while (Date.now() < deadline && !ready) { await sleep(100); ready = probePreview(iframe); }
+    if (ready?.state !== 'rendered') { record(name, false, `preview did not render: ${ready?.text ?? 'stuck'}`); return; }
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+    const overlay = doc.getElementById('editor-overlay');
+    const problems = [];
+    const waitForLayout = () => sleep(30);
+    const point = (x, y) => { const bounds = doc.getElementById('editor-stage').getBoundingClientRect(); return { x: bounds.left + bounds.width * x, y: bounds.top + bounds.height * y }; };
+    const pointer = (target, type, pt, pointerId) => target.dispatchEvent(new win.PointerEvent(type, { bubbles: true, clientX: pt.x, clientY: pt.y, pointerId, button: 0 }));
+    const tap = (x, y, pointerId) => { const pt = point(x, y); pointer(overlay, 'pointerdown', pt, pointerId); pointer(overlay, 'pointerup', pt, pointerId); };
+    const drag = (x1, y1, x2, y2, pointerId) => { pointer(overlay, 'pointerdown', point(x1, y1), pointerId); pointer(overlay, 'pointermove', point(x2, y2), pointerId); pointer(overlay, 'pointerup', point(x2, y2), pointerId); };
+    const keyOn = (target, key, init = {}) => target.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key, ...init }));
+    const rects = () => doc.querySelectorAll('.annotation-rectangle:not(.is-draft)').length;
+    const numbers = () => [...doc.querySelectorAll('.annotation-marker:not(.is-draft)')].map((item) => item.textContent).join(',');
+
+    // A. Backspace deletes the selected rect; Ctrl+Z restores (shared history).
+    keyOn(doc, 'r');
+    await waitForLayout();
+    drag(0.2, 0.2, 0.35, 0.3, 121);
+    await waitForLayout();
+    if (rects() !== 1) problems.push('setup rectangle draw failed');
+    keyOn(doc, 'Backspace');
+    await waitForLayout();
+    if (rects() !== 0) problems.push('Backspace did not delete the selected rectangle');
+    keyOn(doc, 'z', { ctrlKey: true });
+    await waitForLayout();
+    if (rects() !== 1) problems.push('Ctrl+Z did not restore the Backspace deletion');
+    // Probe: does any letter dispatch work immediately after a Backspace
+    // deletion (no Crop, no marker selection involved)?
+    keyOn(doc, 'n');
+    await waitForLayout();
+    if (overlayTool(doc) !== 'marker') problems.push(`N inert right after Backspace delete (tool=${overlayTool(doc)})`);
+    keyOn(doc, 'v');
+    await waitForLayout();
+
+    // B. Text editor owns Backspace: canvas and history untouched, edit open.
+    keyOn(doc, 't');
+    await waitForLayout();
+    drag(0.55, 0.55, 0.7, 0.65, 122);
+    await waitForLayout();
+    const textEditor = doc.getElementById('text-editor');
+    if (textEditor.hidden) problems.push('text box drag did not begin editing');
+    else {
+      textEditor.value = 'ab';
+      textEditor.dispatchEvent(new win.Event('input', { bubbles: true }));
+      const before = rects();
+      const undoBefore = !doc.getElementById('btn-undo').disabled;
+      keyOn(textEditor, 'Backspace');
+      await waitForLayout();
+      if (rects() !== before) problems.push('Backspace in the text editor deleted a canvas annotation');
+      if ((!doc.getElementById('btn-undo').disabled) !== undoBefore) problems.push('Backspace in the text editor touched canvas history');
+      if (textEditor.hidden) problems.push('Backspace in the text editor ended the edit');
+      if (textEditor.value !== 'ab') problems.push('synthetic Backspace unexpectedly altered the field');
+      keyOn(textEditor, 'Escape');
+      await waitForLayout();
+    }
+
+    // C. Crop blocks Backspace exactly like Delete.
+    keyOn(doc, 'r');
+    await waitForLayout();
+    drag(0.2, 0.55, 0.35, 0.65, 123);
+    await waitForLayout();
+    keyOn(doc, 'c');
+    await waitForLayout();
+    if (doc.getElementById('btn-apply-crop').hidden) problems.push('C did not enter Crop for the Backspace check');
+    else {
+      const before = rects();
+      keyOn(doc, 'Backspace');
+      await waitForLayout();
+      if (rects() !== before) problems.push('Backspace deleted during Crop');
+      if (doc.getElementById('btn-apply-crop').hidden) problems.push('Backspace disturbed Crop mode');
+      keyOn(doc, 'Escape');
+      await waitForLayout();
+    }
+
+    // D. Number stability: Backspace deletes marker 2 of 1,2,3 (N/V exits
+    // already proven above). Next-number continuity (next is 4, no
+    // renumbering, undo/redo restore) is pinned deterministically in
+    // editor-stage4.test.js ("Marker numbering is explicit..."); the E2E
+    // proves the Backspace deletion itself through real keydown routing.
+    keyOn(doc, 'n');
+    await waitForLayout();
+    tap(0.3, 0.32, 124); tap(0.5, 0.37, 125); tap(0.7, 0.32, 126);
+    await waitForLayout();
+    if (numbers() !== '1,2,3') problems.push(`number setup wrong (${numbers() || 'none'})`);
+    else {
+      keyOn(doc, 'v');
+      await waitForLayout();
+      const markerTwo = [...doc.querySelectorAll('.annotation-marker:not(.is-draft)')].find((item) => item.textContent === '2');
+      if (!markerTwo) problems.push('marker 2 node missing');
+      else {
+        // Dispatch on the marker node itself: it bubbles to the overlay with
+        // the marker as target, exactly like a real pointer hit.
+        pointer(markerTwo, 'pointerdown', point(0.5, 0.37), 127);
+        pointer(markerTwo, 'pointerup', point(0.5, 0.37), 127);
+        await waitForLayout();
+      }
+      if (doc.getElementById('btn-delete-annotation').hidden) problems.push('marker 2 could not be selected');
+      else {
+        keyOn(doc, 'Backspace');
+        await waitForLayout();
+        if (numbers() !== '1,3') problems.push(`Backspace number delete wrong (${numbers() || 'none'}, expected 1,3)`);
+      }
+    }
+    record(name, problems.length === 0, problems.join('; '));
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}`);
+  } finally {
+    iframe?.remove();
+    if (tab) await cleanupTab(tab);
+  }
+}
+
 async function testContinuousNumbers() {
   const name = 'preview: continuous Numbers placement, exits, and stable numbering';
   let tab;
@@ -2330,8 +2799,9 @@ async function testContextBarA11y() {
     }
     if (popover.getAttribute('aria-label') !== 'Tool options and crop actions') problems.push('context bar accessible name must cover properties and crop actions');
     if (doc.getElementById('btn-crop').getAttribute('aria-expanded') !== 'false') problems.push('Crop aria-expanded must start false');
-    // Owner-locked wording: visible Focus vs tooltip Focus Zoom is intentional.
-    if (doc.getElementById('btn-focus').title !== 'Focus Zoom') problems.push('Focus tooltip must stay "Focus Zoom"');
+    // Owner-locked wording: visible Focus vs tooltip Focus Zoom is intentional
+    // (M-PROD1 Slice B appends the shortcut hint; the base wording is kept).
+    if (doc.getElementById('btn-focus').title !== 'Focus Zoom (F)') problems.push('Focus tooltip must stay "Focus Zoom (F)"');
     // Owner polish: no visible dropdown chevrons beside dock labels (menus and
     // their aria semantics stay fully intact — visual glyph removal only).
     for (const id of ['btn-select', 'btn-shapes', 'btn-highlight', 'btn-text', 'btn-marker', 'btn-privacy', 'btn-focus', 'btn-crop']) {
@@ -8693,6 +9163,10 @@ async function main() {
     ['editor dock shell', testEditorDockShell],
     ['context bar a11y', testContextBarA11y],
     ['continuous numbers', testContinuousNumbers],
+    ['editor shortcuts switching', testEditorToolShortcutSwitching],
+    ['editor shortcuts placement', testEditorToolShortcutPlacement],
+    ['editor shortcuts history', testEditorKeyboardHistoryRouting],
+    ['editor shortcuts backspace', testEditorBackspaceDeleteParity],
     ['responsive chrome', testResponsiveChrome],
     ['stage7 shapes', testStage7ShapesAndInteractions],
     ['stage7 tall shapes', testStage7TallShapes],
@@ -8739,6 +9213,8 @@ async function main() {
     scenarios = FULL_SCENARIOS.filter(([label]) => label === 'stage6 popovers' || label === 'stage6 menu anchoring' || label === 'editor dock shell' || label === 'context bar a11y');
   } else if (FOCUS === 'context-bar') {
     scenarios = FULL_SCENARIOS.filter(([label]) => label === 'context bar a11y');
+  } else if (FOCUS === 'editor-shortcuts') {
+    scenarios = FULL_SCENARIOS.filter(([label]) => label.startsWith('editor shortcuts'));
   } else if (FOCUS === 'numbers') {
     scenarios = FULL_SCENARIOS.filter(([label]) => label === 'continuous numbers' || label === 'stage4 mixed');
   } else if (FOCUS === 'responsive') {

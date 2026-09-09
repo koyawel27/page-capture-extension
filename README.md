@@ -27,6 +27,17 @@ runs; both interruptions cancel the capture safely with a clear message.
 For `file://` pages, enable "Allow access to file URLs" for PageCapture in
 `chrome://extensions`.
 
+## Keyboard shortcuts
+
+Editor (with a screenshot open): **V** Move · **R** Rectangle · **H** Highlight ·
+**T** Text · **N** Numbers · **B** Blur · **F** Focus · **C** Crop · **S** Shapes
+menu · **P** Privacy menu. Plain Backspace deletes the selected annotation, as
+Delete does. Shortcuts never fire while typing, in menus, in Crop, or mid-gesture.
+
+Capture without opening the popup: **Alt+Shift+V** visible area, **Alt+Shift+F**
+full page. The selected-area command has no default key; bind it (or change the
+others) in `chrome://extensions/shortcuts`.
+
 ## Repository layout
 
 ```
@@ -57,10 +68,10 @@ restart until the preview claims it. See PRIVACY_SECURITY.md.
 No build step, no dependencies, no bundler — the repo loads as-is.
 
 ```bash
-# unit tests (38)
+# unit tests (375 tests across 34 files)
 node --test "tests/unit/*.test.js"
 
-# end-to-end suite (launches headless Edge/Chromium; 18 tests)
+# end-to-end suite (72 scenarios; Slice F: 70/72 direct PASS, 2 harness-blocked — see HANDOFF.md)
 node tools/e2e/run-e2e.js
 
 # regenerate icons after editing tools/generate-icons.js

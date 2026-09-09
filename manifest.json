@@ -24,5 +24,22 @@
     "service_worker": "src/background/service-worker.js",
     "type": "module"
   },
-  "permissions": ["activeTab", "scripting", "clipboardWrite", "storage"]
+  "permissions": ["activeTab", "scripting", "clipboardWrite", "storage"],
+  "commands": {
+    "capture-visible": {
+      "suggested_key": {
+        "default": "Alt+Shift+V"
+      },
+      "description": "Capture visible area"
+    },
+    "capture-fullpage": {
+      "suggested_key": {
+        "default": "Alt+Shift+F"
+      },
+      "description": "Capture full page"
+    },
+    "capture-area": {
+      "description": "Capture selected area"
+    }
+  }
 }
