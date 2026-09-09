@@ -614,3 +614,70 @@ Append-only; never edit or delete an entry (supersede with a new entry instead).
   placement (rejected by owner: annotating sequences needs continuous
   placement); a sticky-mode flag or placement-session state (rejected: the
   active tool already represents the mode, so no new state exists).
+
+- **D051 — Keyboard Context & Text-Entry Safety.** Editor-local single-key
+  shortcuts fire only when the editor owns a safe non-editable keyboard
+  context. They must NOT fire while INPUT/TEXTAREA/SELECT owns the event,
+  while contenteditable (or nested contenteditable) owns it, while a
+  PageCapture text editing transaction is active, while IME composition is
+  active, while the key is repeating, while any Ctrl/Meta/Alt/Shift modifier
+  is active, while the Shapes menu, Privacy menu, Guide chooser, or Crop owns
+  the keyboard, or while an active annotation interaction/draft owns the
+  keyboard. Properties-popover nuance: merely visible but unfocused does NOT
+  block tool shortcuts; keyboard focus inside the popover DOES block them.
+  Rationale: productivity shortcuts must accelerate canvas work without
+  stealing typing, native control behavior, menu navigation, IME input, or
+  in-progress editor transactions. Ordinary non-editable focused buttons may
+  coexist with letter shortcuts; Enter/Space remain native activation;
+  editable undo/delete/backspace remain native; Meta history parity is
+  supported without a separate macOS device claim. Alternatives: hotkeys
+  everywhere (rejected: steals typing); global letter capture (rejected:
+  breaks menus/IME/transactions); blocking all shortcuts whenever the
+  property popover is merely visible (rejected: punishes ordinary canvas
+  work for an unfocused panel); separate keyboard-specific editor state
+  (rejected: the existing editor state remains the sole authority).
+
+- **D052 — Editor Tool Shortcut Mapping.** The v1 editor-local mapping is: V
+  Move, R Rectangle, H Highlight, T Text, N Numbers, B Blur, F Focus, C
+  Crop, S Shapes menu, P Privacy menu. Case-insensitive (Caps Lock uppercase
+  works); Shift+letter does not trigger; key repeat is suppressed; S/P open
+  their menus and never activate a remembered child; R/B direct child
+  shortcuts reuse the canonical existing control action; only Numbers remains
+  continuous (D050 unchanged) while all other create/privacy/Focus tools stay
+  one-shot; tooltip discovery plus aria-keyshortcuts communicate the shipped
+  keys; no custom remapping UI in v1; browser-level command shortcuts are a
+  separate layer from editor-local keys. Backspace parity is part of the
+  same productivity behavior: plain non-repeat Backspace shares the generic
+  Delete-selected behavior outside editable/Crop contexts, and Backspace is
+  not a tool shortcut. Alternatives: modifier-heavy desktop-app-style mapping
+  for every action (rejected: single keys are faster on canvas); a shortcut
+  for every submenu child (rejected: S/P menus plus R/B direct children cover
+  discovery without key crowding); custom settings/remapping in this
+  milestone (rejected: v1 scope); Guide shortcuts in M-PROD1 (rejected: no
+  Guide keyboard surface in this milestone).
+
+- **D053 — Browser Capture Commands.** Owner-validated final contract:
+  capture-visible → Alt+Shift+V → Capture visible area; capture-fullpage →
+  Alt+Shift+F → Capture full page; capture-area → declared but unbound by
+  default → Capture selected area. These defaults passed the owner's real
+  Chromium/Brave shortcut registration and runtime gate. Architecture:
+  chrome.commands → command-to-MODE mapping → service-worker shared capture
+  request → existing capture lifecycle. The callback tab id is preferred with
+  active/currentWindow fallback only when the callback tab is missing (no
+  arbitrary, stale, or Guide tab); command busy preflight plus live pending
+  Area selection blocking all commands are UX protection while the existing
+  startCaptureJob reservation stays the concurrency authority and the
+  existing capture engine stays the validation/Preview/badge authority; no
+  popup dependency, no _execute_action, no global=true, no runtime
+  auto-rebinding (the user may customize commands through Chromium's
+  extension shortcut UI); activeTab+scripting remain sufficient with no new
+  host/tabs/notification permissions. Accepted race note: the command
+  preflight is UX protection, not a lock — a narrow Area preflight TOCTOU
+  can degrade to the pre-existing last-wins Area selection behavior,
+  preserving one pending selection and never creating dual capture
+  authority; no new locking was introduced. Alternatives: popup simulation
+  (rejected: commands must work with the popup closed); a second capture
+  engine (rejected: lifecycle duplication); global shortcuts (rejected:
+  OS-wide interception); broad host permission (rejected: activeTab
+  suffices); auto-rebinding conflicting keys (rejected: user customization
+  wins); a default key for Area (rejected: declared but unbound).

@@ -1,15 +1,22 @@
 # HANDOFF
 
-## Current status (2026-09-07): M-UX1 CLOSED, owner closure review pending
+## Current status (2026-09-08): M-PROD1 CLOSED, final review / owner smoke pending
 
-M-UX1 (slices A–F) is complete on branch `ux/m-ux1-product-foundation`
-(base 775c15c, uncommitted, nothing staged): editor dock + contextual
-properties + unified document bar, Continuous Numbers (D050), responsive/a11y/
-motion hardening, Guide visual alignment. Units 318/318; full E2E 68/68 green;
-no schema migration; Print contract unchanged. Next milestone: OWNER-DIRECTED.
+M-PROD1 (slices A–D) is complete on branch `productivity/m-prod1-foundation`
+(HEAD 83d324f, clean, nothing staged): editor-local tool shortcuts
+(V/R/H/T/N/B/F/C/S/P with safe keyboard context D051–D052), Backspace/Delete
+parity, and browser capture commands (Alt+Shift+V visible, Alt+Shift+F full
+page, Area declared but unbound, D053). Owner gates PASS for slices B, C, and
+D (Chromium/Brave command registration + runtime); two-agent reviews PASS.
+Units 375/375; E2E 70/72 headless scenarios green with 2 Guide saved-step-edit
+scenarios harness-blocked (pre-existing step-edit-conflict stall flake, zero
+product evidence, code paths untouched by M-PROD1 — see Slice F report);
+no schema migration;
+no permission broadening (activeTab+scripting unchanged); no Guide workflow
+change. Next milestone: OWNER-DIRECTED.
 Deferred polish (not defects): Guide Workspace panel density, Step instruction
 textarea/scroll treatment, broader editor/Guide aesthetic pass, export
-expansion, hotkeys, other sticky tools. HiDPI/DPR > 1 remains unverified.
+expansion, other sticky tools, custom shortcut remapping. HiDPI/DPR > 1 remains unverified.
 
 Read this first. Written so a fresh engineering session (human or AI) can continue
 without any prior conversation. Last updated: 2026-08-26 (Phase B Closure &
