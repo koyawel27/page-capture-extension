@@ -71,7 +71,7 @@ No build step, no dependencies, no bundler — the repo loads as-is.
 # unit tests (375 tests across 34 files)
 node --test "tests/unit/*.test.js"
 
-# end-to-end suite (launches headless Edge/Chromium; 72 scenarios)
+# end-to-end suite (72 scenarios; Slice F: 70/72 direct PASS, 2 harness-blocked — see HANDOFF.md)
 node tools/e2e/run-e2e.js
 
 # regenerate icons after editing tools/generate-icons.js
