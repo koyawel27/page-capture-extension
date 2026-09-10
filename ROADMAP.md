@@ -30,7 +30,8 @@ Only after Phase A is validated in real Chrome.
 - [x] Stage 11: Focus Zoom — circular magnifier annotation with privacy-safe sampling, stable-shell interaction refinement, and live magnified preview fix (owner-accepted in real Google Chrome, M-37 PASS: all gestures smooth, live preview correct, Download/Copy verified; HiDPI remains separate)
 - [x] Phase B Closure & Editor Hardening: source-ring contrast treatment (light/dark backgrounds), keyboard focus-ring visibility, menu accessible names, manual-matrix truth-up, and scope closure per D039 (**PASS (owner, real Google Chrome, 2026-08-26, M-38)** — Phase B closed). Next preferred milestone: Guide Creator Planning & Locked Decisions (not started)
 - Freehand and additional annotation tools: DEFERRED by owner decision (D039) — not a defect; revisit only on real user need
-- JPEG export (quality setting): moved to a later Export Expansion effort (D039)
+- JPEG export (quality setting): deferred from Phase B by D039; delivered later
+  by M-EXP1 (D054–D056: Export menu with PNG Lossless + JPEG High/Medium/Compact)
 - PDF export: moved to the Guide Creator / document-export context (D039)
 - Architecture note: overlay-based command list rendered onto an export canvas; the
   editor must not mutate the original capture bitmap
@@ -70,11 +71,42 @@ gates PASS, two-agent reviews PASS):
 
 Next milestone: OWNER-DIRECTED.
 
+## M-EXP1 — Export Expansion Foundation (CLOSED)
+
+Delivered on branch `export/m-exp1-foundation` (Slices A–D, owner gates PASS,
+independent reviews PASS):
+
+- Locked decisions D054–D056: `flattenEditorDocument` stays the sole
+  format-neutral edited-pixel renderer; PNG keeps its pristine exact-source
+  bypass; JPEG has no source-byte bypass and always encodes privacy-safe
+  flattened pixels
+- JPEG output contract: `image/jpeg`, `.jpg`, High 0.92 / Medium 0.80 /
+  Compact 0.60, transparent pixels flattened against opaque white,
+  output-only and side-effect-free, no persisted quality selection
+- Export menu (immediate actions, no radio/slider/settings): PNG — Lossless,
+  JPEG — High (92%), JPEG — Medium (80%), JPEG — Compact (60%); Copy stays
+  separate and PNG-only; Guide Print / Save as PDF stays separate
+- Saved-Step export is read-only with respect to Guide persistence
+- No new permissions, dependencies, storage preferences, or schema changes
+- Units 402/402; 75-scenario E2E inventory covered through partitioned +
+  focused current-branch runs (61 direct PASS before the known
+  ordering-dependent Guide conflict harness stall, remainder via focused
+  runs incl. conflict and saved-fallback isolation; zero deterministic
+  product failures); owner 15/15 real-browser PASS (2026-09-09)
+
+Branch: `export/m-exp1-foundation`.
+
+Next milestone: OWNER-DIRECTED.
+
 ## Phase C — Capture reliability improvements
 
-- Selected-area capture
-- Filename templates and configurable capture options (settings page; introduces
-  `storage` permission only when this lands)
+- Capture Area is already delivered (Stage 9 / CAP-020 / CAP-021) — not future work
+- Filename templates and configurable capture options remain future work
+  (no settings page yet). Persistent settings would require an explicit
+  product/privacy decision and would change the current no-persistent-settings
+  contract; the `storage` permission itself already exists, but only for the
+  bounded `chrome.storage.session` handoff buffer (D020) — it does not
+  authorize persistent preferences as a product decision
 - Sticky/fixed element handling (capture once, hide on subsequent segments)
 - Hide floating widgets/chat buttons; user-selectable element hiding
 - Lazy-load assistance (scroll pass, image decode waits) beyond the current settle delay

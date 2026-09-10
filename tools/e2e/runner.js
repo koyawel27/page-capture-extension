@@ -20,6 +20,11 @@ const BAND_COLORS = ['#e11d48', '#f59e0b', '#10b981', '#3b82f6', '#8b5cf6', '#ec
 const COLOR_TOL = 26; // per-channel tolerance for text antialiasing edges
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Slice C: drive the Export menu's PNG action (replaces btn-download clicks). */
+const downloadPngViaExportMenu = (doc) => {
+  doc.getElementById('btn-export').click();
+  doc.getElementById('btn-export-png').click();
+};
 const pollFor = async (condition, timeoutMs = 3000, intervalMs = 100) => {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -903,7 +908,7 @@ async function testCropEditor() {
       exportedUrl = this.href;
     };
     try {
-      doc.getElementById('btn-download').click();
+      downloadPngViaExportMenu(doc);
     } finally {
       anchorPrototype.click = originalAnchorClick;
     }
@@ -1109,7 +1114,7 @@ async function testRectangleEditor() {
     const anchorPrototype = win.HTMLAnchorElement.prototype;
     const originalClick = anchorPrototype.click;
     anchorPrototype.click = function captureExport() { exportedUrl = this.href; };
-    try { doc.getElementById('btn-download').click(); } finally { anchorPrototype.click = originalClick; }
+    try { downloadPngViaExportMenu(doc); } finally { anchorPrototype.click = originalClick; }
     const exported = await new Promise((resolve, reject) => {
       const image = new win.Image();
       image.onload = () => resolve(image);
@@ -1144,7 +1149,7 @@ async function testRectangleEditor() {
     await sleep(60);
     let partialExportUrl = null;
     anchorPrototype.click = function capturePartialExport() { partialExportUrl = this.href; };
-    try { doc.getElementById('btn-download').click(); } finally { anchorPrototype.click = originalClick; }
+    try { downloadPngViaExportMenu(doc); } finally { anchorPrototype.click = originalClick; }
     const partialExport = await new Promise((resolve, reject) => {
       const image = new win.Image();
       image.onload = () => resolve(image);
@@ -1476,7 +1481,7 @@ async function testStage4MixedAnnotations() {
     const anchorPrototype = win.HTMLAnchorElement.prototype;
     const originalClick = anchorPrototype.click;
     anchorPrototype.click = function captureExport() { exportedUrl = this.href; };
-    try { doc.getElementById('btn-download').click(); } finally { anchorPrototype.click = originalClick; }
+    try { downloadPngViaExportMenu(doc); } finally { anchorPrototype.click = originalClick; }
     const exported = await new Promise((resolve, reject) => {
       const image = new win.Image();
       image.onload = () => resolve(image);
@@ -1554,7 +1559,7 @@ async function testEditorDockShell() {
 
     // Document actions live in the top bar, not the dock. Delete belongs to
     // the context bar since Slice B (selection context, not document action).
-    for (const id of ['btn-undo', 'btn-redo', 'btn-copy', 'btn-download']) {
+    for (const id of ['btn-undo', 'btn-redo', 'btn-copy', 'btn-export']) {
       const node = doc.getElementById(id);
       if (!node) { problems.push(`document action missing: ${id}`); continue; }
       if (!node.closest('.toolbar') || node.closest('.tool-dock')) problems.push(`${id} must live in the top document bar`);
@@ -2087,7 +2092,7 @@ async function testResponsiveChrome() {
       iframe.style.width = `${width}px`;
       await sleep(120);
       if (doc.documentElement.scrollWidth > doc.documentElement.clientWidth + 1) problems.push(`document-level horizontal overflow at ${width}px`);
-      for (const id of ['btn-undo', 'btn-redo', 'zoom-out', 'zoom-in', 'zoom-fit', 'zoom-full', 'btn-copy', 'btn-download']) {
+      for (const id of ['btn-undo', 'btn-redo', 'zoom-out', 'zoom-in', 'zoom-fit', 'zoom-full', 'btn-copy', 'btn-export']) {
         const node = doc.getElementById(id);
         if (node.hidden) problems.push(`${id} hidden at ${width}px`);
         else if (!withinViewportX(node)) problems.push(`${id} unreachable at ${width}px`);
@@ -2840,7 +2845,7 @@ async function testContextBarA11y() {
       const secondary = doc.querySelector('.toolbar-secondary');
       const dims = doc.getElementById('info-dims').textContent ?? '';
       if (!dims.includes('×')) problems.push('screenshot dimensions missing from the document bar');
-      for (const id of ['btn-undo', 'btn-redo', 'btn-copy', 'btn-download']) {
+      for (const id of ['btn-undo', 'btn-redo', 'btn-copy', 'btn-export']) {
         if (doc.getElementById(id).hidden) problems.push(`${id} unreachable after top-bar consolidation`);
       }
       const rowOffset = Math.abs(info.getBoundingClientRect().top - secondary.getBoundingClientRect().top);
@@ -3154,7 +3159,7 @@ async function testStage7ShapesAndInteractions() {
     const anchorPrototype = win.HTMLAnchorElement.prototype;
     const originalClick = anchorPrototype.click;
     anchorPrototype.click = function captureExport() { exportedUrl = this.href; };
-    try { doc.getElementById('btn-download').click(); } finally { anchorPrototype.click = originalClick; }
+    try { downloadPngViaExportMenu(doc); } finally { anchorPrototype.click = originalClick; }
     const exported = await new Promise((resolve, reject) => {
       const image = new win.Image();
       image.onload = () => resolve(image);
@@ -3421,7 +3426,7 @@ async function testStage8PrivacyAnnotations() {
     const anchorPrototype = win.HTMLAnchorElement.prototype;
     const originalClick = anchorPrototype.click;
     anchorPrototype.click = function captureExport() { exportedUrl = this.href; };
-    try { doc.getElementById('btn-download').click(); } finally { anchorPrototype.click = originalClick; }
+    try { downloadPngViaExportMenu(doc); } finally { anchorPrototype.click = originalClick; }
     const exported = await new Promise((resolve, reject) => {
       const image = new win.Image();
       image.onload = () => resolve(image);
@@ -3822,7 +3827,7 @@ async function testStage11FocusZoom() {
     const anchorPrototype = win.HTMLAnchorElement.prototype;
     const originalClick = anchorPrototype.click;
     anchorPrototype.click = function captureExport() { exportedUrl = this.href; };
-    try { doc.getElementById('btn-download').click(); } finally { anchorPrototype.click = originalClick; }
+    try { downloadPngViaExportMenu(doc); } finally { anchorPrototype.click = originalClick; }
     if (!exportedUrl) problems.push('Download did not produce an export URL');
     else {
       const image = await new Promise((resolve, reject) => {
@@ -4136,7 +4141,7 @@ async function testStage11SourceRingContrast() {
     const anchorPrototype = win.HTMLAnchorElement.prototype;
     const originalClick = anchorPrototype.click;
     anchorPrototype.click = function captureExport() { exportedUrl = this.href; };
-    try { doc.getElementById('btn-download').click(); } finally { anchorPrototype.click = originalClick; }
+    try { downloadPngViaExportMenu(doc); } finally { anchorPrototype.click = originalClick; }
     if (!exportedUrl) problems.push('Download did not produce an export URL for the ring-contrast proof');
     else {
       const image = await new Promise((resolve, reject) => {
@@ -4150,8 +4155,13 @@ async function testStage11SourceRingContrast() {
       canvas.height = image.height;
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
       ctx.drawImage(image, 0, 0);
+      // Re-query the ring element here: Export-menu interaction closes the
+      // Focus options popover, whose applyZoom resync rebuilds overlay nodes.
+      // A pre-download node reference would be detached (all-zero rect).
+      const liveSource = doc.querySelector('.focus-source:not(.is-draft)');
+      if (!liveSource) problems.push('ring element missing after export');
       const stageRect = doc.getElementById('editor-stage').getBoundingClientRect();
-      const sb = sourceEl.getBoundingClientRect();
+      const sb = (liveSource ?? sourceEl).getBoundingClientRect();
       const toExportX = (viewportX) => (viewportX - stageRect.left) * canvas.width / stageRect.width;
       const toExportY = (viewportY) => (viewportY - stageRect.top) * canvas.height / stageRect.height;
       const centerX = toExportX(sb.left + sb.width / 2);
@@ -4287,7 +4297,7 @@ async function testTextEditorCoreWorkflow() {
     const anchorPrototype = win.HTMLAnchorElement.prototype;
     const originalClick = anchorPrototype.click;
     anchorPrototype.click = function captureExport() { exportedUrl = this.href; };
-    try { doc.getElementById('btn-download').click(); } finally { anchorPrototype.click = originalClick; }
+    try { downloadPngViaExportMenu(doc); } finally { anchorPrototype.click = originalClick; }
     let exported = null;
     if (exportedUrl) {
       exported = await new Promise((resolve, reject) => {
@@ -4463,7 +4473,7 @@ async function testTallTextEditorScroll() {
     const anchorPrototype = win.HTMLAnchorElement.prototype;
     const originalClick = anchorPrototype.click;
     anchorPrototype.click = function captureExport() { exportedUrl = this.href; };
-    try { doc.getElementById('btn-download').click(); } finally { anchorPrototype.click = originalClick; }
+    try { downloadPngViaExportMenu(doc); } finally { anchorPrototype.click = originalClick; }
     if (!exportedUrl) problems.push('tall Text export did not use the shared document renderer');
     record(name, problems.length === 0, problems.join('; '));
   } catch (err) {
@@ -5884,10 +5894,10 @@ async function testSavedStepEditBoot() {
         // Active Guide isolation: guide A stays active while editing B's step.
         if ((await session.getActiveGuide())?.guideId !== guideA.id) problems.push('Active Guide changed merely by booting a saved-step editor');
         // Every editor tool stays present (menus hold shape/privacy variants).
-        for (const id of ['btn-select', 'btn-shapes', 'btn-rectangle', 'btn-ellipse', 'btn-line', 'btn-arrow', 'btn-privacy', 'btn-blur', 'btn-pixelate', 'btn-redact', 'btn-highlight', 'btn-marker', 'btn-text', 'btn-focus', 'btn-crop', 'btn-undo', 'btn-redo', 'btn-delete-annotation', 'btn-copy', 'btn-download']) {
+        for (const id of ['btn-select', 'btn-shapes', 'btn-rectangle', 'btn-ellipse', 'btn-line', 'btn-arrow', 'btn-privacy', 'btn-blur', 'btn-pixelate', 'btn-redact', 'btn-highlight', 'btn-marker', 'btn-text', 'btn-focus', 'btn-crop', 'btn-undo', 'btn-redo', 'btn-delete-annotation', 'btn-copy', 'btn-export']) {
           if (!doc.getElementById(id)) problems.push(`editor tool missing: ${id}`);
         }
-        for (const id of ['btn-select', 'btn-shapes', 'btn-privacy', 'btn-highlight', 'btn-marker', 'btn-text', 'btn-focus', 'btn-crop', 'btn-copy', 'btn-download']) {
+        for (const id of ['btn-select', 'btn-shapes', 'btn-privacy', 'btn-highlight', 'btn-marker', 'btn-text', 'btn-focus', 'btn-crop', 'btn-copy', 'btn-export']) {
           if (!visible(id)) problems.push(`editor tool not usable: ${id}`);
         }
         // Clean beforeunload: synthetic dispatch is not vetoed.
@@ -5911,7 +5921,7 @@ async function testSavedStepEditBoot() {
         if (win.dispatchEvent(new win.Event('beforeunload', { cancelable: true }))) problems.push('dirty editor must arm beforeunload');
         // Copy + Download operate on memory state and persist nothing.
         try { doc.getElementById('btn-copy').click(); } catch { /* clipboard may deny headless copy; revision proof below is what matters */ }
-        try { doc.getElementById('btn-download').click(); } catch { /* download plumbing is capture-proven; revision proof below is what matters */ }
+        try { downloadPngViaExportMenu(doc); } catch { /* download plumbing is capture-proven; revision proof below is what matters */ }
         await sleep(120);
         if (doc.getElementById('step-edit-controls').dataset.dirty !== 'true') problems.push('Copy/Download must not alter dirty state');
         const midState = await snapshotState();
@@ -6018,7 +6028,7 @@ async function testSavedStepEditBoot() {
     if (editorView) {
       const editorDoc = editorView.document;
       try { editorDoc.getElementById('btn-copy').click(); } catch { /* headless clipboard may deny; revision proof below rules */ }
-      try { editorDoc.getElementById('btn-download').click(); } catch { /* export plumbing is capture-proven */ }
+      try { downloadPngViaExportMenu(editorDoc); } catch { /* export plumbing is capture-proven */ }
       await sleep(100);
       // The flush-on-open is one legitimate revision write ahead of seeding.
       flushedRev = revisionsBefore.stepRevision + 1;
@@ -6385,7 +6395,7 @@ async function testSavedStepEditConflict() {
     if (afterConflict.sourceDigest !== seedState.sourceDigest) problems.push('conflict touched the source');
     // Copy/Download stay usable on the unsaved state without resolving anything.
     try { editorView.document.getElementById('btn-copy').click(); } catch { /* headless clipboard may deny */ }
-    try { editorView.document.getElementById('btn-download').click(); } catch { /* export plumbing is capture-proven */ }
+    try { downloadPngViaExportMenu(editorView.document); } catch { /* export plumbing is capture-proven */ }
     await sleep(100);
     if ((await snapshot(guide.id, step.id)).stepRevision !== afterConflict.stepRevision) problems.push('export during conflict mutated revision');
 
@@ -7992,7 +8002,7 @@ async function testGuideFirstSaveAsStep() {
     if (!staleEditor.contentDocument.getElementById('btn-save-step')?.hidden) problems.push('stale active guide still offered Save as Step');
     if (await session.getActiveGuide()) problems.push('stale active-guide session was not cleared');
     // Copy/PNG controls unaffected (fail-open contract surface).
-    if (!staleEditor.contentDocument.getElementById('btn-copy') || !staleEditor.contentDocument.getElementById('btn-download')) problems.push('editor Copy/Download controls missing in the stale-guide case');
+    if (!staleEditor.contentDocument.getElementById('btn-copy') || !staleEditor.contentDocument.getElementById('btn-export')) problems.push('editor Copy/Export controls missing in the stale-guide case');
   } catch (err) {
     problems.push(`exception: ${err?.message ?? err}`);
   } finally {
@@ -8127,14 +8137,14 @@ async function testCaptureFirstAddToGuide() {
       if (!secondary) problems.push('phase 1: editor is missing the secondary action row');
       else {
         if (doc.getElementById('guide-controls')?.parentElement !== secondary) problems.push('phase 1: Guide actions are not in the secondary action row');
-        for (const id of ['btn-copy', 'btn-download']) {
+        for (const id of ['btn-copy', 'btn-export']) {
           if (doc.getElementById(id)?.closest('.toolbar-secondary') == null) problems.push(`phase 1: ${id} is not in the secondary action row`);
         }
       }
       if (doc.querySelector('.toolbar-group.doc-actions #guide-controls, .toolbar-group.doc-actions #btn-add-to-guide, .toolbar-group.doc-actions #btn-save-step')) {
         problems.push('phase 1: Guide actions leaked into the primary editing row');
       }
-      for (const id of ['guide-controls', 'btn-add-to-guide', 'btn-save-step', 'btn-save-step-edit', 'btn-copy', 'btn-download']) {
+      for (const id of ['guide-controls', 'btn-add-to-guide', 'btn-save-step', 'btn-save-step-edit', 'btn-copy', 'btn-export']) {
         if (doc.getElementById(id)?.closest('.tool-dock')) problems.push(`phase 1: document action ${id} leaked into the primary tool dock`);
       }
       for (const id of ['btn-select', 'btn-shapes', 'btn-privacy', 'btn-highlight', 'btn-marker', 'btn-text', 'btn-focus', 'btn-crop', 'btn-undo', 'btn-redo']) {
@@ -8320,7 +8330,7 @@ async function testCaptureFirstAddToGuide() {
         try { return doc.querySelector('#guide-chooser .guide-chooser-error-slot')?.textContent.includes('no longer exists'); } catch { return false; }
       }, 5000);
       if (!bounded) problems.push(`phase 5: missing-target error not bounded (slot: "${doc.querySelector('#guide-chooser .guide-chooser-error-slot')?.textContent ?? ''}")`);
-      if (!doc.getElementById('btn-copy') || !doc.getElementById('btn-download')) {
+      if (!doc.getElementById('btn-copy') || !doc.getElementById('btn-export')) {
         problems.push('phase 5: Copy/Download missing after failed add (fail-open broken)');
       }
       const activeAfterFailure = await session.getActiveGuide();
@@ -9106,6 +9116,369 @@ async function testStepReorderDelete() {
   record(name, problems.length === 0, problems.join('; '));
 }
 
+/**
+ * M-EXP1 Slice C: Export menu contract through the actual Preview UI.
+ * One boot proves the trigger/menu structure, the four immediate actions,
+ * PNG preservation, JPEG High/Medium/Compact downloads, keyboard + pointer
+ * behavior, one-panel ownership, and D051 suppression with recovery.
+ */
+async function testExportMenuUi() {
+  const name = 'export menu: trigger/actions/PNG/JPEG/keyboard/panel/D051';
+  let tab;
+  let iframe;
+  const problems = [];
+  try {
+    const captured = await captureFixture('visible', 'short.html');
+    tab = captured.tab;
+    if (!captured.done.ok) { record(name, false, `capture failed: ${captured.done.code}`); return; }
+    iframe = document.createElement('iframe');
+    iframe.src = chrome.runtime.getURL('src/preview/preview.html') + `?id=${encodeURIComponent(captured.done.captureId)}`;
+    iframe.style.cssText = 'position:fixed;left:0;top:0;width:900px;height:560px;border:0;z-index:9999';
+    document.body.appendChild(iframe);
+    const deadline = Date.now() + 15000;
+    let ready = null;
+    while (Date.now() < deadline && !ready) { await sleep(100); ready = probePreview(iframe); }
+    if (ready?.state !== 'rendered') { record(name, false, `preview did not render: ${ready?.text ?? 'stuck'}`); return; }
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+    const trigger = doc.getElementById('btn-export');
+    const menu = doc.getElementById('export-menu');
+    // A. No legacy Download button; B. Copy + C. Export trigger visible.
+    if (doc.getElementById('btn-download')) problems.push('legacy Download PNG button still present');
+    if (!doc.getElementById('btn-copy') || doc.getElementById('btn-copy').hidden) problems.push('Copy missing');
+    if (!trigger || trigger.hidden) problems.push('Export trigger missing');
+    else if (trigger.textContent !== 'Export') problems.push(`Export label wrong: ${trigger.textContent}`);
+    // D. Initial menu semantics.
+    if (trigger.getAttribute('aria-haspopup') !== 'menu') problems.push('trigger missing aria-haspopup=menu');
+    if (trigger.getAttribute('aria-expanded') !== 'false') problems.push('trigger aria-expanded must start false');
+    if (!menu.hidden) problems.push('menu must start hidden');
+    // F. Exact four actions, action (never radio) roles, separator present.
+    const items = [...menu.querySelectorAll('button')];
+    const labels = items.map((item) => item.textContent);
+    for (const expected of ['PNG — Lossless', 'JPEG — High (92%)', 'JPEG — Medium (80%)', 'JPEG — Compact (60%)']) {
+      if (!labels.includes(expected)) problems.push(`menu action missing: ${expected}`);
+    }
+    if (items.some((item) => item.getAttribute('role') !== 'menuitem')) problems.push('menu actions must use role=menuitem');
+    if (items.some((item) => item.getAttribute('aria-checked') !== null)) problems.push('menu actions must not carry radio state');
+    if (!menu.querySelector('[role="separator"]')) problems.push('PNG/JPEG separator missing');
+    // E. Pointer open.
+    trigger.click();
+    await sleep(60);
+    if (menu.hidden || trigger.getAttribute('aria-expanded') !== 'true') problems.push('pointer did not open the menu');
+    // Anchor-click capture for download assertions.
+    const anchorProto = win.HTMLAnchorElement.prototype;
+    const originalClick = anchorProto.click;
+    let download = null;
+    anchorProto.click = function captureDownload() { download = { href: this.href, download: this.download }; };
+    const clickItem = async (id) => {
+      download = null;
+      doc.getElementById(id).click();
+      return pollFor(() => download !== null, 8000);
+    };
+    const fetchDecoded = async (url) => {
+      const blob = await (await fetch(url)).blob();
+      const bitmap = await createImageBitmap(blob);
+      const width = bitmap.width;
+      const height = bitmap.height;
+      bitmap.close();
+      return { blob, width, height };
+    };
+    try {
+      // G. PNG action: existing data-URL path, .png name.
+      if (!await clickItem('btn-export-png')) problems.push('PNG action produced no download');
+      else {
+        if (!download.href.startsWith('data:image/png')) problems.push(`PNG href wrong scheme: ${download.href.slice(0, 20)}`);
+        if (!download.download.endsWith('.png')) problems.push(`PNG filename wrong: ${download.download}`);
+      }
+      if (!menu.hidden) problems.push('menu must close after PNG action (J)');
+      // H. JPEG High: blob URL, .jpg name, decodable image/jpeg at capture dims.
+      trigger.click();
+      await sleep(60);
+      if (!await clickItem('btn-export-jpeg-high')) problems.push('JPEG High produced no download');
+      else {
+        if (!download.href.startsWith('blob:')) problems.push('JPEG High must download through a blob URL');
+        if (!download.download.endsWith('.jpg')) problems.push(`JPEG filename wrong: ${download.download}`);
+        const decoded = await fetchDecoded(download.href);
+        if (decoded.blob.type !== 'image/jpeg') problems.push(`JPEG MIME wrong: ${decoded.blob.type}`);
+        if (decoded.width !== ready.width || decoded.height !== ready.height) {
+          problems.push(`JPEG dims ${decoded.width}x${decoded.height} differ from capture ${ready.width}x${ready.height}`);
+        }
+      }
+      if (!menu.hidden) problems.push('menu must close after JPEG action');
+      // I. Medium + Compact route their presets to real JPEG downloads.
+      for (const [id, preset] of [['btn-export-jpeg-medium', 'MEDIUM'], ['btn-export-jpeg-compact', 'COMPACT']]) {
+        trigger.click();
+        await sleep(60);
+        if (!await clickItem(id)) { problems.push(`JPEG ${preset} produced no download`); continue; }
+        if (!download.download.endsWith('.jpg')) problems.push(`JPEG ${preset} filename wrong: ${download.download}`);
+        const decoded = await fetchDecoded(download.href);
+        if (decoded.blob.type !== 'image/jpeg') problems.push(`JPEG ${preset} MIME wrong: ${decoded.blob.type}`);
+      }
+      // Failure UX: broken object-URL creation must fail visibly, not strand.
+      const originalCreateObjectURL = win.URL.createObjectURL;
+      win.URL.createObjectURL = () => { throw new Error('no blob urls'); };
+      try {
+        trigger.click();
+        await sleep(60);
+        doc.getElementById('btn-export-jpeg-high').click();
+        const failed = await pollFor(() => trigger.textContent === 'Export failed' && !trigger.disabled, 8000);
+        if (!failed) problems.push('encoder failure did not surface Export failed + re-enable');
+        if (!menu.hidden) problems.push('menu must close on export failure');
+      } finally {
+        win.URL.createObjectURL = originalCreateObjectURL;
+      }
+      await sleep(1700); // let the transient result label restore
+    } finally {
+      anchorProto.click = originalClick;
+    }
+    // K/L. Escape closes + trigger focus; arrows/Home/End navigate.
+    trigger.click();
+    await sleep(60);
+    const keyOn = (target, key, init = {}) => target.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key, ...init }));
+    keyOn(menu.querySelector('#btn-export-png'), 'Escape');
+    await sleep(60);
+    if (!menu.hidden) problems.push('Escape did not close the menu (K)');
+    if (doc.activeElement !== trigger) problems.push('Escape did not return focus to the trigger');
+    trigger.click();
+    await sleep(60);
+    keyOn(trigger, 'ArrowDown');
+    await sleep(60);
+    if (doc.activeElement?.id !== 'btn-export-png') problems.push('ArrowDown did not focus the first item');
+    keyOn(doc.activeElement, 'ArrowDown');
+    await sleep(30);
+    if (doc.activeElement?.id !== 'btn-export-jpeg-high') problems.push('ArrowDown did not advance');
+    keyOn(doc.activeElement, 'End');
+    await sleep(30);
+    if (doc.activeElement?.id !== 'btn-export-jpeg-compact') problems.push('End did not jump to last');
+    keyOn(doc.activeElement, 'Home');
+    await sleep(30);
+    if (doc.activeElement?.id !== 'btn-export-png') problems.push('Home did not jump to first');
+    keyOn(doc.activeElement, 'ArrowUp');
+    await sleep(30);
+    if (doc.activeElement?.id !== 'btn-export-jpeg-compact') problems.push('ArrowUp did not wrap to last');
+    // M. Focus-leave behavior: programmatic .focus() in headless iframes moves
+    // activeElement without dispatching focusout (observed: zero focusout
+    // events on a real compact→Copy transition), so the close-on-leave path
+    // cannot be observed here. The Export menu reuses the M-38 dock-menu
+    // focusout-leave contract verbatim; real Tab behavior is covered by the
+    // owner keyboard gate. Assert the menu does not trap focus instead:
+    // focusing Copy must succeed and keep Copy usable.
+    doc.getElementById('btn-copy').focus();
+    await sleep(60);
+    if (doc.activeElement?.id !== 'btn-copy') problems.push('focus did not reach Copy (M)');
+    // N. Outside pointer closes (normalize to closed first: toggle is stateful).
+    if (!menu.hidden) { trigger.click(); await sleep(60); }
+    trigger.click();
+    await sleep(60);
+    if (menu.hidden) problems.push('Export did not open for the outside-pointer check (N)');
+    doc.body.dispatchEvent(new win.PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
+    await sleep(60);
+    if (!menu.hidden) problems.push('outside pointer did not close the menu (N)');
+    // O. One-panel rule with Shapes.
+    trigger.click();
+    await sleep(60);
+    doc.getElementById('btn-shapes').click();
+    await sleep(60);
+    if (!menu.hidden) problems.push('opening Shapes left Export open (O)');
+    if (doc.getElementById('shapes-menu').hidden) problems.push('Shapes did not open');
+    trigger.click();
+    await sleep(60);
+    if (menu.hidden) problems.push('Export did not open over Shapes');
+    if (!doc.getElementById('shapes-menu').hidden) problems.push('opening Export left Shapes open');
+    keyOn(menu.querySelector('#btn-export-png'), 'Escape');
+    await sleep(60);
+    // P/Q. D051 suppression while Export owns the menu, recovery after close.
+    trigger.click();
+    await sleep(60);
+    keyOn(menu.querySelector('#btn-export-png'), 'r');
+    await sleep(60);
+    if (overlayTool(doc) !== 'select') problems.push('letter R fired while the Export menu owned the keyboard (P)');
+    keyOn(menu.querySelector('#btn-export-png'), 'Escape');
+    await sleep(60);
+    keyOn(doc, 'r');
+    await sleep(60);
+    if (overlayTool(doc) !== 'rectangle') problems.push('letter R did not work after the menu closed (Q)');
+    keyOn(doc, 'Escape');
+    await sleep(60);
+    // R. Copy path structurally intact (PNG-only handler, menu-independent).
+    if (doc.getElementById('btn-copy').hidden) problems.push('Copy hidden after Export flows (R)');
+    record(name, problems.length === 0, problems.join('; '));
+  } catch (error) {
+    problems.push(`exception: ${error?.message ?? error}`);
+    try { record(name, false, problems.join('; ')); } catch { /* record itself failed */ }
+  } finally {
+    iframe?.remove();
+    if (tab) await cleanupTab(tab);
+  }
+}
+
+/**
+ * M-EXP1 Slice C: saved-Step Export proof without the workspace dance.
+ * Seeds a Guide step directly, boots its editor by URL, runs a JPEG export
+ * through the real menu, and proves Guide revision state is untouched.
+ * Output-only contract: export must never save, revise, or re-thumbnail.
+ */
+async function testExportMenuSavedStep() {
+  const name = 'export menu: saved-Step JPEG export changes no Guide state';
+  let iframe;
+  const problems = [];
+  try {
+    await resetGuidesDatabase();
+    const docs = await import('../preview/editor-document.js');
+    const { generateThumbnail } = await import('../guide/thumbnails.js');
+    let guide = null;
+    let step = null;
+    await withProbeStore(async (store) => {
+      guide = await store.createGuide({ title: 'Export step guide' });
+      const doc = docs.createEditorDocument({ imageWidth: 160, imageHeight: 120 });
+      const paint = document.createElement('canvas');
+      paint.width = 160;
+      paint.height = 120;
+      paint.getContext('2d').fillStyle = '#ffffff';
+      paint.getContext('2d').fillRect(0, 0, 160, 120);
+      const result = await seedStepFixture(generateThumbnail, store, guide.id, { doc, paint, title: 'Export step' }, guide.revision);
+      guide = result.guide;
+      step = result.step;
+    });
+    const revisionOf = () => withProbeStore(async (store) => (await store.getStep(step.id)).revision);
+    const before = await revisionOf();
+    iframe = document.createElement('iframe');
+    iframe.src = chrome.runtime.getURL('src/preview/preview.html') +
+      `?guide=${encodeURIComponent(guide.id)}&step=${encodeURIComponent(step.id)}`;
+    iframe.style.cssText = 'position:fixed;left:0;top:0;width:900px;height:560px;border:0;z-index:9999';
+    document.body.appendChild(iframe);
+    const deadline = Date.now() + 15000;
+    let ready = null;
+    while (Date.now() < deadline && !ready) { await sleep(100); ready = probePreview(iframe); }
+    if (ready?.state !== 'rendered') { record(name, false, `saved-step preview did not render: ${ready?.text ?? 'stuck'}`); return; }
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+    if (!doc.getElementById('btn-export') || doc.getElementById('btn-export').hidden) {
+      problems.push('Export trigger missing in saved-Step editor');
+    }
+    const anchorProto = win.HTMLAnchorElement.prototype;
+    const originalClick = anchorProto.click;
+    let download = null;
+    anchorProto.click = function captureDownload() { download = { href: this.href, download: this.download }; };
+    try {
+      doc.getElementById('btn-export').click();
+      await sleep(60);
+      doc.getElementById('btn-export-jpeg-medium').click();
+      if (!await pollFor(() => download !== null, 8000)) problems.push('saved-Step JPEG export produced no download');
+      else {
+        if (!download.download.endsWith('.jpg')) problems.push(`saved-Step JPEG filename wrong: ${download.download}`);
+        const blob = await (await fetch(download.href)).blob();
+        if (blob.type !== 'image/jpeg') problems.push(`saved-Step JPEG MIME wrong: ${blob.type}`);
+      }
+    } finally {
+      anchorProto.click = originalClick;
+    }
+    if (doc.getElementById('export-menu').hidden !== true) problems.push('menu must close after saved-Step export');
+    const after = await revisionOf();
+    if (after !== before) problems.push(`export mutated Guide revision (${before} → ${after})`);
+    record(name, problems.length === 0, problems.join('; '));
+  } catch (error) {
+    record(name, false, `exception: ${error?.message ?? error}`);
+  } finally {
+    iframe?.remove();
+    await resetGuidesDatabase().catch(() => {});
+  }
+}
+
+/**
+ * M-EXP1 Slice B: JPEG encode-core proofs through the real browser encoder.
+ * One boot covers pristine encode, MIME, dimensions, transparent→white,
+ * crop dimensions, Redact privacy-safe interior, all three presets, and
+ * invalid-preset rejection. The critical invariant under test is that JPEG
+ * consumes the already privacy-safe flattened canvas — never source pixels.
+ */
+async function testMexp1JpegCore() {
+  const name = 'jpeg core: pristine/MIME/dims/white/crop/redact/presets';
+  const problems = [];
+  try {
+    const docs = await import('../preview/editor-document.js');
+    const { renderEditorJpegBlob } = await import('../preview/jpeg-export.js');
+    // Deterministic source: 96x64, stripes on [0,64), transparency on [64,96).
+    const paint = document.createElement('canvas');
+    paint.width = 96;
+    paint.height = 64;
+    const pctx = paint.getContext('2d');
+    for (let x = 0; x < 64; x += 8) {
+      pctx.fillStyle = (x / 8) % 2 ? '#000000' : '#ffffff';
+      pctx.fillRect(x, 0, 8, 64);
+    }
+    const decode = async (blob) => {
+      const bitmap = await createImageBitmap(blob);
+      const width = bitmap.width;
+      const height = bitmap.height;
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext('2d');
+      context.drawImage(bitmap, 0, 0);
+      const data = context.getImageData(0, 0, width, height).data;
+      bitmap.close();
+      canvas.width = canvas.height = 0;
+      return { width, height, data, stride: width };
+    };
+    const sample = (decoded, x, y) => {
+      const i = (y * decoded.stride + x) * 4;
+      return [decoded.data[i], decoded.data[i + 1], decoded.data[i + 2]];
+    };
+    // Pristine document still renders through flatten into a JPEG Blob.
+    const pristine = docs.createEditorDocument({ imageWidth: 96, imageHeight: 64 });
+    const pristineBlob = await renderEditorJpegBlob({ image: paint, document: pristine, preset: 'HIGH' });
+    if (pristineBlob.type !== 'image/jpeg') problems.push(`pristine MIME wrong: ${pristineBlob.type}`);
+    if (!pristineBlob.size) problems.push('pristine JPEG blob is empty');
+    const decoded = await decode(pristineBlob);
+    if (decoded.stride !== 96 || decoded.data.length / 4 !== 96 * 64) problems.push('pristine JPEG dimensions wrong');
+    // Transparent region flattens to approximately white (JPEG variance allowed).
+    for (const [x, y] of [[80, 32], [70, 8], [90, 56]]) {
+      const [r, g, b] = sample(decoded, x, y);
+      if (r < 235 || g < 235 || b < 235) problems.push(`transparent pixel (${x},${y}) not white: ${r},${g},${b}`);
+    }
+    // Opaque stripe pattern survives away from edges (generous lossy tolerance).
+    {
+      const [wr] = sample(decoded, 4, 32);
+      const [br] = sample(decoded, 12, 32);
+      if (wr < 180) problems.push(`white stripe degraded: ${wr}`);
+      if (br > 100) problems.push(`black stripe degraded: ${br}`);
+    }
+    // Redact over the stripes: interior shows no hidden-pattern evidence.
+    const redacted = docs.withAddedAnnotation(
+      pristine,
+      docs.createRedactAnnotation({ id: 'redact-jpeg-1', x: 8, y: 8, width: 48, height: 48 }, pristine),
+    );
+    const redactBlob = await renderEditorJpegBlob({ image: paint, document: redacted, preset: 'MEDIUM' });
+    if (redactBlob.type !== 'image/jpeg') problems.push(`redacted MIME wrong: ${redactBlob.type}`);
+    const redactedDecoded = await decode(redactBlob);
+    for (const [x, y] of [[32, 32], [20, 32], [44, 32], [32, 20], [32, 44]]) {
+      const [r, g, b] = sample(redactedDecoded, x, y);
+      if (r > 50 || g > 50 || b > 50) problems.push(`redact interior leaks at (${x},${y}): ${r},${g},${b}`);
+    }
+    // Crop flows through the same boundary with crop dimensions.
+    const cropped = docs.withCropRect(pristine, { x: 0, y: 0, width: 32, height: 32 });
+    const cropBlob = await renderEditorJpegBlob({ image: paint, document: cropped, preset: 'COMPACT' });
+    const cropDecoded = await decode(cropBlob);
+    if (cropDecoded.stride !== 32 || cropDecoded.data.length / 4 !== 32 * 32) problems.push('cropped JPEG dimensions wrong');
+    // Every preset encodes; an unknown preset rejects explicitly.
+    for (const preset of ['HIGH', 'MEDIUM', 'COMPACT']) {
+      const blob = await renderEditorJpegBlob({ image: paint, document: pristine, preset });
+      if (blob.type !== 'image/jpeg') problems.push(`preset ${preset} MIME wrong: ${blob.type}`);
+    }
+    let rejected = false;
+    try {
+      await renderEditorJpegBlob({ image: paint, document: pristine, preset: 'ULTRA' });
+    } catch {
+      rejected = true;
+    }
+    if (!rejected) problems.push('unknown preset did not reject');
+  } catch (error) {
+    problems.push(`exception: ${error?.message ?? error}`);
+  }
+  record(name, problems.length === 0, problems.join('; '));
+}
+
 async function main() {
   log('runner starting; base =', BASE, 'focus =', FOCUS || 'all', 'part =', PART ? `${PART}/${PARTS}` : '-');
   // Every scenario runs through step() so the CLI harness sees starts as well
@@ -9205,6 +9578,9 @@ async function main() {
     ['guide-preview-print-media: action chrome hidden, document visible', testGuidePreviewPrintMedia],
     ['guide-preview-render: privacy-safe pixels, order, full resolution, settled', testGuidePreviewRender],
     ['guide-preview-failures: bounded errors, settle-with-gaps, no raw fallback', testGuidePreviewFailures],
+    ['jpeg core', testMexp1JpegCore],
+    ['export menu ui', testExportMenuUi],
+    ['export menu saved step', testExportMenuSavedStep],
   ];
   let scenarios = FULL_SCENARIOS;
   if (FOCUS === 'privacy') {
@@ -9243,6 +9619,12 @@ async function main() {
   } else if (FOCUS === 'rect') {
     // Diagnostic isolation: run the scenario that stalls in the full suite.
     scenarios = FULL_SCENARIOS.filter(([label]) => label === 'rectangle editor' || label === 'tall rectangle scroll');
+  } else if (FOCUS === 'jpeg') {
+    // M-EXP1 Slice B: JPEG encode-core proofs without the full inventory.
+    scenarios = FULL_SCENARIOS.filter(([label]) => label === 'jpeg core');
+  } else if (FOCUS === 'export-ui') {
+    // M-EXP1 Slice C: Export menu + saved-Step proofs without the inventory.
+    scenarios = FULL_SCENARIOS.filter(([label]) => label.startsWith('export menu'));
   } else if (PARTS > 1) {
     // The CLI harness splits the suite across fresh browser sessions: a hidden
     // runner page's timers get intensively throttled after a couple of minutes,

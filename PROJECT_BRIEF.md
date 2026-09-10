@@ -49,6 +49,12 @@ capabilities, not the core capture pipeline.
 Editor (Phase B), clean-capture refinements (Phase C), selected-area capture, PDF/JPEG
 export, and everything listed in REQUIREMENTS.md "Deferred".
 
+> Scope note (2026-09-10): this section intentionally preserves the ORIGINAL V1
+> baseline. Later milestones expanded it: Capture Area (Stage 9), the full
+> screenshot editor (Stages 1–11), the Export menu with JPEG High/Medium/Compact
+> (M-EXP1), and the Guide Creator. See ROADMAP.md for the delivered milestones;
+> REQUIREMENTS.md is the current requirement ledger.
+
 ## Major constraints
 
 - Chrome, Manifest V3, service-worker-based background

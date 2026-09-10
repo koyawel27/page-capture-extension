@@ -29,7 +29,16 @@
       <div class="toolbar-secondary">
         <div class="toolbar-group export">
           <button id="btn-copy" class="btn">Copy</button>
-          <button id="btn-download" class="btn btn-primary">Download PNG</button>
+          <span class="export-anchor-wrap">
+            <button id="btn-export" class="btn btn-primary" title="Export image" aria-haspopup="menu" aria-expanded="false" aria-controls="export-menu" aria-label="Export">Export</button>
+            <div id="export-menu" class="export-menu" role="menu" aria-label="Export image" hidden>
+              <button id="btn-export-png" class="btn" role="menuitem">PNG — Lossless</button>
+              <div class="export-separator" role="separator"></div>
+              <button id="btn-export-jpeg-high" class="btn" role="menuitem">JPEG — High (92%)</button>
+              <button id="btn-export-jpeg-medium" class="btn" role="menuitem">JPEG — Medium (80%)</button>
+              <button id="btn-export-jpeg-compact" class="btn" role="menuitem">JPEG — Compact (60%)</button>
+            </div>
+          </span>
         </div>
 
         <div id="guide-controls" class="toolbar-group guide-controls" aria-label="Guide actions" hidden>

@@ -7,10 +7,20 @@ Verification levels used throughout (per spec §29 — never claim more than was
   driving the real extension pipeline over loopback-served fixtures
 - **Manual** — requires a human in a real browser; instructions below
 
-Current full run: **139/139 UT** and **35/35 E2E** on headless Edge/Chromium 151,
-Windows, DPR 1 (2026-08-25). The E2E harness uses `--headless=new --disable-gpu --no-sandbox`
+Current full run: **402/402 UT** and a **75-scenario E2E inventory** on headless
+Edge/Chromium, Windows, DPR 1 (M-EXP1 closure, 2026-09-10). The E2E harness uses
+`--headless=new --disable-gpu --no-sandbox`
 in this managed Windows runtime so Edge reaches DevTools/CDP reliably; this remains
-automated evidence. The prior Stage 5 Text core continuous-move failure was a
+automated evidence. M-EXP1 closure E2E is partitioned + focused, NOT one
+uninterrupted 75/75 run: 61 scenarios passed directly in partitioned runs before
+the known ordering-dependent guide-step-edit conflict harness stall (zero scenario
+FAILs — a harness stall at scenario-start, not a product failure), and the remainder
+was covered by focused current-branch runs: conflict PASS in dedicated isolation,
+saved-fallback 1/1 PASS in dedicated isolation, jpeg core 1/1, export-ui 2/2 (incl.
+saved-Step export isolation), privacy 3/3. Owner real-Chrome validation now also
+accepts the M-EXP1 Export menu + JPEG download UX (M-42, 2026-09-09, 15/15, issues
+none). M-PROD1 shortcuts/Backspace/commands are owner-accepted in real
+Chromium/Brave (M-39/M-40/M-41). The prior Stage 5 Text core continuous-move failure was a
 harness state-synchronization issue: selecting an unselected Text reflows the compact
 toolbar and changes Fit zoom, so the corrected test settles selection before the
 drag. No shipping interaction change was needed. Owner real-Chrome validation now
@@ -240,6 +250,7 @@ PageCapture toolbar button, choose **Capture full page**, and observe.
 | M-39 | M-PROD1 editor tool shortcuts owner review | any screenshot: press V/R/H/T/N/B/F/C; S and P open menus; Caps Lock words; Shift+letter; held key repeat; type letters inside Text editing and INPUT popover focus; open Shapes/Privacy menu then press a tool letter; start Crop then press a tool letter; N → place 1,2,3 → V | letters switch tools only in safe canvas context; S/P open menus without activating a child; uppercase works; Shift/repeat fire nothing; typing never switches tools; menu/Crop ownership blocks letters; Numbers stays continuous with stable labels; other tools one-shot back to Move | **PASS (owner, real Chromium/Brave)** | ✅ |
 | M-40 | M-PROD1 Backspace parity owner review | select an annotation and press Backspace vs Delete; Backspace inside Text editing; Ctrl/Shift+Backspace; Backspace during Crop; Undo after delete | plain Backspace deletes exactly like Delete outside editable/Crop contexts; editable and modified/repeat Backspace stay native; Crop blocks deletion; Undo restores with numbering intact (D050) | **PASS (owner, real Chromium/Brave)** | ✅ |
 | M-41 | M-PROD1 browser capture commands owner review | `chrome://extensions/shortcuts`: confirm Visible = Alt+Shift+V, Full = Alt+Shift+F, Area = Not set. Popup CLOSED: Alt+Shift+V on a normal page; Alt+Shift+F on a long page; temporarily bind Area → overlay → Escape, then again → select + Enter; Visible during a Full run; Visible/Full during an Area selection; command on an unsupported page; popup Visible/Full/Area | shortcuts registered as listed; popup-closed Visible/Full capture to Preview with page restored; Area overlay cancels/confirms through the existing flow; busy commands start nothing and Area survives; unsupported page fails with no crash or bogus Preview; popup capture unchanged | **PASS (owner, real Chromium/Brave)** — Alt+Shift+V PASS, Alt+Shift+F PASS, Area unbound PASS, Area runtime PASS, full-busy PASS, area-busy PASS, unsupported PASS, popup regression PASS, editor regression PASS | ✅ |
+| M-42 | M-EXP1 Export menu + JPEG download UX owner review (real Google Chrome, 2026-09-09) | capture → editor: open the Export menu; download PNG, JPEG High, JPEG Medium, JPEG Compact; edited-screenshot JPEG; Crop → JPEG; Redact/Blur/Focus JPEG; active-Text export; menu keyboard (arrows/Enter/Escape); letter shortcut with menu open; Shapes/Privacy/Export panel interplay; outside-click/focus-leave; Copy paste; 380px-narrow window; saved-Step JPEG without saving the step | Export menu shows exactly PNG Lossless + JPEG High/Medium/Compact as immediate actions; all four downloads open with correct format/extension; edited/Crop/privacy/Focus JPEG pixels correct; active Text commits on export; keyboard contract holds; tool letters suppressed while menu owns interaction and restored after; one-panel rule holds; Copy still pastes PNG; menu usable at narrow width; saved-Step revision unchanged by export | **PASS (owner, real Google Chrome, 2026-09-09) — 15/15, issues none.** Manual real-browser evidence, not automated. Physical HiDPI/DPR > 1 remains unverified | ✅ |
 
 ### What to send back after manual testing
 
