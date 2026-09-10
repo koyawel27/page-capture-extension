@@ -2,10 +2,12 @@
 
 ## Summary
 
-PageCapture processes everything locally. In V1 it makes **no network requests**
-whatsoever, stores **nothing persistently**, and accesses a page only after an
-explicit user action, only for the tab being captured, only for the duration of the
-capture.
+PageCapture processes everything locally. It makes **no network requests**
+whatsoever, keeps no accounts, analytics, or identifiers, and accesses a page
+only after an explicit user action, only for the tab being captured, only for
+the duration of the capture. Screenshots the user explicitly saves into Guides
+persist locally on their own device (local IndexedDB, deletable at any time);
+nothing is ever transmitted anywhere.
 
 ## Data accessed
 
@@ -37,7 +39,8 @@ browsing history.
 | `storage` | `chrome.storage.session` only: a memory-backed buffer so a finished capture survives a service-worker restart until the preview claims it (≤ 3 captures, 10-minute TTL, never written to disk, cleared when the browser exits) | capture→preview handoff (D020) | Memory-only (fragile under MV3 worker termination); persistent storage would violate the no-history rule |
 
 No `tabs`, `downloads`, `host_permissions`, or `notifications`. `chrome.storage.session`
-is never synced, never persists to disk, and is the only storage area used.
+is never synced, never persists to disk, and is the only `chrome.storage` area used.
+Guide records use local IndexedDB, which requires no manifest permission.
 
 ## Data retained / not retained
 
@@ -45,8 +48,14 @@ is never synced, never persists to disk, and is the only storage area used.
   + metadata, in service-worker memory **and** the session storage area (memory-only,
   cleared at browser exit). Each entry is dropped when its preview tab closes, when
   superseded, or after 10 minutes at the latest.
-- Not retained anywhere persistent: no `chrome.storage.local`, no IndexedDB, no
-  filesystem, no screenshots on disk unless the user downloads one.
+- Retained (user-saved Guides only): guides, steps, step sources, and thumbnails
+  persist in local IndexedDB until the user deletes them (per-guide Delete or
+  Delete All Local Guides). This is user-created local data only — never
+  transmitted, never synced, never leaves the device except through files the
+  user explicitly downloads or prints.
+- Not retained anywhere else persistent: no `chrome.storage.local`/`sync`, no
+  filesystem writes except files the user explicitly downloads; unsaved captures
+  live only in the handoff buffer above.
 
 ## Network behavior
 

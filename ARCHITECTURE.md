@@ -171,7 +171,8 @@ the preview page in error mode. Failed jobs always attempt state restore.
 
 See PRIVACY_SECURITY.md for the permissions table with justifications.
 Summary: `activeTab` + `scripting` + `clipboardWrite` + `storage` (session handoff
-buffer only, D020); no host permissions; nothing persistent. Content script is injected only into the tab the user invoked, only for
+buffer only, D020); no host permissions; nothing persistent except user-saved
+Guide records in local IndexedDB (see PRIVACY_SECURITY.md). Content script is injected only into the tab the user invoked, only for
 the duration of a capture.
 
 ## Service-worker lifetime

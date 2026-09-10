@@ -738,3 +738,14 @@ Append-only; never edit or delete an entry (supersede with a new entry instead).
   (rejected: implies persistence that does not exist). Implementation
   consequences: Slice C wires preview.html/js menu only; Copy and Guide
   code paths remain untouched.
+
+- **D057 — M-REL1 Release Identity & Version.** The release product name stays
+  **PageCapture** (consistent across manifest, UI, and docs; no rebrand for
+  the 0.2.0 release). The release version is **0.2.0**: minor-level
+  user-facing additions since the v0.1.0-phase-a tag (full screenshot editor,
+  Guide Creator, capture commands, JPEG/Export menu) with no breaking change
+  and no 1.0 completeness claim (HiDPI unverified, known limitations open).
+  Manifest bump lands in M-REL1 Slice D with no tag until after merge and
+  owner gate. Licensing is unchanged (still undecided — private use only
+  until the owner decides). Rationale: traceable, honest versioning without
+  premature 1.0 signaling.

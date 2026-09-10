@@ -1,6 +1,14 @@
 # HANDOFF
 
-## Current status (2026-09-10): M-EXP1 CLOSED — owner-accepted, regression-complete; Slice F documentation closure in review (uncommitted)
+## Current status (2026-09-11): M-EXP1 MERGED through PR #7; M-REL1 Slice A active
+
+M-EXP1 is closed and merged. M-REL1 (Release Readiness & Product Hardening)
+Slice A — Release Truth & Metadata — is now active on `main`.
+
+Release decisions recorded (D057): release version **0.2.0** (manifest bump
+lands in Slice D; no tag yet); **PageCapture** retained as the release
+product name; licensing unchanged (still undecided — private use only until
+the owner decides).
 
 M-EXP1 runtime implementation through Slice C is at `0fd42f2` on branch
 `export/m-exp1-foundation`; Slice D evidence PASS; Slice F is documentation

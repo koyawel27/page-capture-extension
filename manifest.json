@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "PageCapture",
   "version": "0.1.0",
-  "description": "Capture the visible area, a selected region, or an entire webpage as one PNG screenshot. Processed locally — no uploads, no accounts.",
+  "description": "Capture, edit and export webpage screenshots (PNG/JPEG) and build local guides. Fully local — no uploads, no accounts.",
   "minimum_chrome_version": "114",
   "icons": {
     "16": "icons/icon16.png",

@@ -95,10 +95,10 @@ PRV-P (privacy), NFR (non-functional), PER (performance), COM (compatibility).
 | ID | Requirement | Status |
 |----|-------------|--------|
 | PRVN-001 | No network requests; screenshots never leave the device | implemented |
-| PRVN-002 | No screenshot persistence beyond a bounded handoff buffer: worker memory + `chrome.storage.session` (≤3 captures, 10-min TTL, released when the preview closes, cleared at browser exit) | implemented |
+| PRVN-002 | No screenshot persistence for unsaved captures beyond a bounded handoff buffer: worker memory + `chrome.storage.session` (≤3 captures, 10-min TTL, released when the preview closes, cleared at browser exit). Screenshots the user explicitly saves into Guides persist locally in IndexedDB until deleted (see PRIVACY_SECURITY.md) | implemented |
 | PRVN-003 | No analytics, accounts, or identifiers | implemented |
 | PRVN-004 | Least-privilege permissions; no broad host permissions | implemented (M-PROD1: browser capture commands reuse activeTab+scripting with no new host/tabs/notification permissions — D053) |
-| PRVN-005 | No persistent extension storage in V1 (no settings yet; `storage` permission is used only for the session-area handoff buffer) | implemented |
+| PRVN-005 | No persistent settings/preferences storage (no settings yet; `storage` permission is used only for the session-area handoff buffer). User-saved Guide records are the only persistent local data (IndexedDB, user-deletable) | implemented |
 | PRVN-006 | Blur and Pixelate are visual obscuration only; Redact flattens to opaque replacement pixels in exported PNG/clipboard output while the editor source remains non-destructive until export; JPEG encodes the same privacy-safe flattened pixels (Redact applied opaquely BEFORE lossy JPEG encoding, hidden source pixels never reach the encoder) | implemented (automated + owner real-Chrome validation, incl. M-EXP1 JPEG proofs) |
 
 ## UX
