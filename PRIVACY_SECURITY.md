@@ -58,11 +58,13 @@ own image; the e2e harness's loopback server exists only in the test build.)
 
 - Screenshots can contain sensitive information; they are treated as user-local
   data. The extension never transmits them.
-- Clipboard: only written when the user clicks Copy, only the image they captured.
-- Export: only via the user-initiated download anchor.
+- Clipboard: only written when the user clicks Copy, only the image they captured, PNG only.
+- Export: only via the user-initiated Export menu (PNG — Lossless, JPEG — High/Medium/Compact), each item an immediate download.
+- JPEG downloads encode the same privacy-safe flattened pixels as PNG export: Redact is already opaque replacement before lossy JPEG encoding, so hidden source pixels never reach the JPEG encoder. JPEG is lossy — PNG remains the pixel-exact/lossless option when that matters. No JPEG quality setting is persisted.
+- JPEG Blob object URLs are temporary and revoked after the download click; they never leave the machine.
 - Stage 8 Blur and Pixelate are visual-obscuration annotations only; the underlying
   source capture remains available to the non-destructive editor until export. Redact
-  uses an opaque Black or White replacement in flattened PNG/clipboard output, so the
+  uses an opaque Black or White replacement in flattened PNG/JPEG/clipboard output, so the
   covered exported pixels do not contain original source pixels. It is still the
   user's responsibility to verify the final export before sharing.
 - Stage 11 Focus Zoom cannot bypass privacy effects. A lens never samples raw
@@ -95,7 +97,8 @@ own image; the e2e harness's loopback server exists only in the test build.)
 
 ## Local storage
 
-None in V1 (no settings yet). When Phase C adds settings, `chrome.storage.local`
+None persistent in V1 (no settings yet, no persisted export preferences). When
+Phase C adds settings, `chrome.storage.local`
 will be introduced deliberately and documented here.
 
 ## Capture Area metadata

@@ -87,8 +87,8 @@ PRV-P (privacy), NFR (non-functional), PER (performance), COM (compatibility).
 |----|-------------|--------|
 | EXP-001 | Download as PNG with a useful filename | implemented |
 | EXP-002 | Copy PNG to clipboard where browser APIs permit | implemented |
-| EXP-003 | JPEG export (quality setting) | deferred to a later Export Expansion effort (owner decision 2026-08-26, D039); PNG + Copy close Phase B |
-| EXP-004 | PDF export | deferred to the Guide Creator / document-export context where multi-page output has clear value (owner decision 2026-08-26, D039) |
+| EXP-003 | Download JPEG with user-selectable High (92%), Medium (80%), and Compact (60%) quality presets through the Export menu (no saved quality preference; each menu item exports immediately) | implemented (automated + owner real-Chrome validation, M-EXP1) |
+| EXP-004 | Guide/document output via browser/system Print / Save as PDF; no native screenshot-editor PDF generation | implemented for the Guide Creator path via `window.print()` only (D048); native in-editor PDF generation remains out of scope |
 
 ## Privacy
 
@@ -99,7 +99,7 @@ PRV-P (privacy), NFR (non-functional), PER (performance), COM (compatibility).
 | PRVN-003 | No analytics, accounts, or identifiers | implemented |
 | PRVN-004 | Least-privilege permissions; no broad host permissions | implemented (M-PROD1: browser capture commands reuse activeTab+scripting with no new host/tabs/notification permissions — D053) |
 | PRVN-005 | No persistent extension storage in V1 (no settings yet; `storage` permission is used only for the session-area handoff buffer) | implemented |
-| PRVN-006 | Blur and Pixelate are visual obscuration only; Redact flattens to opaque replacement pixels in exported PNG/clipboard output while the editor source remains non-destructive until export | implemented (automated + owner real-Chrome validation) |
+| PRVN-006 | Blur and Pixelate are visual obscuration only; Redact flattens to opaque replacement pixels in exported PNG/clipboard output while the editor source remains non-destructive until export; JPEG encodes the same privacy-safe flattened pixels (Redact applied opaquely BEFORE lossy JPEG encoding, hidden source pixels never reach the encoder) | implemented (automated + owner real-Chrome validation, incl. M-EXP1 JPEG proofs) |
 
 ## UX
 

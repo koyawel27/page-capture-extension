@@ -1,9 +1,10 @@
 # PageCapture
 
 A privacy-first Chrome (Manifest V3) extension for webpage screenshots: capture the
-**visible area** or the **entire scrolling page** as one correctly stitched,
-full-resolution PNG. Everything is processed locally — no account, no uploads, no
-analytics, no backend.
+**visible area**, the **entire scrolling page** as one correctly stitched
+full-resolution image, or a **selected area**. Edit it in the built-in
+screenshot editor, then copy it or export PNG/JPEG. Everything is processed
+locally — no account, no uploads, no analytics, no backend.
 
 ## Install (unpacked, developer mode)
 
@@ -17,9 +18,15 @@ Requires Chrome 114+ (or a current Chromium browser).
 
 1. Open the page you want to capture
 2. Click the PageCapture toolbar icon
-3. Choose **Capture full page** or **Capture visible area**
+3. Choose **Capture full page**, **Capture visible area**, or **Capture area**
 4. The page scrolls itself briefly (full-page mode), then a preview opens
-5. Download the PNG or copy it to the clipboard
+5. Annotate in the editor as needed, then copy the PNG to the clipboard or
+   export from the **Export** menu: PNG Lossless, JPEG High (92%), JPEG
+   Medium (80%), or JPEG Compact (60%)
+
+PNG is lossless; JPEG files are smaller/lossy and use the High/Medium/Compact
+quality presets. Captures can also feed the Guide Creator (multi-step guides
+with browser Print / Save as PDF).
 
 Note: keep the tab in the foreground and the window size fixed while a capture
 runs; both interruptions cancel the capture safely with a clear message.
@@ -47,7 +54,8 @@ src/
   background/            service worker: routing, capture orchestration, artifact
                          store, stitching
   content/               capture bridge (injected on demand per capture)
-  preview/               screenshot preview: zoom, download, clipboard
+  preview/               screenshot editor: Copy plus the PNG/JPEG Export menu
+  (PNG Lossless; JPEG High/Medium/Compact), saved-Step-safe and output-only
   shared/                message protocol, planning math, errors, policies
 tests/
   unit/                  node:test unit tests (pure modules + store w/ mock)
@@ -68,10 +76,12 @@ restart until the preview claims it. See PRIVACY_SECURITY.md.
 No build step, no dependencies, no bundler — the repo loads as-is.
 
 ```bash
-# unit tests (375 tests across 34 files)
+# unit tests (402 tests across 36 files)
 node --test "tests/unit/*.test.js"
 
-# end-to-end suite (72 scenarios; Slice F: 70/72 direct PASS, 2 harness-blocked — see HANDOFF.md)
+# end-to-end suite (75-scenario inventory; M-EXP1 closure used partitioned +
+# focused evidence because of the documented ordering-dependent Guide harness
+# stall — see HANDOFF.md and TEST_MATRIX.md for the exact accounting)
 node tools/e2e/run-e2e.js
 
 # regenerate icons after editing tools/generate-icons.js
@@ -94,7 +104,7 @@ never modified. See DECISIONS.md D013.
 | CAPTURE_ENGINE_SPEC.md | the capture subsystem in detail |
 | PRIVACY_SECURITY.md | data handling, permission justifications |
 | TEST_MATRIX.md | automated results + manual test instructions |
-| ROADMAP.md | Phase A/B/C and future direction |
+| ROADMAP.md | Phases A/B/C, M-milestones, and future direction |
 | KNOWN_ISSUES.md | honest limitations inventory |
 | HANDOFF.md | status and continuation guide for future engineers |
 

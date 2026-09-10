@@ -1,24 +1,30 @@
 # HANDOFF
 
-## Current status (2026-09-09): M-PROD1 CLOSED AND MERGED through PR #6 (merge commit 7bd7dbf); M-EXP1 Export Expansion Foundation now active
+## Current status (2026-09-10): M-EXP1 CLOSED — owner-accepted, regression-complete; Slice F documentation closure in review (uncommitted)
 
-M-EXP1 Slice A = locked decisions D054–D056 plus the pure export-format/quality/filename policy foundation. No JPEG runtime behavior has landed yet: no encoding, no downloads, no Export menu, no UI/Copy/Guide changes.
+M-EXP1 runtime implementation through Slice C is at `0fd42f2` on branch
+`export/m-exp1-foundation`; Slice D evidence PASS; Slice F is documentation
+closure (this file's updates are uncommitted pending owner review).
 
-M-PROD1 (slices A–D) is complete on branch `productivity/m-prod1-foundation`
-(HEAD 83d324f, clean, nothing staged): editor-local tool shortcuts
-(V/R/H/T/N/B/F/C/S/P with safe keyboard context D051–D052), Backspace/Delete
-parity, and browser capture commands (Alt+Shift+V visible, Alt+Shift+F full
-page, Area declared but unbound, D053). Owner gates PASS for slices B, C, and
-D (Chromium/Brave command registration + runtime); two-agent reviews PASS.
-Units 375/375; E2E 70/72 headless scenarios green with 2 Guide saved-step-edit
-scenarios harness-blocked (pre-existing step-edit-conflict stall flake, zero
-product evidence, code paths untouched by M-PROD1 — see Slice F report);
-no schema migration;
-no permission broadening (activeTab+scripting unchanged); no Guide workflow
-change. Next milestone: OWNER-DIRECTED.
-Deferred polish (not defects): Guide Workspace panel density, Step instruction
-textarea/scroll treatment, broader editor/Guide aesthetic pass, export
-expansion, other sticky tools, custom shortcut remapping. HiDPI/DPR > 1 remains unverified.
+M-EXP1 delivered the locked D054–D056 Export Expansion: format-neutral
+`flattenEditorDocument` authority with PNG pristine bypass retained; JPEG
+(`image/jpeg`, `.jpg`, High 0.92 / Medium 0.80 / Compact 0.60, white
+flatten, output-only, no persisted quality); Export menu of four immediate
+actions (PNG — Lossless, JPEG — High/Medium/Compact); Copy stays separate
+and PNG-only; saved-Step export is read-only toward Guide persistence; no
+new permissions, dependencies, storage preferences, or schema changes.
+
+Evidence: units 402/402; 75-scenario E2E inventory fully covered on the
+current branch through partitioned + focused runs (61 direct PASS before the
+known ordering-dependent Guide conflict harness stall, remainder via focused
+runs including conflict and saved-fallback isolation; zero deterministic
+product failures); owner 15/15 real-browser PASS (2026-09-09, issues none).
+D039 remains the historical Phase B deferral; D054–D056 govern current
+export behavior. Current export flow: Capture → Preview/Edit → Copy PNG or
+Export PNG/JPEG.
+
+M-PROD1 remains CLOSED AND MERGED through PR #6 (merge commit 7bd7dbf);
+its 375/375 + 70/72 evidence below is historical at its close.
 
 Read this first. Written so a fresh engineering session (human or AI) can continue
 without any prior conversation. Last updated: 2026-08-26 (Phase B Closure &
@@ -263,8 +269,8 @@ size on claim → bounded error card, never partial output.
 ## Commands
 
 ```bash
-node --test "tests/unit/*.test.js"   # unit tests (139) — run from repo root
-node tools/e2e/run-e2e.js --parts=6  # full E2E suite (35 scenarios; parts avoid hidden-runner timer throttling) — needs Edge or Chrome installed
+node --test "tests/unit/*.test.js"   # unit tests (402, M-EXP1 closure) — run from repo root
+node tools/e2e/run-e2e.js --parts=8  # full E2E suite (75 scenarios; M-EXP1 closure used partitioned + focused evidence — see top status) — needs Edge or Chrome installed
 node tools/e2e/run-e2e.js --focus=privacy  # focused privacy live-resize regression
 node tools/generate-icons.js         # regenerate icons/ (rarely needed)
 ```

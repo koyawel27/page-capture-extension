@@ -40,7 +40,8 @@ flowchart LR
 | `src/background/area-selection-store.js` | service worker | One small expiring `chrome.storage.session` Capture Area token/geometry record; never image data |
 | `src/shared/area-capture.js` | shared | Pure viewport-CSS selection normalization and cleaned-content bitmap mapping |
 | `src/content/capture-bridge.js` | content script (injected on demand) | Measure page; preserve/restore scroll state; force instant scrolling; scroll-and-settle with actual-position reporting |
-| `src/preview/preview.{html,js,css}` | extension page | Render capture; zoom/fit/100%; fixed toolbar, Shapes and Privacy menus, contextual properties, Crop, Rectangle/Ellipse/Line/Arrow, Highlight, Marker, Text, Blur/Pixelate/Redact overlays; PNG download; clipboard copy; notices |
+| `src/preview/preview.{html,js,css}` | extension page | Render capture; zoom/fit/100%; fixed toolbar, Shapes and Privacy menus, contextual properties, Crop, Rectangle/Ellipse/Line/Arrow, Highlight, Marker, Text, Blur/Pixelate/Redact overlays; PNG/JPEG Export menu; PNG clipboard copy; saved-Step-safe output-only export; notices |
+| `src/preview/jpeg-export.js` | extension page + Node tests | M-EXP1 JPEG encoder: white-background flattening of privacy-safe flattened pixels + `image/jpeg` Blob encoding at the D055 preset quality; no DOM/Chrome/storage concerns |
 | `src/preview/editor-document.js` | extension page + Node tests | Immutable semantic document in original image pixels (`cropRect`, styled annotations); canonical palette/style validation; never owns bitmap data |
 | `src/preview/editor-tool-defaults.js` | extension page + Node tests | Session-only, per-annotation-type last-used creation styles; intentionally separate from document/history |
 | `src/preview/editor-text-layout.js` | extension page + Node tests | Shared source-pixel Text-box wrapping and automatic-height semantics for preview geometry and Canvas export |
@@ -56,6 +57,7 @@ flowchart LR
 | `src/shared/errors.js` | all | `CaptureError` taxonomy + user-facing messages + Chrome error classifiers |
 | `src/shared/pages.js` | popup + SW | Restricted-page policy |
 | `src/shared/naming.js` | preview + tests | Filename construction |
+| `src/shared/export-format.js` | all (pure, no DOM/Chrome) | M-EXP1 export policy: PNG/JPEG MIME + extension (`.jpg`, never `.jpeg`), JPEG quality presets (High 0.92 / Medium 0.80 / Compact 0.60), Export menu action ids + action→preset mapping |
 
 The content bridge is deliberately self-contained (content scripts injected via
 `chrome.scripting` cannot use ES module imports; DECISIONS.md D003) and mirrors the
@@ -137,9 +139,21 @@ bitmap includes that gutter. It does not prepare, scroll, or alter page layout.
   Blur and Pixelate are visual obscuration, not secure removal; flattened Redact pixels
   contain no original source pixels in the covered area. This stage changes no capture,
   background, content-bridge, permission, or persistence behavior.
-- Download: `<a download>` with the data URL (no `downloads` permission, D011).
-- Copy: `navigator.clipboard.write` with a `ClipboardItem` (requires the
-  `clipboardWrite` permission for reliability without focus quirks).
+- Export menu (M-EXP1, D056): four immediate actions — PNG — Lossless plus
+  JPEG — High (92%) / Medium (80%) / Compact (60%). No format/quality state,
+  no radio/slider, no persistence, no second Download control.
+- PNG Download: `<a download>` with the data URL (no `downloads` permission,
+  D011). Pristine documents return the exact original bytes; edited documents
+  use the shared flattened renderer (D054).
+- JPEG Download: the same flattened pixels pass through
+  `src/preview/jpeg-export.js` (opaque white behind transparent pixels, then
+  `canvas.toBlob(..., 'image/jpeg', presetQuality)`); even a pristine document
+  is decoded/rendered/encoded — there is no source-byte bypass (D054/D055).
+  The Blob is downloaded via a temporary object URL + anchor; the anchor is
+  removed and the URL revoked after the click.
+- Copy: `navigator.clipboard.write` with a PNG `ClipboardItem` (requires the
+  `clipboardWrite` permission for reliability without focus quirks). Copy stays
+  PNG-only and separate from Export.
 - Before either export action, the editor export boundary is consulted. With a
   pristine document it returns the original data URL byte-for-byte; no second
   full-size canvas or decoded bitmap is allocated. With a crop or annotation, it
@@ -156,8 +170,8 @@ the preview page in error mode. Failed jobs always attempt state restore.
 ## Permission model
 
 See PRIVACY_SECURITY.md for the permissions table with justifications.
-Summary: `activeTab` + `scripting` + `clipboardWrite`; no host permissions; nothing
-persistent. Content script is injected only into the tab the user invoked, only for
+Summary: `activeTab` + `scripting` + `clipboardWrite` + `storage` (session handoff
+buffer only, D020); no host permissions; nothing persistent. Content script is injected only into the tab the user invoked, only for
 the duration of a capture.
 
 ## Service-worker lifetime
