@@ -249,6 +249,60 @@ function launchBrowser(browserPath, extDir, userDataDir) {
   })();
 }
 
+/**
+ * M-REL1 Slice B: close non-runner extension page targets over the CLI-side
+ * CDP channel and VERIFY they are gone. The runner page's own extension-API
+ * bridge demonstrably wedges once zombie Guide tabs accumulate (chrome.tabs
+ * query/remove stop settling while the browser target stays alive), while the
+ * CLI CDP channel stays healthy — so teardown ownership for the release
+ * regression lives here. Returns { ok, survivors } where survivors is a list
+ * of still-present target URLs (empty = verified clean). Never throws for
+ * per-target close failures; reports them as survivors instead.
+ */
+async function sweepExtensionTabs(extId, cdpPort, timeoutMs = 12000) {
+  const prefix = `chrome-extension://${extId}/`;
+  const isOurs = (t) => t?.type === 'page' && typeof t.url === 'string'
+    && t.url.startsWith(prefix) && !t.url.includes('runner.html');
+  const listOurs = async () => {
+    const targets = await cdpJson(cdpPort, '/json/list');
+    return targets.filter(isOurs);
+  };
+  const closeOne = async (t) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    try {
+      // /json/close answers 'Target is closing' as plain text (not JSON).
+      await fetch(`http://127.0.0.1:${cdpPort}/json/close/${t.id}`, { signal: controller.signal });
+    } catch {
+      // Close attempt failed; the verify poll below reports the survivor.
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  const deadline = Date.now() + timeoutMs;
+  let last = [];
+  while (Date.now() < deadline) {
+    let ours;
+    try {
+      ours = await listOurs();
+    } catch {
+      await sleep(500);
+      continue;
+    }
+    if (ours.length === 0) return { ok: true, survivors: [] };
+    last = ours;
+    await Promise.all(ours.map(closeOne));
+    await sleep(500);
+  }
+  let survivors = last;
+  try {
+    survivors = await listOurs();
+  } catch {
+    // Keep the last observed set; the caller reports it loudly.
+  }
+  return { ok: true, survivors: survivors.map((t) => t.url) };
+}
+
 /** Close the detached headless browser politely via CDP (the launcher PID is
  * already gone under Edge 152's detach behavior). */
 async function closeBrowser(cdpPort) {
@@ -480,12 +534,13 @@ async function main() {
       console.log(`[e2e] DevTools on port ${cdpPort}`);
       let runnerKeepalive = null;
       try {
-        setSignalHandler(async (body) => {
-          if (body?.action === 'kill-sw') return killServiceWorker(cdpPort);
-          return { ok: false, error: `unknown action ${body?.action}` };
-        });
         const id = await waitForExtension(cdpPort);
         console.log(`[e2e] extension loaded: ${id}`);
+        setSignalHandler(async (body) => {
+          if (body?.action === 'kill-sw') return killServiceWorker(cdpPort);
+          if (body?.action === 'sweep-extension-tabs') return sweepExtensionTabs(id, cdpPort);
+          return { ok: false, error: `unknown action ${body?.action}` };
+        });
 
         // Register the report waiter before the runner page exists so a very
         // fast part cannot post its report into the void.

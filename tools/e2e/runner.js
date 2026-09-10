@@ -286,6 +286,115 @@ async function closeExtensionTabs() {
   await Promise.race([Promise.all(removals), sleep(1000)]);
 }
 
+/**
+ * M-REL1 Slice B: deterministic extension-tab teardown ownership.
+ *
+ * closeExtensionTabs() above is intentionally lenient (unverified removals,
+ * swallowed errors, 1s race) for capture flows. Guide scenarios cannot use
+ * lenient teardown: any surviving extension page holds a live IndexedDB
+ * connection to pagecapture-guides, which blocks deleteDatabase and — worse —
+ * queues every later delete/open behind the blocked one so their callbacks
+ * never fire (observed as a heartbeat-only stall with the browser alive).
+ * This helper removes non-runner extension tabs and VERIFIES they are gone
+ * (bounded poll; each census raced so a wedged query cannot hang it),
+ * returning survivor descriptors (empty = verified clean). Callers fail
+ * loudly on survivors instead of hanging downstream.
+ */
+async function listExtensionTabs() {
+  const tabs = await chrome.tabs.query({});
+  const mine = chrome.runtime.id;
+  return tabs.filter((t) => (t.url || '').startsWith('chrome-extension://' + mine + '/') && !t.url.includes('runner.html'));
+}
+
+/**
+ * Detach runner-hosted iframes pointing at our own extension pages. Like
+ * tabs, a Guide iframe holds a live IndexedDB connection until its agent is
+ * destroyed; detach is synchronous but connection release is async, so this
+ * must run BEFORE the tab census/delete below, never after.
+ * Returns the detached frame sources for diagnostics (empty = none found).
+ */
+function detachExtensionIframes() {
+  const prefix = 'chrome-extension://' + chrome.runtime.id + '/';
+  const detached = [];
+  for (const frame of [...document.querySelectorAll('iframe')]) {
+    try {
+      if ((frame.src || '').startsWith(prefix)) {
+        detached.push(frame.src.slice(prefix.length).split('?')[0]);
+        frame.remove();
+      }
+    } catch {
+      // A half-torn-down frame must not break teardown; the tab census below
+      // still verifies the observable end state.
+    }
+  }
+  return detached;
+}
+
+async function sweepExtensionTabsVerified({ timeoutMs = 8000 } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  detachExtensionIframes();
+  let last = [];
+  let censusSucceeded = false;
+  const census = () => Promise.race([
+    listExtensionTabs(),
+    sleep(2000).then(() => { throw new Error('tabs.query stalled'); }),
+  ]);
+  while (Date.now() < deadline) {
+    let tabs;
+    try {
+      tabs = await census();
+    } catch {
+      await sleep(250);
+      continue;
+    }
+    censusSucceeded = true;
+    if (tabs.length === 0) return [];
+    last = tabs;
+    await Promise.allSettled(tabs.map((t) => chrome.tabs.remove(t.id)));
+    await sleep(250);
+  }
+  try {
+    last = await census();
+    censusSucceeded = true;
+  } catch {
+    // Keep the last observed survivors; the caller reports them loudly.
+  }
+  // M-REL1 Slice B: never report a false clean. If no census ever succeeded
+  // (wedged bridge), the observable state is UNKNOWN — say so loudly.
+  if (!censusSucceeded) return ['extension-tab census never settled (bridge wedged?)'];
+  return last.map((t) => `${t.id}:${t.url}`);
+}
+
+/**
+ * M-REL1 Slice B: release-teardown entry point. Prefers the CLI-side CDP
+ * sweep (immune to the wedged in-page extension-API bridge; requested over
+ * the loopback /signal channel like kill-sw), falling back to the in-page
+ * verified sweep. Returns survivor descriptors (empty = verified clean);
+ * never throws — callers fail loudly on survivors instead.
+ */
+async function harnessSweepExtensionPages() {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 25000);
+    let reply = null;
+    try {
+      const res = await fetch(new URL(REPORT_URL).origin + '/signal', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'sweep-extension-tabs' }),
+        signal: controller.signal,
+      });
+      reply = await res.json();
+    } finally {
+      clearTimeout(timer);
+    }
+    if (reply && Array.isArray(reply.survivors)) return reply.survivors;
+  } catch {
+    // Signal channel unavailable; fall through to the in-page sweep below.
+  }
+  return sweepExtensionTabsVerified();
+}
+
 async function cleanupTab(tab) {
   beacon('cleanup enter');
   await chrome.tabs.remove(tab.id).catch(() => {});
@@ -4731,9 +4840,42 @@ async function waitForGuideView(iframe, timeoutMs = 10000, expected = null) {
 }
 
 async function resetGuidesDatabase() {
-  await new Promise((resolve) => {
-    const req = indexedDB.deleteDatabase('pagecapture-guides');
-    req.onsuccess = req.onerror = req.onblocked = () => resolve();
+  // Deterministic precondition first: no live extension page may hold a
+  // Guides-DB connection when the delete issues. A delete issued while a
+  // connection lives blocks; worse, every later delete/open queues behind
+  // the blocked one and never settles (heartbeat-only stall, browser alive).
+  // Late-landing navigation tabs can appear after a prior scenario's own
+  // teardown sweep, so ownership is verified HERE at setup time rather than
+  // trusted from teardown time. The CLI-side CDP sweep is preferred: the
+  // in-page extension-API bridge demonstrably wedges once zombie Guide tabs
+  // accumulate, while the CLI CDP channel stays healthy.
+  const survivors = await harnessSweepExtensionPages();
+  if (survivors.length) {
+    throw new Error(`harness teardown left extension tabs alive: ${survivors.join(' | ')}`);
+  }
+  await new Promise((resolve, reject) => {
+    let settled = false;
+    const done = () => { if (!settled) { settled = true; resolve(); } };
+    let req;
+    try {
+      req = indexedDB.deleteDatabase('pagecapture-guides');
+    } catch (err) {
+      reject(new Error(`harness deleteDatabase threw: ${err?.message ?? err}`));
+      return;
+    }
+    req.onsuccess = req.onerror = req.onblocked = () => done();
+    // Defensive failure detection only (not correctness): a delete that never
+    // settles means a Guides-DB connection outlived teardown. Torn-down pages
+    // release their connections asynchronously on browser timescales (slow
+    // under headless throttling), so the bound allows generous drain time;
+    // anything beyond it is a genuinely stuck holder. Fail loudly and fast
+    // instead of hanging the suite until the CLI timeout.
+    setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        reject(new Error('harness deleteDatabase never settled: a live Guides-DB connection escaped teardown'));
+      }
+    }, 45000);
   });
   await sleep(200);
 }
@@ -6186,13 +6328,17 @@ async function testSavedStepEditBoot() {
     if (captureTab) await chrome.tabs.remove(captureTab.id).catch(() => {});
     wsIframe?.remove();
     await session.clearActiveGuide();
+    // M-REL1 Slice B: verified sweep BEFORE the delete — a delete issued
+    // while a live tab holds the DB blocks, and later deletes queue behind
+    // it unsettled (heartbeat-only stall). Survivors are recorded loudly:
+    // teardown runs before record(), so a leak fails THIS scenario instead
+    // of hanging the next one.
+    const teardownSurvivors = await harnessSweepExtensionPages();
+    if (teardownSurvivors.length) problems.push(`teardown left extension tabs alive: ${teardownSurvivors.join(' | ')}`);
     await new Promise((resolve) => {
       const req = indexedDB.deleteDatabase('pagecapture-guides');
       req.onsuccess = req.onerror = req.onblocked = () => resolve();
     });
-    // Real editor/workspace tabs self-close on return; sweep stragglers so
-    // later scenarios start clean (runner page itself is excluded).
-    await closeExtensionTabs().catch(() => {});
   }
   record(name, problems.length === 0, problems.join('; '));
 }
@@ -6513,11 +6659,17 @@ async function testSavedStepEditConflict() {
   } finally {
     wsIframe?.remove();
     await session.clearActiveGuide();
+    // M-REL1 Slice B: verified sweep BEFORE the delete — a delete issued
+    // while a live tab holds the DB blocks, and later deletes queue behind
+    // it unsettled (heartbeat-only stall). Survivors are recorded loudly:
+    // teardown runs before record(), so a leak fails THIS scenario instead
+    // of hanging the next one.
+    const teardownSurvivors = await harnessSweepExtensionPages();
+    if (teardownSurvivors.length) problems.push(`teardown left extension tabs alive: ${teardownSurvivors.join(' | ')}`);
     await new Promise((resolve) => {
       const req = indexedDB.deleteDatabase('pagecapture-guides');
       req.onsuccess = req.onerror = req.onblocked = () => resolve();
     });
-    await closeExtensionTabs().catch(() => {});
   }
   record(name, problems.length === 0, problems.join('; '));
 }
@@ -6689,11 +6841,17 @@ async function testSavedStepEditPrivacy() {
     problems.push(`exception: ${err?.message ?? err}`);
   } finally {
     wsIframe?.remove();
+    // M-REL1 Slice B: verified sweep BEFORE the delete — a delete issued
+    // while a live tab holds the DB blocks, and later deletes queue behind
+    // it unsettled (heartbeat-only stall). Survivors are recorded loudly:
+    // teardown runs before record(), so a leak fails THIS scenario instead
+    // of hanging the next one.
+    const teardownSurvivors = await harnessSweepExtensionPages();
+    if (teardownSurvivors.length) problems.push(`teardown left extension tabs alive: ${teardownSurvivors.join(' | ')}`);
     await new Promise((resolve) => {
       const req = indexedDB.deleteDatabase('pagecapture-guides');
       req.onsuccess = req.onerror = req.onblocked = () => resolve();
     });
-    await closeExtensionTabs().catch(() => {});
   }
   record(name, problems.length === 0, problems.join('; '));
 }
@@ -6809,11 +6967,17 @@ async function testSavedStepEditFallback() {
     problems.push(`exception: ${err?.message ?? err}`);
   } finally {
     await registry.clearAppTab();
+    // M-REL1 Slice B: verified sweep BEFORE the delete — a delete issued
+    // while a live tab holds the DB blocks, and later deletes queue behind
+    // it unsettled (heartbeat-only stall). Survivors are recorded loudly:
+    // teardown runs before record(), so a leak fails THIS scenario instead
+    // of hanging the next one.
+    const teardownSurvivors = await harnessSweepExtensionPages();
+    if (teardownSurvivors.length) problems.push(`teardown left extension tabs alive: ${teardownSurvivors.join(' | ')}`);
     await new Promise((resolve) => {
       const req = indexedDB.deleteDatabase('pagecapture-guides');
       req.onsuccess = req.onerror = req.onblocked = () => resolve();
     });
-    await closeExtensionTabs().catch(() => {});
   }
   record(name, problems.length === 0, problems.join('; '));
 }
