@@ -1,15 +1,17 @@
 :root {
-  --bg: #f3f4f6;
+  --bg: #f7f7f2;
   --surface: #ffffff;
-  --fg: #1f2430;
-  --muted: #6b7280;
-  --accent: #4f46e5;
-  --accent-pressed: #4338ca;
-  --accent-fg: #ffffff;
-  --border: #e2e4e9;
+  --fg: #202735;
+  --muted: #5f6572;
+  --accent: #f4c542;
+  --accent-pressed: #d9a91f;
+  --accent-strong: #8a5a16;
+  --accent-fg: #202735;
+  --focus: #a85d20;
+  --border: #e3e1d8;
   --btn-bg: #ffffff;
-  --btn-border: #d7dae0;
-  --btn-hover: #f6f7f9;
+  --btn-border: #d9d6c9;
+  --btn-hover: #f1efe7;
   --error: #b42318;
   --notice-bg: #fff7e6;
   --notice-border: #f0c36d;
@@ -24,6 +26,11 @@
     --surface: #1e2028;
     --fg: #e8eaf0;
     --muted: #9aa1ad;
+    --accent: #f4c542;
+    --accent-pressed: #d9a91f;
+    --accent-strong: #f4c542;
+    --accent-fg: #202735;
+    --focus: #f4c542;
     --border: #333743;
     --btn-bg: #262933;
     --btn-border: #3a3f4d;
@@ -65,7 +72,9 @@ body {
 /* ---- PageCapture UX tokens (M-UX1 Slice A) ----
    Stable --pc-* contract for editor surfaces (Guide consumes the same names
    in Slice E). Aliased to the existing single-source values so light/dark
-   color-scheme behavior follows automatically; no visual change by itself. */
+   color-scheme behavior follows automatically; no visual change by itself.
+   M-BRAND1 A4 points the aliases at the Tall palette (gold emphasis, ink
+   text on gold, brown/gold focus); alias NAMES are frozen. */
 :root {
   --pc-bg: var(--bg);
   --pc-surface: var(--surface);
@@ -76,11 +85,12 @@ body {
   --pc-accent: var(--accent);
   --pc-accent-contrast: var(--accent-fg);
   --pc-accent-pressed: var(--accent-pressed);
+  --pc-accent-strong: var(--accent-strong);
   --pc-hover: var(--btn-hover);
   --pc-active: var(--accent);
   --pc-active-contrast: var(--accent-fg);
   --pc-danger: var(--error);
-  --pc-focus: var(--accent);
+  --pc-focus: var(--focus);
   --pc-radius-sm: 7px;
   --pc-radius-md: 10px;
   --pc-shadow: 0 10px 28px rgba(0, 0, 0, 0.2);
@@ -398,9 +408,13 @@ body {
   cursor: pointer;
 }
 
-.color-swatch:hover,
-.color-swatch:focus-visible {
+.color-swatch:hover {
   outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.color-swatch:focus-visible {
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -470,7 +484,7 @@ body {
 .btn:focus-visible,
 .color-swatch:focus-visible,
 .property-select:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -478,7 +492,7 @@ body {
    modality — no layout/geometry impact (outline), no export impact, and
    pointer users never see it. */
 .viewport:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
 
@@ -556,7 +570,7 @@ body {
 .guide-chooser-target:focus-visible,
 .guide-chooser .btn:focus-visible,
 .guide-chooser input:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -793,7 +807,7 @@ body {
 }
 
 .annotation-focus.is-selected {
-  outline: 1px solid #fbbf24;
+  outline: 1px solid #f4c542;
   outline-offset: 3px;
 }
 
@@ -809,14 +823,14 @@ body {
 .annotation-arrow.is-selected,
 .annotation-marker.is-selected,
 .annotation-text.is-selected {
-  outline: 1px solid #fbbf24;
+  outline: 1px solid #f4c542;
   outline-offset: 3px;
   cursor: move;
 }
 
 .annotation-privacy-selection.is-selected {
   z-index: 2;
-  outline: 1px solid #fbbf24;
+  outline: 1px solid #f4c542;
   outline-offset: 3px;
   cursor: move;
 }
@@ -832,7 +846,7 @@ body {
 }
 
 .annotation-privacy.is-draft {
-  outline: 1px dashed #fbbf24;
+  outline: 1px dashed #f4c542;
   outline-offset: -1px;
   opacity: 0.85;
 }
@@ -886,7 +900,7 @@ body {
   transform: translateY(-50%);
   border: 2px solid var(--surface);
   border-radius: 4px;
-  background: #fbbf24;
+  background: #f4c542;
   cursor: ew-resize;
 }
 
@@ -905,7 +919,7 @@ body {
   padding: 4px 6px;
   border: 1px solid var(--accent);
   border-radius: 3px;
-  outline: 2px solid rgba(79, 70, 229, 0.24);
+  outline: 2px solid color-mix(in srgb, var(--focus) 28%, transparent);
   background: color-mix(in srgb, var(--surface) 94%, transparent);
   color: #111827;
   resize: none;
@@ -919,7 +933,7 @@ body {
   height: 12px;
   border: 2px solid var(--surface);
   border-radius: 2px;
-  background: #fbbf24;
+  background: #f4c542;
   pointer-events: auto;
 }
 
@@ -934,7 +948,7 @@ body {
 .shapes-menu .is-active-subtool,
 .privacy-menu .is-active-subtool {
   border-color: var(--accent);
-  color: var(--accent-pressed);
+  color: var(--accent-strong);
   box-shadow: inset 0 0 0 1px var(--accent);
 }
 
