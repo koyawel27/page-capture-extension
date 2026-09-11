@@ -2,7 +2,7 @@
 
 ## Overview
 
-PageCapture is a Manifest V3 Chrome extension with four execution contexts and no
+Tall is a Manifest V3 Chrome extension with four execution contexts and no
 build step. All screenshot processing is local.
 
 ```mermaid

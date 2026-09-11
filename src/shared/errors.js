@@ -26,7 +26,7 @@ export const USER_MESSAGES = {
     'This page cannot be captured. Browser-internal pages, extension pages, app stores and PDF viewers are restricted by the browser.',
   [ERR.CAPTURE_IN_PROGRESS]: 'A capture is already running. Please wait for it to finish.',
   [ERR.INJECTION_FAILED]:
-    'Could not attach to this page. If this is a local file, enable "Allow access to file URLs" for PageCapture in chrome://extensions.',
+    'Could not attach to this page. If this is a local file, enable "Allow access to file URLs" for Tall in chrome://extensions.',
   [ERR.COMMS_TIMEOUT]: 'The page stopped responding during capture. Please retry.',
   [ERR.PAGE_UNLOADED]: 'The page navigated away during capture. Capture was cancelled.',
   [ERR.TAB_NOT_ACTIVE]:
@@ -34,7 +34,7 @@ export const USER_MESSAGES = {
   [ERR.WINDOW_RESIZED]:
     'The browser window was resized during capture. Capture was cancelled — please keep the window size fixed and retry.',
   [ERR.CAPTURE_PERMISSION]:
-    'Capture permission was not granted. Start captures by clicking the PageCapture toolbar button.',
+    'Capture permission was not granted. Start captures by clicking the Tall toolbar button.',
   [ERR.CAPTURE_FAILED]: 'The browser refused the screenshot request. Please retry.',
   [ERR.PAGE_TOO_LARGE]:
     'This page is too tall to stitch into one image at full resolution. Try capturing it in parts.',

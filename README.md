@@ -1,4 +1,6 @@
-# PageCapture
+# Tall
+
+Capture more. Explain clearly.
 
 A privacy-first Chrome (Manifest V3) extension for webpage screenshots: capture the
 **visible area**, the **entire scrolling page** as one correctly stitched
@@ -17,7 +19,7 @@ Requires Chrome 114+ (or a current Chromium browser).
 ## Use
 
 1. Open the page you want to capture
-2. Click the PageCapture toolbar icon
+2. Click the Tall toolbar icon
 3. Choose **Capture full page**, **Capture visible area**, or **Capture area**
 4. The page scrolls itself briefly (full-page mode), then a preview opens
 5. Annotate in the editor as needed, then copy the PNG to the clipboard or
@@ -31,7 +33,7 @@ with browser Print / Save as PDF).
 Note: keep the tab in the foreground and the window size fixed while a capture
 runs; both interruptions cancel the capture safely with a clear message.
 
-For `file://` pages, enable "Allow access to file URLs" for PageCapture in
+For `file://` pages, enable "Allow access to file URLs" for Tall in
 `chrome://extensions`.
 
 ## Keyboard shortcuts

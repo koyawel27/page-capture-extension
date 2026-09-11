@@ -5091,7 +5091,7 @@ async function testGuidesUiAutosaveConflict() {
     await sleep(1100);
     const banner = docB.querySelector('.conflict-banner');
     if (!banner || banner.hidden) problems.push('stale-revision write did not surface the conflict banner');
-    else if (!banner.textContent.includes('changed in another PageCapture tab')) problems.push('conflict banner text mismatch');
+    else if (!banner.textContent.includes('changed in another Tall tab')) problems.push('conflict banner text mismatch');
     await withProbeStore(async (store) => {
       const guide = await store.getGuide(guideId);
       if (guide.description === 'Tab B conflicting description') problems.push('conflicting write silently overwrote the stored record');
@@ -8632,7 +8632,7 @@ async function testStepTextAutosave() {
     const conflicted = await pollFor(() => {
       try {
         const box = doc.querySelector('.step-status-box');
-        return box && !box.hidden && box.textContent.includes('This step changed in another PageCapture tab.');
+        return box && !box.hidden && box.textContent.includes('This step changed in another Tall tab.');
       } catch { return false; }
     }, 8000);
     if (!conflicted) problems.push('step revision conflict did not surface the scoped conflict state');
@@ -9139,7 +9139,7 @@ async function testStepReorderDelete() {
     const conflictShown = await pollFor(() => {
       try {
         const banner = doc.querySelector('.conflict-banner');
-        return banner && !banner.hidden && banner.textContent.includes('This guide changed in another PageCapture tab.');
+        return banner && !banner.hidden && banner.textContent.includes('This guide changed in another Tall tab.');
       } catch { return false; }
     }, 8000);
     if (!conflictShown) problems.push('stale reorder did not surface the guide conflict');

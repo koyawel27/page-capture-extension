@@ -10,7 +10,7 @@ export function sanitizeHost(host) {
 }
 
 /**
- * Shared PageCapture export basename: `PageCapture-2026-08-16_14-05-33_example.com`.
+ * Shared Tall export basename: `Tall-2026-08-16_14-05-33_example.com`.
  * Local time on purpose — users correlate filenames with when they took the shot.
  * Format wrappers below append only the extension, so PNG and JPEG basenames
  * can never diverge in stamp, host, or sanitization (D055).
@@ -21,11 +21,11 @@ function buildExportBasename({ host, date = new Date() } = {}) {
     `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
     `_${pad(date.getHours())}-${pad(date.getMinutes())}-${pad(date.getSeconds())}`;
   const hostPart = host ? `_${sanitizeHost(host)}` : '';
-  return `PageCapture-${stamp}${hostPart}`;
+  return `Tall-${stamp}${hostPart}`;
 }
 
 /**
- * "PageCapture-2026-08-16_14-05-33_example.com.png"
+ * "Tall-2026-08-16_14-05-33_example.com.png"
  * Unchanged M-EXP1 behavior: identical shape to the pre-expansion contract.
  */
 export function buildPngFilename(options) {

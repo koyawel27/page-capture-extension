@@ -2,7 +2,7 @@
 
 ## Summary
 
-PageCapture processes everything locally. It makes **no network requests**
+Tall processes everything locally. It makes **no network requests**
 whatsoever, keeps no accounts, analytics, or identifiers, and accesses a page
 only after an explicit user action, only for the tab being captured, only for
 the duration of the capture. Screenshots the user explicitly saves into Guides

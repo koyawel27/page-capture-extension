@@ -204,7 +204,7 @@ export function renderMyGuides({ store, section, topbarActions, navigate, staleN
     return el('div', { class: 'card guide-row is-unreadable' }, [
       el('span', { class: 'guide-meta' }, [
         el('span', { class: 'guide-title', text: 'Unreadable local guide data was found' }),
-        el('span', { class: 'guide-sub', text: 'A saved record could not be identified. PageCapture left it untouched — no data was changed or removed.' }),
+        el('span', { class: 'guide-sub', text: 'A saved record could not be identified. Tall left it untouched — no data was changed or removed.' }),
       ]),
     ]);
   }

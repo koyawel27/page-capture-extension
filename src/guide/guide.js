@@ -184,7 +184,7 @@ async function boot() {
   } catch (error) {
     showMessage(
       error?.code === 'DB_VERSION_NEWER'
-        ? 'This guide database was created by a newer version of PageCapture. Update the extension to open your guides.'
+        ? 'This guide database was created by a newer version of Tall. Update the extension to open your guides.'
         : 'Guides could not be opened. Your saved guides were not modified.',
       { detail: String(error?.message ?? error), retry: boot },
     );

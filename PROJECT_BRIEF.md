@@ -1,8 +1,8 @@
-# PROJECT_BRIEF — PageCapture
+# PROJECT_BRIEF — Tall
 
 ## Purpose
 
-PageCapture is a Chrome (Manifest V3) browser extension for taking screenshots of webpages:
+Tall is a Chrome (Manifest V3) browser extension for taking screenshots of webpages:
 the visible viewport and full scrolling pages, stitched into a single high-resolution PNG.
 
 ## Problem

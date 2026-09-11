@@ -22,8 +22,8 @@ test('sanitizeHost replaces unsafe characters', () => {
 
 test('buildPngFilename produces stable, sortable names', () => {
   const name = buildPngFilename({ host: 'example.com', date: new Date(2026, 7, 16, 14, 5, 33) });
-  assert.equal(name, 'PageCapture-2026-08-16_14-05-33_example.com.png');
-  assert.equal(buildPngFilename({ date: new Date(2026, 0, 2, 3, 4, 5) }), 'PageCapture-2026-01-02_03-04-05.png');
+  assert.equal(name, 'Tall-2026-08-16_14-05-33_example.com.png');
+  assert.equal(buildPngFilename({ date: new Date(2026, 0, 2, 3, 4, 5) }), 'Tall-2026-01-02_03-04-05.png');
 });
 
 test('hostFromUrl tolerates bad input', () => {

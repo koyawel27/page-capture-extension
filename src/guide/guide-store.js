@@ -86,7 +86,7 @@ function openDatabase(indexedDBFactory = globalThis.indexedDB) {
       reject(new GuideError(
         newer ? GUIDE_ERROR.DB_VERSION_NEWER : GUIDE_ERROR.DB_OPEN_FAILED,
         newer
-          ? 'this guide database was created by a newer version of PageCapture'
+          ? 'this guide database was created by a newer version of Tall'
           : 'could not open the guide database',
         { cause: error },
       ));

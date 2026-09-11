@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "PageCapture",
+  "name": "Tall",
   "version": "0.1.0",
   "description": "Capture, edit and export webpage screenshots (PNG/JPEG) and build local guides. Fully local — no uploads, no accounts.",
   "minimum_chrome_version": "114",
@@ -11,7 +11,7 @@
     "128": "icons/icon128.png"
   },
   "action": {
-    "default_title": "PageCapture",
+    "default_title": "Tall",
     "default_popup": "src/popup/popup.html",
     "default_icon": {
       "16": "icons/icon16.png",

@@ -2446,7 +2446,7 @@ function render({ dataUrl: url, meta: captureMeta }, { initialDocument = null } 
   updateImageInfo();
   els.truncatedNote.hidden = !captureMeta.truncated;
   if (captureMeta.truncated) els.truncatedNote.textContent = captureMeta.truncatedReason === 'scroll-limited' ? 'This page could not be scrolled any further (custom scroll container or overflow layout) — only the top portion could be captured.' : 'The page exceeded the maximum capture size — the top portion is shown.';
-  document.title = `${filename} — PageCapture`;
+  document.title = `${filename} — Tall`;
 }
 
 const CLAIM_RETRY_DELAYS_MS = [600, 2500];

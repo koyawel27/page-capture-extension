@@ -198,7 +198,7 @@ export function assertRevisionMatches(record, expectedRevision, label) {
   if (!record || record.revision !== expectedRevision) {
     throw new GuideError(
       GUIDE_ERROR.REVISION_CONFLICT,
-      `${label} changed in another PageCapture tab (expected revision ${expectedRevision}, stored ${record?.revision ?? 'none'})`,
+      `${label} changed in another Tall tab (expected revision ${expectedRevision}, stored ${record?.revision ?? 'none'})`,
     );
   }
   return record;

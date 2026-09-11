@@ -749,3 +749,19 @@ Append-only; never edit or delete an entry (supersede with a new entry instead).
   owner gate. Licensing is unchanged (still undecided — private use only
   until the owner decides). Rationale: traceable, honest versioning without
   premature 1.0 signaling.
+
+- **D058 — Tall User-Facing Identity; D057 Naming Clause Superseded.** Tall is
+  now the current user-facing product identity (installed name, toolbar title,
+  editor/Guide titles and messages, user-facing errors, export filename brand
+  prefix). This supersedes ONLY D057's temporary clause retaining PageCapture
+  for the targeted 0.2.0 release; D057's unrelated release-readiness rules
+  (target strategy, no premature tag, approval sequencing, undecided license)
+  remain valid. Internal PageCapture implementation identifiers (IndexedDB
+  name/stores, session/storage keys, command IDs, message types, selectors,
+  data attributes, log prefixes, `--pc-*` tokens, fixture/test internals) are
+  NOT renamed: no storage/schema migration. Export filenames change ONLY the
+  brand prefix (`Tall-<stamp>_<host>.png/.jpg`); all other D055 filename and
+  encoding semantics (timestamp, host, sanitization, extensions, presets,
+  pristine/edited rendering, privacy flattening) are unchanged — D055 is not
+  rewritten. Tallkit is supporting product-family terminology only, never a
+  navigation layer or separate app. Logo/icon selection is not decided here.

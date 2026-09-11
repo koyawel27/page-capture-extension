@@ -32,8 +32,8 @@ import {
   workspaceDisposeOrder,
 } from '../guide-ui.js';
 
-const CONFLICT_TEXT = 'This guide changed in another PageCapture tab. Reload to continue.';
-const STEP_CONFLICT_TEXT = 'This step changed in another PageCapture tab.';
+const CONFLICT_TEXT = 'This guide changed in another Tall tab. Reload to continue.';
+const STEP_CONFLICT_TEXT = 'This step changed in another Tall tab.';
 const STEP_SAVE_FAILED_TEXT = 'Step changes could not be saved.';
 const REORDER_FAILED_TEXT = 'Step order could not be saved.';
 const DELETE_FAILED_TEXT = 'This step could not be deleted.';
@@ -151,7 +151,7 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
   function showDeletedElsewhere() {
     deleted = true;
     conflictBanner.replaceChildren(
-      el('p', { text: 'This guide was deleted in another PageCapture tab.', style: 'margin:0;' }),
+      el('p', { text: 'This guide was deleted in another Tall tab.', style: 'margin:0;' }),
       el('button', {
         class: 'btn',
         type: 'button',
@@ -466,7 +466,7 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
       stepsHost.append(wrap);
     }
     if (!stepEntries.length) {
-      stepsHost.append(el('p', { class: 'muted', text: 'No steps yet. Capturing steps into this guide arrives with the next update.' }));
+      stepsHost.append(el('p', { class: 'muted', text: 'No steps yet. Use “Capture Next Step” to capture a page into this guide.' }));
     }
   }
 
@@ -897,7 +897,7 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
   const captureNextButton = el('button', { class: 'btn btn-primary capture-next', type: 'button', text: 'Capture Next Step' });
   const activeChip = el('div', { class: 'active-guide-chip', hidden: true }, [
     el('strong', { text: 'Guide mode active' }),
-    el('span', { class: 'muted', text: 'Capture any page with the PageCapture popup, then save it as a step.' }),
+    el('span', { class: 'muted', text: 'Capture any page with the Tall popup, then save it as a step.' }),
   ]);
   const activeChipExit = el('button', { class: 'btn', type: 'button', text: 'Exit guide mode', onclick: () => exitGuideMode() });
   activeChip.append(activeChipExit);
@@ -1314,7 +1314,7 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
     const number = stepNumberFor(stepId);
     const dangerZone = el('div', { class: 'step-danger-zone', role: 'alert' }, [
       el('p', { text: `Delete Step ${number}?`, style: 'margin:0;font-weight:650;' }),
-      el('p', { class: 'muted', text: "Its saved screenshot and Step data will be removed from PageCapture's local Guide storage. There is no recycle bin or history.", style: 'margin:0;' }),
+      el('p', { class: 'muted', text: "Its saved screenshot and Step data will be removed from Tall's local Guide storage. There is no recycle bin or history.", style: 'margin:0;' }),
       el('div', { class: 'step-danger-actions' }, [
         el('button', { class: 'btn btn-danger', type: 'button', text: `Delete Step ${number}`, onclick: () => performDeleteStep(stepId) }),
         el('button', {

@@ -76,18 +76,18 @@ test('export policy objects are frozen against accidental mutation', () => {
 
 const FIXED_DATE = new Date(2026, 7, 16, 14, 5, 33);
 
-test('PNG filename behavior is unchanged (byte-for-byte contract)', () => {
+test('PNG filename keeps stable, sortable shape with the Tall brand prefix', () => {
   assert.equal(
     buildPngFilename({ host: 'example.com', date: FIXED_DATE }),
-    'PageCapture-2026-08-16_14-05-33_example.com.png',
+    'Tall-2026-08-16_14-05-33_example.com.png',
   );
-  assert.equal(buildPngFilename({ date: new Date(2026, 0, 2, 3, 4, 5) }), 'PageCapture-2026-01-02_03-04-05.png');
+  assert.equal(buildPngFilename({ date: new Date(2026, 0, 2, 3, 4, 5) }), 'Tall-2026-01-02_03-04-05.png');
 });
 
 test('JPEG filename shares the identical basename with only .jpg differing', () => {
   const png = buildPngFilename({ host: 'example.com', date: FIXED_DATE });
   const jpg = buildJpegFilename({ host: 'example.com', date: FIXED_DATE });
-  assert.equal(jpg, 'PageCapture-2026-08-16_14-05-33_example.com.jpg');
+  assert.equal(jpg, 'Tall-2026-08-16_14-05-33_example.com.jpg');
   assert.equal(jpg.slice(0, -4), png.slice(0, -4));
 });
 

@@ -205,7 +205,7 @@ Report artifact: `tests/e2e/.artifacts/e2e-report.json` (written by each run).
 ## Manual test matrix (needs a human on real Chrome)
 
 Priority order. For each: load the unpacked extension, open the page, click the
-PageCapture toolbar button, choose **Capture full page**, and observe.
+Tall toolbar button, choose **Capture full page**, and observe.
 
 | ID | Scenario | Where | Expected | Observed | Pass? |
 |---|---|---|---|---|---|
@@ -256,7 +256,7 @@ PageCapture toolbar button, choose **Capture full page**, and observe.
 
 1. Which M-IDs passed/failed
 2. For failures: console errors from the page (F12), service-worker errors
-   (`chrome://extensions` → PageCapture → "service worker" link), and the produced
+   (`chrome://extensions` → Tall → "service worker" link), and the produced
    screenshot if it looks wrong
 3. The URL of any problematic page (public pages only)
 
