@@ -5293,17 +5293,37 @@ async function testGuidesUiLayoutKeyboard() {
     await sleep(200);
     if (toggle.offsetParent !== null) problems.push('sidebar toggle must be hidden at desktop width');
     if (sidebar.offsetParent === null) problems.push('sidebar must be visible by default at desktop width');
-    // Wide header alignment: buttons and the title input share one coherent
-    // row (bottom-aligned) instead of sitting on different baselines.
-    const headerControls = [...doc.querySelectorAll('.workspace-header > .btn, .workspace-header > .guide-actions .btn')];
-    const titleField = doc.querySelector('.workspace-title-field input');
-    if (headerControls.length < 2 || !titleField) {
-      problems.push('workspace header controls not found for alignment check');
+    // Wide chrome alignment (M-BRAND1 A5.1P2): the action-row buttons share
+    // one coherent baseline with each other — the Guide title no longer
+    // sits between the controls (it lives in the centered identity block
+    // below, at one shared measure with the description).
+    const headerControls = [...doc.querySelectorAll('.workspace-header .btn')];
+    if (headerControls.length < 3) {
+      problems.push('workspace chrome controls not found for alignment check');
     } else {
-      const inputBottom = Math.round(titleField.getBoundingClientRect().bottom);
       const visible = headerControls.filter((button) => button.getBoundingClientRect().width > 0);
-      const misaligned = visible.filter((button) => Math.abs(button.getBoundingClientRect().bottom - inputBottom) > 3);
-      if (misaligned.length) problems.push(`${misaligned.length} header control(s) not bottom-aligned with the title input at desktop width`);
+      const tops = visible.map((button) => Math.round(button.getBoundingClientRect().top));
+      const baseline = tops[0];
+      const misaligned = visible.filter((button) => Math.abs(Math.round(button.getBoundingClientRect().top) - baseline) > 3);
+      if (misaligned.length) problems.push(`${misaligned.length} chrome control(s) not baseline-aligned in the action row at desktop width`);
+    }
+    // Centered identity (A5.1P2 §3): title + description share one measure
+    // inside a centered block — no full-viewport stretch, no per-keystroke
+    // resizing (static CSS widths only).
+    const identityBlock = doc.querySelector('.workspace-identity');
+    const identityTitle = doc.querySelector('.workspace-identity .workspace-title-field input');
+    const identityDesc = doc.querySelector('.workspace-identity .workspace-description textarea');
+    if (!identityBlock || !identityTitle || !identityDesc) {
+      problems.push('centered guide identity (title + description) not found');
+    } else {
+      const titleW = Math.round(identityTitle.getBoundingClientRect().width);
+      const descW = Math.round(identityDesc.getBoundingClientRect().width);
+      if (Math.abs(titleW - descW) > 4) problems.push(`guide title (${titleW}px) and description (${descW}px) do not share one measure`);
+      const idRect = identityBlock.getBoundingClientRect();
+      const viewportW = doc.documentElement.clientWidth;
+      const leftGap = Math.round(idRect.left);
+      const rightGap = Math.round(viewportW - idRect.right);
+      if (Math.abs(leftGap - rightGap) > 24) problems.push(`guide identity not centered (left ${leftGap}px, right ${rightGap}px)`);
     }
   } catch (err) {
     problems.push(`exception: ${err?.message ?? err}`);
@@ -5334,25 +5354,33 @@ async function testGuidesUiVisualAlignment() {
     if (!css.includes('--pc-accent')) problems.push('shared --pc-* token bridge missing from guide.css');
     if (!css.includes('prefers-reduced-motion')) problems.push('reduced-motion handling missing from guide.css');
 
-    // Compact rows (list manager, not card gallery) with reachable actions.
+    // Document cards (M-BRAND1 A5.1R: thumbnail-led grid, not separator rows)
+    // with reachable actions. The ceiling guards runaway growth, not the
+    // card design itself (cards are ~250-300px by construction).
     const rows = [...doc.querySelectorAll('#view-my-guides .guide-row')];
-    if (rows.length !== 3) problems.push(`expected 3 compact rows, got ${rows.length}`);
+    if (rows.length !== 3) problems.push(`expected 3 guide cards, got ${rows.length}`);
     for (const row of rows) {
-      if (row.getBoundingClientRect().height > 160) problems.push('guide row is card-sized, not compact');
+      if (row.getBoundingClientRect().height > 360) problems.push('guide card oversized, not a restrained document card');
       if (!row.querySelector('.guide-title') || !row.querySelector('.guide-actions .btn')) problems.push('guide row missing title or actions');
     }
     const newGuide = doc.querySelector('#topbar-actions .btn-primary');
     if (!newGuide || newGuide.textContent !== 'New Guide') problems.push('New Guide primary action missing from the topbar');
 
-    // Token bridge resolves live to the editor's accent (light scheme).
+    // Token bridge resolves live to the Tall accent shared with the editor (light scheme: Tall Gold).
+    // Selection is Ink-led structure (M-BRAND1 A5.1P1 §10): the selected
+    // Step row carries an Ink border + inset leading bar, reserving Gold
+    // for primary action. Focus keeps the separate --pc-focus ring.
     const probePrimary = doc.createElement('button');
     probePrimary.className = 'btn btn-primary';
     const probeSelected = doc.createElement('div');
     probeSelected.className = 'step-row is-selected';
     doc.body.append(probePrimary, probeSelected);
-    const ACCENT_RGB = 'rgb(79, 70, 229)';
+    const ACCENT_RGB = 'rgb(244, 197, 66)';
+    const INK_RGB = 'rgb(32, 39, 53)';
     if (win.getComputedStyle(probePrimary).backgroundColor !== ACCENT_RGB) problems.push(`primary bridge broken (got ${win.getComputedStyle(probePrimary).backgroundColor})`);
-    if (win.getComputedStyle(probeSelected).borderColor !== ACCENT_RGB) problems.push(`selected-state bridge broken (got ${win.getComputedStyle(probeSelected).borderColor})`);
+    const probeSelStyle = win.getComputedStyle(probeSelected);
+    if (probeSelStyle.borderColor !== INK_RGB) problems.push(`selected-state bridge broken (got ${probeSelStyle.borderColor})`);
+    if (probeSelStyle.boxShadow === 'none') problems.push('selected-step leading indicator missing');
     probePrimary.remove();
     probeSelected.remove();
 
@@ -8591,11 +8619,11 @@ async function testStepTextAutosave() {
       });
       const rowTitle = doc.querySelector(`.step-row-wrap[data-step-id="${stepA}"] .step-row-title`)?.textContent;
       if (rowTitle !== 'Alpha edited') problems.push(`sidebar title did not follow typing (got ${rowTitle})`);
-      // Correction 2: heading tracks the same step identity while typing.
+      // Direction A.2: heading shows the bare Step cue while typing; the live title input owns the edited text.
       const headingNow = await pollFor(() => {
-        try { return doc.querySelector('.step-main-title')?.textContent === 'Step 1 — Alpha edited'; } catch { return false; }
+        try { return doc.querySelector('.step-main-title')?.textContent === 'Step 1'; } catch { return false; }
       }, 8000);
-      if (!headingNow) problems.push(`heading did not track the edited title (got "${doc.querySelector('.step-main-title')?.textContent}")`);
+      if (!headingNow) problems.push(`heading is not the Step 1 cue (got "${doc.querySelector('.step-main-title')?.textContent}")`);
       // Correction 2: both authoring fields sit above the screenshot.
       {
         const shot = doc.querySelector('.step-main-render');
@@ -8681,7 +8709,7 @@ async function testStepTextAutosave() {
       const settledA = await pollFor(() => {
         try {
           return selectedIdOf(doc) === stepA
-            && (doc.querySelector('.step-main-title')?.textContent.startsWith('Step 1 — ') ?? false)
+            && (doc.querySelector('.step-main-title')?.textContent === 'Step 1' ?? false)
             && Boolean(doc.querySelector('.step-shot-slot .step-main-render'));
         } catch { return false; }
       }, 8000);
@@ -8750,9 +8778,9 @@ async function testStepReorderDelete() {
     const selectedIdOf = () => doc.querySelector('#steps-sidebar .step-row.is-selected')?.dataset.stepId ?? null;
     const orderOf = () => [...doc.querySelectorAll('#steps-sidebar .step-row-wrap')].map((w) => w.dataset.stepId);
 
-    // ---- Layout: Step N — title heading, title+instruction above screenshot --
+    // ---- Layout: Step N cue heading, title+instruction above screenshot --
     const mainTitle = () => doc.querySelector('.step-main-title')?.textContent ?? '';
-    if (mainTitle() !== 'Step 1 — Alpha') problems.push(`main heading must be "Step 1 — Alpha", got "${mainTitle()}"`);
+    if (mainTitle() !== 'Step 1') problems.push(`main heading must be the Step 1 cue, got \"${mainTitle()}\"`);
     {
       const titleField = doc.querySelector('#workspace-step-title');
       const instructionField = doc.querySelector('#workspace-step-instruction');
@@ -8901,7 +8929,7 @@ async function testStepReorderDelete() {
       if (selectedIdOf() !== stepIds[0]) problems.push('drag changed the selected step id');
       // Correction 2 identity: the moved step keeps its title, inputs,
       // revision, screenshot binding, and URL — only the number derives.
-      if (mainTitle() !== 'Step 3 — Alpha') problems.push(`main heading did not follow the moved step identity (got "${mainTitle()}")`);
+      if (mainTitle() !== 'Step 3') problems.push(`main heading did not follow the moved step cue (got "${mainTitle()}")`);
       if (doc.getElementById('workspace-step-title')?.value !== 'Alpha') problems.push('title input lost the moved step identity after drag');
       if (!iframe.contentWindow.location.search.includes(stepIds[0])) problems.push('canonical URL left the moved step after drag');
       if (host()?.classList.contains('is-reordering')) problems.push('stale is-reordering after drop');
@@ -8944,7 +8972,7 @@ async function testStepReorderDelete() {
         if ((await store.getGuide(guideId)).revision !== revBeforeUp + 1) problems.push('upward drag was not exactly one revision');
       });
       if (selectedIdOf() !== stepIds[0]) problems.push('upward drag changed the selected step id');
-      if (mainTitle() !== 'Step 3 — Alpha') problems.push(`heading lost identity after upward drag (got "${mainTitle()}")`);
+      if (mainTitle() !== 'Step 3') problems.push(`heading lost cue after upward drag (got "${mainTitle()}")`);
     }
 
     // ---- pointercancel: preview reverts, zero mutation ----------------------
@@ -9070,7 +9098,7 @@ async function testStepReorderDelete() {
     const kbMoved = await pollFor(() => { try { return orderOf()[1] === stepIds[0]; } catch { return false; } }, 8000);
     if (!kbMoved) problems.push('Move up did not reorder');
     if (selectedIdOf() !== stepIds[0]) problems.push('keyboard reorder lost the selection');
-    if (mainTitle() !== 'Step 2 — Alpha') problems.push(`heading did not follow keyboard reorder (got "${mainTitle()}")`);
+    if (mainTitle() !== 'Step 2') problems.push(`heading did not follow keyboard reorder (got "${mainTitle()}")`);
     // Boundaries: move to first, then Move up must disable; last row Move down disables.
     // (Entering order is [Gamma, Beta, Alpha] after the upward handle drag,
     // so the last step here is Beta.)

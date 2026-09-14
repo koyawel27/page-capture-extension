@@ -1,44 +1,49 @@
+/* Single-source values map onto the shared Tall foundation
+   (src/shared/tokens.css, M-BRAND1 A5.1F). Every mapping below is
+   computed-identical to the literal it replaced — visual parity.
+   Editor-local tokens (checkerboard, canvas annotation colors) stay
+   local: they are inventoried, not folded into Tall roles here. */
 :root {
-  --bg: #f7f7f2;
-  --surface: #ffffff;
-  --fg: #202735;
-  --muted: #5f6572;
-  --accent: #f4c542;
-  --accent-pressed: #d9a91f;
-  --accent-strong: #8a5a16;
-  --accent-fg: #202735;
-  --focus: #a85d20;
-  --border: #e3e1d8;
-  --btn-bg: #ffffff;
-  --btn-border: #d9d6c9;
-  --btn-hover: #f1efe7;
-  --error: #b42318;
-  --notice-bg: #fff7e6;
-  --notice-border: #f0c36d;
-  --notice-fg: #7a5b0d;
+  --bg: var(--tall-canvas);
+  --surface: var(--tall-surface);
+  --fg: var(--tall-ink);
+  --muted: var(--tall-text-muted);
+  --accent: var(--tall-gold);
+  --accent-pressed: var(--tall-gold-pressed);
+  --accent-strong: var(--tall-gold-strong);
+  --accent-fg: var(--tall-text-on-gold);
+  --focus: var(--tall-focus);
+  --border: var(--tall-border);
+  --btn-bg: var(--tall-surface-raised);
+  --btn-border: var(--tall-border-strong);
+  --btn-hover: var(--tall-surface-muted);
+  --error: var(--tall-danger);
+  --notice-bg: var(--tall-notice-bg);
+  --notice-border: var(--tall-notice-border);
+  --notice-fg: var(--tall-notice-fg);
   --checker-a: #ffffff;
   --checker-b: #e9eaee;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #17181d;
-    --surface: #1e2028;
-    --fg: #e8eaf0;
-    --muted: #9aa1ad;
-    --accent: #f4c542;
-    --accent-pressed: #d9a91f;
-    --accent-strong: #f4c542;
-    --accent-fg: #202735;
-    --focus: #f4c542;
-    --border: #333743;
-    --btn-bg: #262933;
-    --btn-border: #3a3f4d;
-    --btn-hover: #2d313d;
-    --error: #f97066;
-    --notice-bg: #3a2f14;
-    --notice-border: #7a5b0d;
-    --notice-fg: #f0c36d;
+    --bg: var(--tall-canvas);
+    --surface: var(--tall-surface);
+    --fg: var(--tall-ink);
+    --muted: var(--tall-text-muted);
+    --accent: var(--tall-gold);
+    --accent-pressed: var(--tall-gold-pressed);
+    --accent-strong: var(--tall-gold-strong);
+    --accent-fg: var(--tall-text-on-gold);
+    --focus: var(--tall-focus);
+    --border: var(--tall-border);
+    --btn-bg: var(--tall-surface-raised);
+    --btn-border: var(--tall-border-strong);
+    --btn-hover: var(--tall-surface-muted);
+    --error: var(--tall-danger);
+    --notice-bg: var(--tall-notice-bg);
+    --notice-border: var(--tall-notice-border);
+    --notice-fg: var(--tall-notice-fg);
     --checker-a: #20222a;
     --checker-b: #191b21;
   }
@@ -91,14 +96,16 @@ body {
   --pc-active-contrast: var(--accent-fg);
   --pc-danger: var(--error);
   --pc-focus: var(--focus);
+  /* --pc-radius-sm stays 7px literal (A5.1F inventory): frozen contract with
+     no tall-scale equivalent yet — do not fold into 6px or 8px here. */
   --pc-radius-sm: 7px;
-  --pc-radius-md: 10px;
-  --pc-shadow: 0 10px 28px rgba(0, 0, 0, 0.2);
-  --pc-space-xs: 4px;
-  --pc-space-sm: 8px;
-  --pc-space-md: 12px;
-  --pc-space-lg: 16px;
-  --pc-space-xl: 24px;
+  --pc-radius-md: var(--tall-radius-surface);
+  --pc-shadow: var(--tall-shadow-elevated);
+  --pc-space-xs: var(--tall-space-1);
+  --pc-space-sm: var(--tall-space-2);
+  --pc-space-md: var(--tall-space-3);
+  --pc-space-lg: var(--tall-space-4);
+  --pc-space-xl: var(--tall-space-6);
 }
 
 /* ---- toolbar ---- */

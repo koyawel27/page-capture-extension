@@ -1,0 +1,142 @@
+/* Tall shared design foundation (M-BRAND1 A5.1F) ---------------------------------
+   ONE shared token vocabulary for the Tall surfaces (Popup, Guide Creator
+   incl. My Guides / Workspace / Preview, Screenshot Editor).
+
+   VISUAL-PARITY MANDATE: every value below is the CURRENT accepted
+   working-tree value, not a redesign. Component stylesheets keep their own
+   single-source names (:root --bg/--surface/... and the frozen --pc-*
+   aliases); they map onto these canonical --tall-* tokens ONLY where the
+   computed value is EXACTLY identical. Genuine cross-surface differences
+   stay as documented local overrides (see notes) for the future visual
+   pass to decide.
+
+   CASCADE SAFETY: this file contains ONLY :root custom-property
+   declarations (light + prefers-color-scheme dark). No element, class, or
+   universal selectors — it cannot override any component rule. Load it
+   BEFORE the surface stylesheet so surface :root mappings resolve.
+
+   NO user-facing theme preference is added here (deferred); the dark
+   values below mirror the existing per-stylesheet dark blocks exactly.
+   Reduced-motion behavior is untouched (owned by component stylesheets).
+*/
+
+:root {
+  /* ---- Color roles (light = current accepted state) ---- */
+  --tall-canvas: #f7f7f2; /* application canvas / page background */
+  --tall-surface: #ffffff; /* working surface / cards / menus */
+  --tall-surface-raised: #ffffff; /* raised control surface (buttons) */
+  --tall-surface-muted: #f1efe7; /* muted/inset surface, hover wash */
+  --tall-ink: #202735; /* primary text */
+  --tall-text-muted: #5f6572; /* secondary text */
+  --tall-gold: #f4c542; /* Tall accent (selection, primary fill) */
+  --tall-gold-pressed: #d9a91f; /* accent hover/pressed */
+  --tall-gold-strong: #8a5a16; /* readable-on-light gold companion */
+  --tall-text-on-gold: #202735; /* text on gold fills */
+  --tall-focus: #a85d20; /* keyboard focus ring (NOT the accent) */
+  --tall-danger: #b42318;
+  --tall-danger-bg: #fef3f2;
+  --tall-border: #e3e1d8; /* decorative hairlines */
+  --tall-border-strong: #d9d6c9; /* control edges */
+  --tall-notice-bg: #fff7e6;
+  --tall-notice-border: #f0c36d;
+  --tall-notice-fg: #7a5b0d;
+  /* Screenshot/content stage tone: supporting surface for the screenshot
+     ONLY — never an action/selection/navigation color. Today only the
+     Guide Workspace consumes it. */
+  --tall-stone: #e7e3d8;
+
+  /* ---- Surface model (semantic vocabulary; values alias the roles) ---- */
+  --tall-surface-app: var(--tall-canvas); /* application canvas */
+  --tall-surface-work: var(--tall-surface); /* working surface */
+  --tall-surface-inset: var(--tall-surface-muted); /* muted/inset surface */
+  --tall-surface-stage: var(--tall-stone); /* screenshot/content stage */
+  --tall-surface-overlay: var(--tall-surface); /* floating overlay/menu */
+
+  /* ---- Spacing scale (4px base, future vocabulary) ---- */
+  --tall-space-1: 4px;
+  --tall-space-2: 8px;
+  --tall-space-3: 12px;
+  --tall-space-4: 16px;
+  --tall-space-5: 20px;
+  --tall-space-6: 24px;
+  --tall-space-7: 32px;
+
+  /* ---- Radius scale (intended future vocabulary) ----
+     Legacy/outlier values (7px pc-sm, 9px editor menus, 6px/4px/2-3px
+     smalls, 50% dots) are inventoried, NOT folded in — see A5.1F report. */
+  --tall-radius-control: 8px; /* buttons, inputs */
+  --tall-radius-surface: 10px; /* cards, default surface */
+  --tall-radius-card: 12px; /* large cards, document shells */
+  --tall-radius-pill: 999px; /* pills, status dots */
+
+  /* ---- Shadow scale (roles only; no visual normalization yet) ----
+     --tall-shadow-overlay uses the editor's rgba() spelling; the Guide
+     rgb(0 0 0 / 0.18) spelling is computed-identical (verified). */
+  --tall-shadow-resting: 0 1px 2px rgb(0 0 0 / 0.06);
+  --tall-shadow-menu: 0 2px 8px rgb(0 0 0 / 0.07);
+  --tall-shadow-overlay: 0 8px 24px rgba(0, 0, 0, 0.18);
+  --tall-shadow-drag: 0 6px 18px rgb(0 0 0 / 0.22);
+  --tall-shadow-elevated: 0 10px 28px rgba(0, 0, 0, 0.2);
+
+  /* ---- Typography foundation (vocabulary; rendered type unchanged) ----
+     550/650 weights are deliberately NOT tokenized: they render today and
+     are inventoried for the future type pass (intended 500/600). */
+  --tall-font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --tall-text-caption: 11px;
+  --tall-text-control: 12px;
+  --tall-text-body: 13px;
+  --tall-text-title: 15px;
+  --tall-text-heading: 20px;
+  --tall-leading-body: 1.5; /* NOTE: popup body uses 1.45 (local, kept) */
+  --tall-weight-regular: 400;
+  --tall-weight-medium: 500;
+  --tall-weight-semibold: 600;
+  --tall-weight-bold: 700;
+
+  /* ---- Motion vocabulary (M-BRAND1 A5.1P1 §12: consumed in Workspace ----
+     scope only for restrained state fades. Existing motion inventory:
+     Guide sibling-glide 120ms ease (= fast); editor control fade 90ms
+     ease (inventoried outlier, kept). */
+  --tall-motion-fast: 120ms;
+  --tall-motion-menu: 180ms;
+  --tall-ease-default: ease;
+
+  /* ---- Component-state vocabulary (roles; current treatments kept) ---- */
+  --tall-state-selected: var(--tall-gold);
+  --tall-state-focus: var(--tall-focus);
+  --tall-state-danger: var(--tall-danger);
+  --tall-state-danger-bg: var(--tall-danger-bg);
+  --tall-disabled-opacity: 0.45; /* all three .btn:disabled today */
+  --tall-focus-width: 2px;
+  --tall-focus-offset: 2px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    /* NOTE: popup dark canvas is #1e2028 (its bg doubles as surface — it
+       has no --surface token). Guide/Editor dark canvas is #17181d.
+       Popup keeps its local override; it does NOT consume --tall-canvas
+       in dark. Unify only in the future visual pass. */
+    --tall-canvas: #17181d;
+    --tall-surface: #1e2028;
+    --tall-surface-raised: #262933;
+    --tall-surface-muted: #2d313d;
+    --tall-ink: #e8eaf0;
+    --tall-text-muted: #9aa1ad;
+    --tall-gold: #f4c542;
+    --tall-gold-pressed: #d9a91f;
+    --tall-gold-strong: #f4c542;
+    --tall-text-on-gold: #202735;
+    --tall-focus: #f4c542;
+    --tall-danger: #f97066;
+    --tall-danger-bg: #3a2222;
+    --tall-border: #333743;
+    --tall-border-strong: #3a3f4d;
+    --tall-notice-bg: #3a2f14;
+    --tall-notice-border: #7a5b0d;
+    --tall-notice-fg: #f0c36d;
+    --tall-stone: #2b2d34;
+    /* Space/radius/type/motion/state tokens are scheme-independent and
+       inherit the light values above. */
+  }
+}

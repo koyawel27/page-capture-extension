@@ -35,6 +35,7 @@ import {
   stepAutosaveKey,
   stepDisplayTitle,
   stepMainHeading,
+  stepNumberCue,
   workspaceDisposeOrder,
 } from '../../src/guide/guide-ui.js';
 import { createAutosaveCoordinator } from '../../src/guide/autosave.js';
@@ -470,6 +471,12 @@ test('stepMainHeading: derived Step N — title identity (Correction 2)', () => 
   assert.equal(stepMainHeading(1, 'Untitled step'), 'Step 1 — Untitled step');
   assert.equal(stepMainHeading(2, ''), 'Step 2 — Untitled step'); // empty falls back, never blank
   assert.equal(stepMainHeading(2, '   '), 'Step 2 — Untitled step');
+});
+
+test('stepNumberCue: bare Step N cue, never a title (M-BRAND1 A5.1I-R1 §6)', () => {
+  assert.equal(stepNumberCue(1), 'Step 1');
+  assert.equal(stepNumberCue(3), 'Step 3');
+  assert.equal(stepNumberCue(12), 'Step 12');
 });
 
 test('createStepAutosaveWriter: snapshot identity wins over the live editor (Correction 2)', async () => {

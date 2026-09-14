@@ -1,35 +1,42 @@
+/* Single-source values map onto the shared Tall foundation
+   (src/shared/tokens.css, M-BRAND1 A5.1F). Every mapping below is
+   computed-identical to the literal it replaced — visual parity. */
 :root {
-  --bg: #f7f7f2;
-  --fg: #202735;
-  --muted: #5f6572;
-  --accent: #f4c542;
-  --accent-pressed: #d9a91f;
-  --accent-fg: #202735;
-  --border: #e3e1d8;
-  --btn-bg: #ffffff;
-  --btn-border: #d9d6c9;
-  --btn-hover: #f1efe7;
-  --focus: #a85d20;
-  --error: #b42318;
-  --error-bg: #fef3f2;
-  --radius: 10px;
+  --bg: var(--tall-canvas);
+  --fg: var(--tall-ink);
+  --muted: var(--tall-text-muted);
+  --accent: var(--tall-gold);
+  --accent-pressed: var(--tall-gold-pressed);
+  --accent-fg: var(--tall-text-on-gold);
+  --border: var(--tall-border);
+  --btn-bg: var(--tall-surface-raised);
+  --btn-border: var(--tall-border-strong);
+  --btn-hover: var(--tall-surface-muted);
+  --focus: var(--tall-focus);
+  --error: var(--tall-danger);
+  --error-bg: var(--tall-danger-bg);
+  --radius: var(--tall-radius-surface);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
+    /* LOCAL OVERRIDE (A5.1F inventory): popup dark canvas stays #1e2028 —
+       the popup bg doubles as its surface (no --surface token here) while
+       Guide/Editor dark canvas is #17181d. Do not unify without the
+       future visual pass. */
     --bg: #1e2028;
-    --fg: #e8eaf0;
-    --muted: #9aa1ad;
-    --accent: #f4c542;
-    --accent-pressed: #d9a91f;
-    --accent-fg: #202735;
-    --border: #333743;
-    --btn-bg: #262933;
-    --btn-border: #3a3f4d;
-    --btn-hover: #2d313d;
-    --focus: #f4c542;
-    --error: #f97066;
-    --error-bg: #3a2222;
+    --fg: var(--tall-ink);
+    --muted: var(--tall-text-muted);
+    --accent: var(--tall-gold);
+    --accent-pressed: var(--tall-gold-pressed);
+    --accent-fg: var(--tall-text-on-gold);
+    --border: var(--tall-border);
+    --btn-bg: var(--tall-surface-raised);
+    --btn-border: var(--tall-border-strong);
+    --btn-hover: var(--tall-surface-muted);
+    --focus: var(--tall-focus);
+    --error: var(--tall-danger);
+    --error-bg: var(--tall-danger-bg);
   }
 }
 

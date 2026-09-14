@@ -252,6 +252,17 @@ export function stepMainHeading(number, displayTitle) {
 }
 
 /**
+ * Selected-step number cue (M-BRAND1 A5.1I-R1 §6 — presentation contract):
+ * bare `Step N`, no title. The workspace heading shows ONLY the cue; the
+ * live Step-title input is the single visible title presentation.
+ * stepMainHeading above is retained (unit-pinned history) but no longer
+ * rendered. Pure and DOM-free.
+ */
+export function stepNumberCue(number) {
+  return `Step ${number}`;
+}
+
+/**
  * Guide Preview step heading (M-G5 Slice A — presentation contract differs
  * from the Workspace on purpose): a non-empty persisted title appends to the
  * derived number, an empty title renders the bare number. Never the

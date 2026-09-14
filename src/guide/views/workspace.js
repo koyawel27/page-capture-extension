@@ -28,7 +28,7 @@ import {
   STEP_STORAGE_FULL_TEXT,
   stepAutosaveKey,
   stepDisplayTitle,
-  stepMainHeading,
+  stepNumberCue,
   workspaceDisposeOrder,
 } from '../guide-ui.js';
 
@@ -376,6 +376,10 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
     mainGeneration += 1; // inflight renders discard themselves
     closeStepMenu(false);
     activeStepEdit = null;
+    // A5.1P3 §6: the host height pin is transient swap stability only — it
+    // must never survive teardown or leak into the next selection.
+    mainRenderHost.style.minHeight = '';
+    mainRenderHost.classList.remove('is-step-enter');
     mainRenderHost.replaceChildren();
   }
 
@@ -506,13 +510,12 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
     const number = stepNumberFor(stepId);
     const row = stepsHost.querySelector(`.step-row-wrap[data-step-id="${CSS.escape(stepId)}"] .step-row-title`);
     if (row) row.textContent = activeStepEdit && activeStepEdit.stepId === stepId && activeStepEdit.titleInput.value.trim() ? activeStepEdit.titleInput.value.trim() : display;
-    // Main heading owns derived identity only ("Step N — title"); the
-    // editable fields below it own the text. Re-derive the number — reorder
-    // may have moved it — and the title, which may have been typed.
+    // Main heading owns the bare number cue only (M-BRAND1 A5.1I-R1 §6);
+    // the editable title input below owns the text. Re-derive the number —
+    // reorder may have moved it. Row titles still follow typed text.
     const head = mainRenderHost.querySelector('.step-main-title');
     if (head && activeStepEdit && activeStepEdit.stepId === stepId) {
-      const draft = activeStepEdit.titleInput.value.trim();
-      head.textContent = stepMainHeading(number, draft || display);
+      head.textContent = stepNumberCue(number);
     }
     refreshMoveStates();
   }
@@ -561,9 +564,44 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
     coordinator.submit(stepAutosaveKey(activeStepEdit.stepId), { value: snapshotStepText(activeStepEdit) });
   }
 
+  /**
+   * Settle a selected-Step swap (M-BRAND1 A5.1P3 §6/§7 — presentation and
+   * scroll-stability ONLY; no persistence, ordering, or render-output
+   * effect). Releases both transient height pins, performs one bounded
+   * anchor compensation so small layout drift cannot nudge the viewport,
+   * then re-arms the restrained enter motion. Callers invoke this ONLY for
+   * the current generation — stale generations return early and must never
+   * touch scroll or animation state. Bottom-of-document physics is honest:
+   * when much-shorter content makes the old scrollY unreachable, the
+   * browser clamp stands (we never auto-scroll to top or fix heights).
+   */
+  function settleStepSwitch(shotSlot, anchorViewportTop) {
+    shotSlot.style.minHeight = '';
+    mainRenderHost.style.minHeight = '';
+    const shift = Math.round(mainRenderHost.getBoundingClientRect().top - anchorViewportTop);
+    if (shift !== 0) {
+      const maxY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+      const y = Math.min(Math.max(0, window.scrollY + shift), maxY);
+      if (y !== Math.round(window.scrollY)) window.scrollTo(0, y);
+    }
+    mainRenderHost.classList.remove('is-step-enter');
+    void mainRenderHost.offsetWidth; // restart so rapid switches replay the latest only
+    mainRenderHost.classList.add('is-step-enter');
+  }
+
   async function renderMain(stepId) {
     const generation = ++mainGeneration;
     closeStepMenu(false);
+    // ---- Step-switch stability anchor (M-BRAND1 A5.1P3 §5/§6) ---------------
+    // Measured BEFORE the synchronous swap while the outgoing Step is still
+    // laid out: the host's viewport offset (stable visual anchor) and its
+    // full rendered height (transient pin so text-field deltas + slot box
+    // differences cannot collapse or grow the document during the async
+    // screenshot gap). First paint has no outgoing content: no pin.
+    const switchAnchorTop = mainRenderHost.getBoundingClientRect().top;
+    const prevHostH = mainRenderHost.firstElementChild
+      ? Math.round(mainRenderHost.getBoundingClientRect().height)
+      : 0;
     // ---- Stable selected-step shell (Slice E §3–§5) -------------------------
     // ROOT CAUSE of the selection shake (§2): the old path replaced the whole
     // main panel with a tiny "Rendering…" stub, then — after IndexedDB +
@@ -596,15 +634,15 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
       maxlength: '200',
       autocomplete: 'off',
       value: carried ? carried.title : storedTitle,
-      placeholder: 'Add a title (optional)',
-      'aria-label': 'Step title (optional)',
+      placeholder: 'Add a Step title',
+      'aria-label': 'Step title',
     });
     const instructionInputEl = el('textarea', {
       class: 'step-instruction-input',
       id: 'workspace-step-instruction',
       maxlength: '10000',
       rows: '3',
-      placeholder: 'What should the reader do in this step? (optional)',
+      placeholder: 'Add an instruction…',
       'aria-label': 'Instruction (optional)',
     });
     instructionInputEl.value = carried ? carried.instruction : storedInstruction;
@@ -636,7 +674,7 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
     });
     const menuWrap = el('div', { class: 'step-menu-wrap' }, [menuButton, menu]);
     const headRow = el('div', { class: 'step-main-head' }, [
-      el('h2', { class: 'step-main-title', text: stepMainHeading(number, stepDisplayTitle(stored)) }),
+      el('h2', { class: 'step-main-title', text: stepNumberCue(number) }),
       menuWrap,
     ]);
     // The screenshot slot: a bounded loading state with the previous canvas
@@ -650,17 +688,28 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
     mainRenderHost.replaceChildren(
       headRow,
       el('div', { class: 'field step-title-field' }, [
-        el('label', { class: 'field-label', for: 'workspace-step-title', text: 'Step title (optional)' }),
+        // Document reading (M-BRAND1 A5.1P1 §2): the visible "Step title"
+        // label is removed from normal presentation — the large title face
+        // IS the visual label. The label node stays (visually-hidden) so
+        // the programmatic association survives; the input also carries
+        // its aria-label. Same node, same behavior, no contenteditable.
+        el('label', { class: 'field-label visually-hidden', for: 'workspace-step-title', text: 'Step title (optional)' }),
         titleInputEl,
       ]),
       el('div', { class: 'field step-instruction-field' }, [
-        el('label', { class: 'field-label', for: 'workspace-step-instruction', text: 'Instruction (optional)' }),
+        // Same treatment for the instruction (A5.1P1 §5): placeholder
+        // carries the visual cue; hidden label + aria-label name it.
+        el('label', { class: 'field-label visually-hidden', for: 'workspace-step-instruction', text: 'Instruction (optional)' }),
         instructionInputEl,
       ]),
       statusEl,
       statusBox,
       shotSlot,
     );
+    // Pin the outgoing shell height through the async screenshot gap (§6A):
+    // min-height only, so longer incoming text can still grow naturally and
+    // no permanent same-height constraint is created. Released at settle.
+    if (prevHostH > 0) mainRenderHost.style.minHeight = `${prevHostH}px`;
     activeStepEdit = {
       stepId,
       titleInput: titleInputEl,
@@ -686,7 +735,10 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
       const live = stepsById.get(stepId);
       const plan = resolveStepRenderPlan({ sourceRecord: source, step: live, parseDocument: parseEditorDocument });
       if (plan.kind === 'unavailable') {
-        if (generation === mainGeneration && activeStepEdit?.stepId === stepId) showShotUnavailable(shotSlot, plan.reason);
+        if (generation === mainGeneration && activeStepEdit?.stepId === stepId) {
+          showShotUnavailable(shotSlot, plan.reason);
+          settleStepSwitch(shotSlot, switchAnchorTop);
+        }
         return;
       }
       bitmap = await createImageBitmap(source.shot);
@@ -701,10 +753,13 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
       canvas.setAttribute('role', 'img');
       canvas.setAttribute('aria-label', `Step ${stepNumberFor(stepId)} screenshot`);
       shotSlot.classList.remove('is-loading');
-      shotSlot.style.minHeight = '';
       shotSlot.replaceChildren(canvas);
+      settleStepSwitch(shotSlot, switchAnchorTop);
     } catch (error) {
-      if (generation === mainGeneration && activeStepEdit?.stepId === stepId) showShotUnavailable(shotSlot, 'render-failed');
+      if (generation === mainGeneration && activeStepEdit?.stepId === stepId) {
+        showShotUnavailable(shotSlot, 'render-failed');
+        settleStepSwitch(shotSlot, switchAnchorTop);
+      }
     } finally {
       if (bitmap) { try { bitmap.close(); } catch { /* already closed */ } }
     }
@@ -802,8 +857,7 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
       const step = stepsById.get(selectedStepId);
       const head = mainRenderHost.querySelector('.step-main-title');
       if (head && step && activeStepEdit && activeStepEdit.stepId === selectedStepId) {
-        const draft = activeStepEdit.titleInput.value.trim();
-        head.textContent = stepMainHeading(stepNumberFor(selectedStepId), draft || stepDisplayTitle(step));
+        head.textContent = stepNumberCue(stepNumberFor(selectedStepId));
       }
       refreshMoveStates();
     }
@@ -1313,7 +1367,7 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
     const { stepId, actions, deleteButton: deleteBtn } = activeStepEdit;
     const number = stepNumberFor(stepId);
     const dangerZone = el('div', { class: 'step-danger-zone', role: 'alert' }, [
-      el('p', { text: `Delete Step ${number}?`, style: 'margin:0;font-weight:650;' }),
+      el('p', { text: `Delete Step ${number}?`, style: 'margin:0;font-weight:600;' }),
       el('p', { class: 'muted', text: "Its saved screenshot and Step data will be removed from Tall's local Guide storage. There is no recycle bin or history.", style: 'margin:0;' }),
       el('div', { class: 'step-danger-actions' }, [
         el('button', { class: 'btn btn-danger', type: 'button', text: `Delete Step ${number}`, onclick: () => performDeleteStep(stepId) }),
@@ -1413,24 +1467,49 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
 
   const main = el('div', { class: 'workspace-main' }, [mainRenderHost, stepLiveRegion]);
 
+  // ---- Description field (M-BRAND1 A5.1P1 §4: label visually removed) --------
+  // Always-visible normal field around the SAME live description textarea:
+  // same node, same id, same listeners, same autosave channel. The visible
+  // "Description (optional)" label is removed from normal presentation so
+  // the description reads as Guide identity — the placeholder carries the
+  // visual cue, while the hidden label + aria-label keep the name.
+  const descriptionField = el('div', { class: 'field workspace-description' }, [
+    el('label', { class: 'field-label visually-hidden', for: 'workspace-guide-description', text: 'Description (optional)' }),
+    descriptionInput,
+  ]);
+
+  // ---- Header recomposition (M-BRAND1 A5.1P2 §2–§4) --------------------------
+  // The SAME live nodes, regrouped: the chrome row owns application actions
+  // only (Back / Steps toggle / Preview / Delete), while the centered
+  // identity block owns document metadata (title + description + guide
+  // autosave status) at ONE shared measure. Same nodes, same ids, same
+  // listeners, same autosave channel — markup grouping only, no behavior
+  // change. Native inputs remain authoritative (no contenteditable, no JS
+  // autosizing).
+  const titleField = el('div', { class: 'field workspace-title-field' }, [
+    // Document identity (A5.1P1 §3): no visible "Guide title" label —
+    // the title input itself identifies the document. Hidden label +
+    // aria-label preserve naming. Native input remains authoritative.
+    el('label', { class: 'field-label visually-hidden', for: 'workspace-guide-title', text: 'Guide title' }),
+    titleInput,
+  ]);
+
   section.append(
     el('div', { class: 'workspace-header' }, [
       backButton,
-      el('div', { class: 'field workspace-title-field' }, [
-        el('label', { class: 'field-label', for: 'workspace-guide-title', text: 'Guide title' }),
-        titleInput,
+      el('div', { class: 'workspace-chrome-actions' }, [
+        sidebarToggle,
+        previewButton,
+        headerActions,
       ]),
+    ]),
+    el('div', { class: 'workspace-identity' }, [
+      titleField,
+      descriptionField,
       autosaveStatus,
-      sidebarToggle,
-      previewButton,
-      headerActions,
     ]),
     conflictBanner,
     deleteFailure,
-    el('div', { class: 'field workspace-description' }, [
-      el('label', { class: 'field-label', for: 'workspace-guide-description', text: 'Description (optional)' }),
-      descriptionInput,
-    ]),
     el('div', { class: 'workspace-grid' }, [sidebar, main]),
   );
 

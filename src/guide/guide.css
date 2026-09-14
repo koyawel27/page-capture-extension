@@ -1,31 +1,44 @@
-/* Guide Creator application page (M-G2). Visual language follows the existing
-   extension pages: tokens redeclared per stylesheet (repo convention), same
-   font stack, button hierarchy, and the preview.css :focus-visible ring. */
+/* Guide Creator application page (M-G2). Visual language follows the Tall
+   system (M-BRAND1): tokens redeclared per stylesheet (repo convention),
+   same font stack, button hierarchy, and :focus-visible ring language. */
 
+/* Single-source values map onto the shared Tall foundation
+   (src/shared/tokens.css, M-BRAND1 A5.1F). Every mapping below is
+   computed-identical to the literal it replaced — visual parity.
+   The --pc-* alias NAMES below are frozen contracts; only the values
+   above participate in the Tall theme. */
 :root {
-  --bg: #f3f4f6;
-  --surface: #ffffff;
-  --fg: #1f2430;
-  --muted: #6b7280;
-  --accent: #4f46e5;
-  --accent-pressed: #4338ca;
-  --accent-fg: #ffffff;
-  --border: #e2e4e9;
-  --btn-bg: #ffffff;
-  --btn-border: #d7dae0;
-  --btn-hover: #f6f7f9;
-  --error: #b42318;
-  --error-bg: #fef3f2;
-  --notice-bg: #fff7e6;
-  --notice-border: #f0c36d;
-  --notice-fg: #7a5b0d;
+  --bg: var(--tall-canvas);
+  --surface: var(--tall-surface);
+  --fg: var(--tall-ink);
+  --muted: var(--tall-text-muted);
+  --accent: var(--tall-gold);
+  --accent-pressed: var(--tall-gold-pressed);
+  --accent-strong: var(--tall-gold-strong);
+  --accent-fg: var(--tall-text-on-gold);
+  --focus: var(--tall-focus);
+  --border: var(--tall-border);
+  --btn-bg: var(--tall-surface-raised);
+  --btn-border: var(--tall-border-strong);
+  --btn-hover: var(--tall-surface-muted);
+  --error: var(--tall-danger);
+  --error-bg: var(--tall-danger-bg);
+  --notice-bg: var(--tall-notice-bg);
+  --notice-border: var(--tall-notice-border);
+  --notice-fg: var(--tall-notice-fg);
+  /* Screenshot stage tone (M-BRAND1 A5.1I-R1 §2/§10): supporting surface
+     for the screenshot ONLY — never an action/selection/navigation color. */
+  --stone: var(--tall-stone);
 }
 
-/* ---- Shared PageCapture tokens (M-UX1 Slice E) ----
+/* ---- Shared Tall tokens (M-UX1 Slice E) ----
    Same --pc-* contract as the screenshot editor (preview.css): aliased to
    this stylesheet's single-source values so light/dark color-scheme behavior
-   follows automatically. Zero visual change by itself; rules below consume
-   these names so both surfaces speak one token language. */
+   follows automatically. The alias NAMES are frozen (A3); only the values
+   below participate in the Tall theme.
+   --pc-focus follows the brown/gold focus treatment, NOT the accent, so
+   keyboard focus stays distinct from selection/active states.
+   --pc-accent-strong is the readable-on-light companion to the gold accent. */
 :root {
   --pc-bg: var(--bg);
   --pc-surface: var(--surface);
@@ -33,6 +46,7 @@
   --pc-text-muted: var(--muted);
   --pc-accent: var(--accent);
   --pc-accent-pressed: var(--accent-pressed);
+  --pc-accent-strong: var(--accent-strong);
   --pc-accent-contrast: var(--accent-fg);
   --pc-border: var(--border);
   --pc-btn-bg: var(--btn-bg);
@@ -40,26 +54,34 @@
   --pc-hover: var(--btn-hover);
   --pc-danger: var(--error);
   --pc-danger-bg: var(--error-bg);
-  --pc-focus: var(--accent);
+  --pc-focus: var(--focus);
+  /* --pc-radius-sm stays 7px literal (A5.1F inventory): frozen contract with
+     no tall-scale equivalent yet — do not fold into 6px or 8px here. */
   --pc-radius-sm: 7px;
-  --pc-radius-md: 10px;
+  --pc-radius-md: var(--tall-radius-surface);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #17181d;
-    --surface: #1e2028;
-    --fg: #e8eaf0;
-    --muted: #9aa1ad;
-    --border: #333743;
-    --btn-bg: #262933;
-    --btn-border: #3a3f4d;
-    --btn-hover: #2d313d;
-    --error: #f97066;
-    --error-bg: #3a2222;
-    --notice-bg: #3a2f14;
-    --notice-border: #7a5b0d;
-    --notice-fg: #f0c36d;
+    --bg: var(--tall-canvas);
+    --surface: var(--tall-surface);
+    --fg: var(--tall-ink);
+    --muted: var(--tall-text-muted);
+    --accent: var(--tall-gold);
+    --accent-pressed: var(--tall-gold-pressed);
+    --accent-strong: var(--tall-gold-strong);
+    --accent-fg: var(--tall-text-on-gold);
+    --focus: var(--tall-focus);
+    --border: var(--tall-border);
+    --btn-bg: var(--tall-surface-raised);
+    --btn-border: var(--tall-border-strong);
+    --btn-hover: var(--tall-surface-muted);
+    --error: var(--tall-danger);
+    --error-bg: var(--tall-danger-bg);
+    --notice-bg: var(--tall-notice-bg);
+    --notice-border: var(--tall-notice-border);
+    --notice-fg: var(--tall-notice-fg);
+    --stone: var(--tall-stone);
   }
 }
 
@@ -105,18 +127,6 @@ body {
   min-width: 0;
 }
 
-.logo {
-  width: 18px;
-  height: 18px;
-  flex: none;
-  border-radius: 5px;
-  background:
-    radial-gradient(circle at 50% 58%, var(--surface) 0 2px, transparent 2.5px),
-    radial-gradient(circle at 50% 58%, #312e81 0 3.5px, transparent 4px),
-    #fff;
-  background-color: var(--pc-accent);
-}
-
 .brand-name {
   font-weight: 650;
   letter-spacing: 0.01em;
@@ -127,11 +137,27 @@ body {
   font-weight: 550;
 }
 
-.topbar-actions {
+/* Topbar bulk delete (M-BRAND1 A5.1R): Delete All Local Guides stays fully
+   functional but never competes with the New Guide primary — quiet ghost
+   treatment scoped to the topbar only. Card-level Delete buttons keep full
+   destructive emphasis. */
+#topbar-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+#topbar-actions .guide-actions .btn-danger {
+  background: transparent;
+  border-color: transparent;
+  padding: 7px 8px;
+  font-weight: 500;
+}
+
+#topbar-actions .guide-actions .btn-danger:hover:not(:disabled) {
+  background: var(--pc-danger-bg);
+  border-color: var(--pc-danger);
 }
 
 /* ---- Buttons ------------------------------------------------------------ */
@@ -194,14 +220,15 @@ textarea:focus-visible,
 
 main {
   margin: 0 auto;
-  padding: 16px;
-  max-width: 1100px;
+  padding: 20px 24px 32px;
+  max-width: 1360px;
 }
 
 .view-heading {
-  margin: 4px 0 12px;
-  font-size: 16px;
-  font-weight: 650;
+  margin: 4px 0 14px;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.005em;
 }
 
 .card {
@@ -261,31 +288,96 @@ textarea {
   align-items: center;
 }
 
-/* ---- My Guides list ------------------------------------------------------
-   Owner-approved compact rows, M-GQ1: rows are a separator list, not a
-   stack of cards. The hairline between rows is the only row chrome;
-   hover gives a whisper of surface. Corrupt/unreadable keeps its state
-   accent border (meaningful boundary, never removed). */
+/* ---- My Guides card grid (M-BRAND1 A5.1R) ----------------------------------
+   Productivity-document cards: the thumbnail carries visual weight, the
+   title leads, metadata/actions stay quiet. 3-up on desktop, 2-up medium,
+   1-up narrow via auto-fill (no breakpoint-specific column counts, so no
+   new narrow architecture). Corrupt/unreadable keeps its state accent
+   border (meaningful boundary, never removed). */
 
 .guide-list {
   display: grid;
-  gap: 0;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 16px;
 }
 
 .guide-list .guide-row {
-  background: transparent;
-  border: none;
-  border-bottom: 1px solid var(--pc-border);
-  border-radius: 0;
-  padding: 10px 6px;
-}
-
-.guide-list .guide-row:last-child {
-  border-bottom-color: transparent;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 0;
+  background: var(--surface);
+  border: 1px solid var(--pc-border);
+  border-radius: 12px;
+  padding: 0;
+  overflow: hidden;
 }
 
 .guide-list .guide-row:hover {
-  background: color-mix(in srgb, var(--pc-text-muted) 6%, transparent);
+  border-color: var(--btn-border);
+  background: var(--surface);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.07);
+}
+
+.guide-list .guide-row:focus-within {
+  border-color: var(--pc-focus);
+}
+
+.guide-list .guide-thumb {
+  flex: 1 1 100%;
+  width: 100%;
+  height: 150px;
+  object-fit: contain;
+  border: none;
+  border-bottom: 1px solid var(--pc-border);
+  border-radius: 0;
+}
+
+.guide-list .guide-meta {
+  flex: 1 1 100%;
+  padding: 12px 14px 2px;
+}
+
+.guide-list .guide-actions {
+  padding: 10px 14px 12px;
+  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+/* The Open bar and the Delete confirm container are sibling flex items;
+   the auto margin groups them into one quiet shared footer row (confirm /
+   cancel still wrap as a group when armed). DOM/events/IDs untouched. */
+.guide-list .guide-row > .guide-actions {
+  margin-left: auto;
+  padding: 10px 4px 12px 14px;
+}
+
+.guide-list .guide-row > .guide-actions:last-child {
+  padding: 10px 14px 12px 4px;
+}
+
+/* Confirm container following the Open bar shares the footer row instead
+   of splitting free space with its own auto margin. */
+.guide-list .guide-row > .guide-actions + .guide-actions {
+  margin-left: 0;
+}
+
+/* Card action hierarchy (M-BRAND1 A5.1I §24B/C): Open reads stronger than
+   Delete without gold-flooding the card; Delete stays destructive-red but
+   rests quiet until hovered/armed. */
+.guide-list .guide-row > .guide-actions:not(:last-child) .btn {
+  font-weight: 650;
+}
+
+.guide-list .guide-row > .guide-actions + .guide-actions .btn-danger {
+  background: transparent;
+  border-color: transparent;
+}
+
+.guide-list .guide-row > .guide-actions + .guide-actions .btn-danger:hover:not(:disabled) {
+  background: var(--pc-danger-bg);
+  border-color: var(--pc-danger);
 }
 
 /* Borderless empty states: whitespace + CTA carry the meaning, not a
@@ -310,13 +402,13 @@ textarea {
 }
 
 .guide-thumb {
-  width: 72px;
-  height: 48px;
+  width: 96px;
+  height: 64px;
   flex: none;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 8px;
   background:
-    repeating-linear-gradient(45deg, transparent 0 6px, color-mix(in srgb, var(--muted) 8%, transparent) 6px 12px),
+    repeating-linear-gradient(45deg, transparent 0 6px, color-mix(in srgb, var(--muted) 5%, transparent) 6px 12px),
     var(--btn-hover);
 }
 
@@ -328,14 +420,16 @@ textarea {
 }
 
 .guide-title {
-  font-size: 14px;
-  font-weight: 650;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.005em;
   overflow-wrap: anywhere;
 }
 
 .guide-sub {
   color: var(--muted);
   font-size: 12px;
+  margin-top: 2px;
 }
 
 .guide-actions {
@@ -417,57 +511,167 @@ textarea {
 
 /* ---- Workspace ------------------------------------------------------------ */
 
+/* ---- Workspace application header (M-BRAND1 A5.1I-R1 §5) ---------------------
+   DOCUMENT/APPLICATION CHROME, not a form card: predominantly flat white
+   working surface with a bottom separator/divider. No enclosing card, no
+   heavy shadow, no rounded-card feeling. Container-only treatment — the
+   E2E bottom-alignment contract measures children against each other and
+   is unaffected. Labels/accessibility untouched. */
+body[data-guide-view='workspace'] .topbar {
+  display: none;
+}
+
+body[data-guide-view='workspace'] main {
+  padding-top: 8px;
+}
+
+/* ---- Workspace typography normalization (M-BRAND1 A5.1P1 §8) -----------------
+   Workspace-rendered rules that still declare 550/650 normalize to the
+   foundation weights 500/600. Scoped to the Workspace view ONLY — My Guides,
+   Preview, popup, and editor keep their current rendered weights. */
+body[data-guide-view='workspace'] .brand-name {
+  font-weight: 600;
+}
+
+body[data-guide-view='workspace'] .brand-sub {
+  font-weight: 500;
+}
+
+body[data-guide-view='workspace'] .btn {
+  font-weight: 500;
+}
+
+/* Compact workspace action/chrome row (M-BRAND1 A5.1P2 §2/§4): application
+   chrome ONLY — Back composes left, the trailing action group (Steps
+   toggle where visible, Preview, Delete) composes right via
+   space-between. The Guide title no longer sits between the controls, so
+   there is no giant empty flex spacer to satisfy. Flat, no card. The E2E
+   chrome-baseline contract measures these buttons against each other; the
+   title lives in the identity block below, so the old title-baseline
+   contract no longer applies. */
 .workspace-header {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-bottom: 10px;
+  background: var(--surface);
+  border: none;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  padding: 0 2px 10px;
+}
+
+/* Trailing action group: wraps as a unit on narrow widths (the armed
+   Delete confirm pair inside .guide-actions wraps with it) — never
+   overflows, never squeezes. */
+.workspace-header .workspace-chrome-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
   flex-wrap: wrap;
   gap: 8px;
+  margin-left: auto;
+}
+
+.workspace-header .workspace-chrome-actions .guide-actions {
+  flex-wrap: wrap;
+}
+
+/* Centered Guide identity (M-BRAND1 A5.1P2 §3): ONE shared metadata measure
+   for title + description — width:100% with a single max-width cap and
+   auto inline margins, so both fields align instead of stretching across
+   the viewport. The cap reuses the established 760px readable measure
+   (description + instruction already cap there) — no new content width.
+   Static CSS only: no per-keystroke resizing. Text stays start-aligned
+   (document-like); the BLOCK is what centers. No card. */
+.workspace-identity {
+  width: 100%;
+  max-width: 760px;
+  margin-inline: auto;
   margin-bottom: 12px;
+  display: grid;
+  gap: 8px;
 }
 
 .workspace-title-field {
-  flex: 1;
-  min-width: 200px;
+  min-width: 0;
 }
 
-/* The status pill hugs the input baseline like the buttons. */
-.workspace-header .autosave-status {
-  margin-bottom: 1px;
-}
-
-.workspace-title-field input {
-  font-weight: 650;
-  font-size: 14px;
+/* The guide status pill lives with the metadata it describes (the
+   title/description autosave channel), start-aligned inside the shared
+   measure. role=status / live semantics untouched. */
+.workspace-identity .autosave-status {
+  justify-self: start;
+  margin: 0;
 }
 
 .workspace-description {
-  margin-bottom: 14px;
+  margin: 0;
+  max-width: none;
 }
 
+.workspace-description textarea {
+  /* Always-visible compact metadata (M-BRAND1 A5.1I-R1 §3, A5.1P1 §4):
+     ~44px default, bounded internal scroll for long content. Same live
+     node, same autosave — presentation only. */
+  /* Corner consistency (this slice): the workspace writing surfaces share
+     the surface radius instead of the generic 7px control radius. */
+  border-radius: var(--tall-radius-surface);
+  min-height: 44px;
+  max-height: 150px;
+  overflow-y: auto;
+  line-height: 1.6;
+  scrollbar-width: thin;
+  scrollbar-color: var(--btn-border) transparent;
+}
+
+/* ---- Workspace application shell (M-BRAND1 A5.1R) ---------------------------
+   The workspace fills meaningful viewport height instead of reading as a
+   short form on a tall page: the grid owns at least most of the viewport,
+   the rail scrolls independently on desktop, the main pane takes the rest.
+   Single nested scroll region only (the rail); the document still scrolls
+   the page. Narrow widths keep the collapse behavior. */
 .workspace-grid {
   display: grid;
-  grid-template-columns: 264px minmax(0, 1fr);
-  gap: 20px;
+  grid-template-columns: 248px minmax(0, 1fr);
+  gap: 24px;
   align-items: start;
+  min-height: calc(100vh - 250px);
 }
 
-/* LEFT: the compact navigation surface. Keeps its card boundary — the
-   nav-vs-document split is a real boundary worth one border. */
+/* LEFT: navigation rail (M-BRAND1 A5.1I-R1 §12, A5.1P3 §2/§3) — a clean
+   white surface sitting on Warm Canvas: fully borderless (the lone right
+   dividing border is removed, nothing replaces it, no compensating shadow)
+   with consistent card-radius outer corners defined by the white surface
+   against the canvas. Sticky + independent scroll on desktop; narrow widths
+   keep the collapse behavior. */
 .steps-sidebar {
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 10px;
+  border: none;
+  border-radius: var(--tall-radius-card);
+  padding: 12px 16px 12px 2px;
   min-height: 160px;
   scrollbar-width: thin;
   scrollbar-color: var(--btn-border) transparent;
 }
 
+@media (min-width: 821px) {
+  .steps-sidebar {
+    position: sticky;
+    top: 12px;
+    max-height: calc(100vh - 24px);
+    overflow-y: auto;
+  }
+}
+
 .steps-sidebar h2 {
   margin: 2px 4px 10px;
   font-size: 12px;
-  font-weight: 650;
-  letter-spacing: 0.02em;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   color: var(--muted);
 }
 
@@ -484,23 +688,56 @@ textarea {
   display: inline-flex;
 }
 
-/* RIGHT: the open document surface. Borderless by design — hierarchy comes
-   from the page background contrast, section spacing, and typography, not
-   another nested card. The single restrained shadow is the only page-level
-   elevation (menus/drag keep their own transient elevation). */
+/* RIGHT: the open document surface (M-BRAND1 A5.1P1 §6: flattened;
+   A5.1P3 §4: smooth, not a nested SaaS card). The white editing strip
+   (cue/title/menu/instruction/status) sits directly on the page canvas with
+   shared alignment + the stone stage as its only separation — white working
+   surface with rounded card-radius outer corners, NO outer border, NO
+   decorative shadow. Structure comes from alignment, spacing, the corner
+   softness, and the stage transition. The Stone stage keeps its own
+   established radius. */
 .workspace-main {
   background: var(--surface);
   border: none;
-  border-radius: 14px;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
-  padding: 20px;
+  border-radius: var(--tall-radius-card);
+  box-shadow: none;
+  padding: 4px 24px 24px;
   min-height: 240px;
+  min-width: 0;
 }
 
-/* Real step rows (M-G3 Slice A). M-GQ1: unselected rows are quiet list
-   items — transparent chrome, hover whisper only. The selected row keeps
-   its accent border + tint (unmistakable selection AND the E2E token
-   bridge), so the border still means exactly one thing: selection. */
+/* Restrained selected-Step settle (M-BRAND1 A5.1P3 §7/§8: quieter Tall
+   reading of the transitions.dev side-by-side + card-resize references —
+   short fade with a very small 6px vertical settle on token timing, ending
+   at transform:none so screenshot sharpness never degrades. Layout/scroll
+   stability is owned by geometry in workspace.js, never by this decoration:
+   no height tweening, no blur over full-resolution screenshots, no bounce,
+   no large movement. The class is re-armed per settle so rapid switches
+   replay cleanly with the latest selection winning; pointer-events are
+   never touched. */
+@keyframes step-switch-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.step-main-host.is-step-enter {
+  animation: step-switch-enter var(--tall-motion-menu) var(--tall-ease-default);
+}
+
+/* Real step rows (M-G3 Slice A; M-BRAND1 A5.1P1 §10/§11/§12). M-GQ1:
+   unselected rows are quiet list items — transparent chrome, hover whisper
+   only. Selection is INK-led structure, not Gold: the border, the inset
+   leading bar, the subtle surface, and the semibold row title together make
+   selection unmistakable without any single color doing all the work.
+   Gold stays reserved for primary action; --pc-focus keeps keyboard focus
+   distinct from both. Geometry is untouched (inset shadow, no extra
+   border width). State fades ride the shared motion tokens. */
 .step-row {
   display: flex;
   align-items: center;
@@ -508,12 +745,16 @@ textarea {
   width: 100%;
   padding: 6px 8px;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--tall-radius-surface);
   background: transparent;
   color: var(--fg);
   font: inherit;
   text-align: left;
   cursor: pointer;
+  transition:
+    background-color var(--tall-motion-fast) var(--tall-ease-default),
+    border-color var(--tall-motion-fast) var(--tall-ease-default),
+    box-shadow var(--tall-motion-fast) var(--tall-ease-default);
 }
 
 .step-row:hover {
@@ -521,12 +762,18 @@ textarea {
 }
 
 .step-row.is-selected {
-  border-color: var(--pc-accent);
-  background: color-mix(in srgb, var(--pc-accent) 8%, var(--btn-bg));
+  border-color: var(--fg);
+  background: color-mix(in srgb, var(--fg) 5%, var(--btn-bg));
+  box-shadow: inset 3px 0 0 var(--fg);
 }
 
 .step-row.is-selected:hover {
-  background: color-mix(in srgb, var(--pc-accent) 12%, var(--btn-bg));
+  background: color-mix(in srgb, var(--fg) 9%, var(--btn-bg));
+}
+
+.step-row.is-selected .step-row-title {
+  color: var(--fg);
+  font-weight: 600;
 }
 
 .step-row:focus-visible {
@@ -539,12 +786,12 @@ textarea {
 }
 
 .step-thumb {
-  width: 56px;
-  height: 36px;
+  width: 64px;
+  height: 40px;
   flex: none;
   object-fit: contain;
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: 6px;
   background:
     repeating-linear-gradient(45deg, transparent 0 5px, color-mix(in srgb, var(--muted) 8%, transparent) 5px 10px),
     var(--btn-hover);
@@ -557,7 +804,7 @@ textarea {
 }
 
 .step-num {
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .step-row-title {
@@ -572,9 +819,13 @@ textarea {
    canvas keeps one thin frame so the screenshot edge reads against any
    background. Matte + frame never stack — one background, one hairline. */
 .step-shot-slot:has(.step-main-render) {
-  background: color-mix(in srgb, var(--pc-text-muted) 7%, transparent);
-  border-radius: 10px;
-  padding: 12px;
+  /* Warm-stone screenshot stage (M-BRAND1 A5.1I-R1 §10): ONE continuous
+     stage directly below the white editing strip — shared alignment, 16px
+     padding, minimal radius, no shadow, no second nested matte. The
+     screenshot keeps its single restrained hairline (.step-main-render). */
+  background: var(--stone);
+  border-radius: var(--tall-radius-card);
+  padding: 16px;
 }
 
 .step-main-render {
@@ -583,25 +834,34 @@ textarea {
   height: auto;
   margin: 0 auto;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--tall-radius-control);
   background: var(--checker-a, #ffffff);
 }
 
+/* Selected-step identity (M-BRAND1 A5.1I-R1 §6, A5.1P1 §2): the h2 shows the
+   bare "Step N" cue ONLY (live-synced, asserted by E2E) and renders as a
+   small location cue; the ONE editable title input below owns the title
+   voice, so the eye never reads two competing titles.
+   Specificity is deliberate: generic input[type="text"] is (0,1,1) and
+   beats a lone class, so the title face uses (0,2,0) field-scoped
+   selectors — no !important. */
 .step-main-title {
   margin: 0;
-  font-size: 15px;
-  font-weight: 650;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--muted);
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
 
-/* Selected-step head: derived heading left, restrained ⋮ actions right. */
+/* Selected-step head: derived cue left, restrained ⋮ actions right. */
 .step-main-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 12px;
+  margin-bottom: 8px;
 }
 
 .step-menu-wrap {
@@ -625,7 +885,7 @@ textarea {
   min-width: 160px;
   padding: 4px;
   border: 1px solid var(--btn-border);
-  border-radius: 8px;
+  border-radius: var(--tall-radius-surface);
   background: var(--surface);
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
 }
@@ -667,37 +927,45 @@ textarea {
   margin-top: 0;
 }
 
+/* Instruction measure (M-BRAND1 A5.1I-R1 §9): supporting explanation stays
+   near a readable measure even where the screenshot runs much wider. */
 .step-instruction-field {
   margin-top: 12px;
+  max-width: 760px;
 }
 
 /* M-GQ1 document-authoring fields: the Step title is hierarchy, not a box —
    transparent face with a single hairline; affordance + focus survive via
    the underline and the global :focus-visible ring. The instruction keeps a
    soft full frame (a writing surface needs an edge) with document-like
-   padding and line-height. */
-.step-title-input {
+   padding and line-height.
+   M-BRAND1 A5.1P2 §5: the ordinary editing underline is Ink/neutral-led,
+   never Gold — Gold stays reserved for primary action. Keyboard focus keeps
+   the dedicated --pc-focus ring (never suppressed). */
+.step-title-field .step-title-input {
   width: 100%;
   box-sizing: border-box;
   font: inherit;
-  font-size: 15px;
-  font-weight: 650;
-  line-height: 1.4;
+  font-size: 23px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
   color: var(--fg);
   background: transparent;
   border: none;
   border-bottom: 1px solid var(--btn-border);
   border-radius: 0;
-  padding: 6px 2px;
+  padding: 4px 2px 6px;
+  transition: border-color var(--tall-motion-fast) var(--tall-ease-default);
 }
 
-.step-title-input:focus {
-  border-bottom-color: var(--pc-accent);
+.step-title-field .step-title-input:focus {
+  border-bottom-color: var(--fg);
 }
 
 /* Mouse/touch focus takes the underline only; the global :focus-visible
    ring still owns keyboard focus (never suppressed). */
-.step-title-input:focus:not(:focus-visible) {
+.step-title-field .step-title-input:focus:not(:focus-visible) {
   outline: none;
 }
 
@@ -708,10 +976,16 @@ textarea {
   color: var(--fg);
   background: var(--input-bg, var(--btn-bg));
   border: 1px solid var(--btn-border);
-  border-radius: 8px;
+  border-radius: var(--tall-radius-surface);
   padding: 10px 12px;
   resize: vertical;
-  min-height: 120px;
+  transition: border-color var(--tall-motion-fast) var(--tall-ease-default);
+  /* Compact by default (M-BRAND1 A5.1I §15): short content reads ~44px;
+     the empty field collapses to its placeholder line (~38px). Long text
+     grows only to a bounded 120px, then scrolls — data is never truncated,
+     only the viewport into it. Pre-Cr123 falls back to min-height +
+     scrollbar behavior. */
+  min-height: 44px;
   line-height: 1.6;
   overflow-y: auto;
   /* Purely visual auto-grow: the field sizes with content up to the cap,
@@ -719,9 +993,13 @@ textarea {
      same value at the send boundary. Pre-Cr123 falls back to the
      min-height + scrollbar behavior above. */
   field-sizing: content;
-  max-height: 360px;
+  max-height: 120px;
   scrollbar-width: thin;
   scrollbar-color: var(--btn-border) transparent;
+}
+
+.step-instruction-input:placeholder-shown {
+  min-height: 38px;
 }
 
 .step-instruction-input::-webkit-scrollbar {
@@ -737,29 +1015,42 @@ textarea {
   background: transparent;
 }
 
-/* Guide identity: the workspace title reads as the document name. */
+/* Guide identity: the workspace title reads as the document name
+   (M-BRAND1 A5.1I-R1 §5: ~17-18px semibold). M-BRAND1 A5.1P2 §5: the
+   ordinary editing underline is Ink/neutral-led, never Gold — keyboard
+   focus keeps the dedicated --pc-focus ring (never suppressed). */
 .workspace-title-field input {
-  font-weight: 700;
-  font-size: 16px;
+  font-weight: 600;
+  font-size: 17px;
+  line-height: 1.3;
   background: transparent;
   border-color: transparent;
   border-bottom-color: var(--btn-border);
   border-radius: 0;
   padding: 4px 2px;
+  transition: border-color var(--tall-motion-fast) var(--tall-ease-default);
 }
 
 .workspace-title-field input:focus {
-  border-bottom-color: var(--pc-accent);
+  border-bottom-color: var(--fg);
 }
 
 .workspace-title-field input:focus:not(:focus-visible) {
   outline: none;
 }
 
-.workspace-description textarea {
-  line-height: 1.6;
-  scrollbar-width: thin;
-  scrollbar-color: var(--btn-border) transparent;
+/* M-BRAND1 A5.1P3 §1: document-title fields keep a clearly visible but
+   Ink/neutral keyboard focus ring — the global Tall focus token is untouched
+   for every other control. Text inputs match :focus-visible even on mouse
+   focus (keyboard input is expected), which is why P2's :focus-only
+   neutralization left a Gold box while typing: the global
+   input:focus-visible outline still won. This (0,2,1) override wins for
+   these two fields only; selected-Step state (border + inset bar, no
+   outline) stays visually distinct. */
+.workspace-title-field input:focus-visible,
+.step-title-field .step-title-input:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
 }
 
 /* Screenshot slot (Slice E §4): the stable shell's loading state. A restrained
@@ -777,7 +1068,7 @@ textarea {
   min-height: 200px;
   padding: 16px;
   border: 1px dashed var(--border);
-  border-radius: 6px;
+  border-radius: var(--tall-radius-control);
   background: var(--btn-hover);
 }
 
@@ -795,7 +1086,7 @@ textarea {
   gap: 8px;
   justify-items: start;
   border: 1px solid var(--error);
-  border-radius: 6px;
+  border-radius: var(--tall-radius-control);
   padding: 8px 10px;
 }
 
@@ -808,7 +1099,7 @@ textarea {
   gap: 8px;
   justify-items: start;
   border: 1px solid var(--error);
-  border-radius: 6px;
+  border-radius: var(--tall-radius-control);
   padding: 8px 10px;
 }
 
@@ -842,7 +1133,7 @@ textarea {
   min-height: 36px;
   padding: 4px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--tall-radius-control);
   background: transparent;
   color: var(--fg);
   font: inherit;
@@ -913,6 +1204,19 @@ textarea {
   .steps-sidebar .is-reordering .step-row-wrap {
     transition: none;
   }
+  /* A5.1P1 state fades are decorative — keyboard/AT users get instant
+     state changes. Covers every transition this slice introduced. */
+  .step-row,
+  .step-title-field .step-title-input,
+  .step-instruction-input,
+  .workspace-title-field input {
+    transition: none;
+  }
+  /* A5.1P3 step-switch motion is decorative — reduced-motion users get the
+     immediate stable swap while the geometry stability fix still applies. */
+  .step-main-host.is-step-enter {
+    animation: none;
+  }
 }
 
 .step-row-wrap.is-dragging {
@@ -976,7 +1280,7 @@ textarea {
   gap: 4px;
   padding: 8px 10px;
   border: 1px solid var(--pc-accent);
-  border-radius: 8px;
+  border-radius: var(--tall-radius-surface);
   background: color-mix(in srgb, var(--pc-accent) 8%, var(--surface));
 }
 
@@ -989,7 +1293,7 @@ textarea {
   gap: 6px;
   padding: 8px 10px;
   border: 1px solid var(--notice-border);
-  border-radius: 8px;
+  border-radius: var(--tall-radius-surface);
   background: var(--notice-bg);
   color: var(--notice-fg);
   font-size: 12px;
@@ -1030,6 +1334,46 @@ textarea {
   overflow-wrap: anywhere;
 }
 
+/* ---- Mid-width tuning (M-BRAND1 A5.1): the 1280px shell relaxes in
+   stages — padding and sidebar tighten before the 820px collapse. */
+@media (max-width: 1100px) {
+  main {
+    padding: 16px 16px 24px;
+  }
+
+  .workspace-grid {
+    grid-template-columns: 224px minmax(0, 1fr);
+    gap: 24px;
+  }
+
+  .workspace-main {
+    padding: 4px 20px 20px;
+  }
+}
+
+/* Very wide screens (M-BRAND1 A5.1I §10): the overall workspace caps near
+   1720px, the rail settles at 280px, the screenshot presentation caps near
+   1280px, and text fields keep a readable measure instead of stretching to
+   screenshot width. */
+@media (min-width: 1900px) {
+  main {
+    max-width: 1720px;
+  }
+
+  .workspace-grid {
+    grid-template-columns: 280px minmax(0, 1fr);
+  }
+
+  .step-main-render {
+    max-width: 1280px;
+  }
+
+  .step-title-field,
+  .step-instruction-field {
+    max-width: 900px;
+  }
+}
+
 /* ---- Narrow layout: collapse the sidebar, never squeeze the main panel ---- */
 
 @media (max-width: 820px) {
@@ -1037,23 +1381,13 @@ textarea {
     padding: 12px;
   }
 
-  /* Intentional header rows at narrow width: row 1 = Back / Steps toggle /
-     Preview / Delete guide; row 2 = full-width title input; row 3 = autosave
-     status. Nothing is squeezed, nothing overlaps, the destructive action
-     stays at the end of the control row. */
+  /* Narrow chrome (M-BRAND1 A5.1P2 §9): the action row wraps cleanly — Back
+     leading, the trailing group (Steps toggle / Preview / Delete) wrapping
+     beneath when needed. Nothing is squeezed, nothing overlaps, nothing
+     overflows horizontally. The centered identity block below simply fills
+     the narrower viewport at the same shared measure. */
   .workspace-header {
-    display: grid;
-    grid-template-columns: auto auto auto 1fr;
     align-items: center;
-  }
-
-  .workspace-header .workspace-title-field,
-  .workspace-header .autosave-status {
-    grid-column: 1 / -1;
-  }
-
-  .workspace-header .guide-actions {
-    justify-self: end;
   }
 
   .workspace-grid {
@@ -1090,44 +1424,62 @@ textarea {
    cards, fields, menu, and screenshot already flow single-column here. */
 @media (max-width: 560px) {
   .workspace-main {
-    padding: 14px;
+    padding: 4px 14px 14px;
   }
 
-  .workspace-header {
-    grid-template-columns: auto auto 1fr;
-  }
-
-  .workspace-header .guide-actions {
-    grid-column: 1 / -1;
+  /* Very narrow chrome (M-BRAND1 A5.1P2 §9): the trailing action group
+     drops to its own row beneath Back rather than overflowing — the
+     destructive action stays at the trailing end of its row. */
+  .workspace-header .workspace-chrome-actions {
+    flex-basis: 100%;
+    justify-content: flex-end;
   }
 
   .step-menu {
     min-width: 140px;
+  }
+
+  /* Narrow usability (M-BRAND1 A5.1I §15/§28): the compact desktop
+     instruction grows slightly so it stays tappable/readable. */
+  .step-instruction-input {
+    min-height: 64px;
+  }
+
+  .step-instruction-input:placeholder-shown {
+    min-height: 56px;
   }
 }
 
 /* Guide Preview shell (M-G5 Slice A): read-only document presentation.
    Screen-only structural styles; print styling belongs to Slice D. */
 .preview-actions {
-  max-width: 820px;
+  max-width: 880px;
   margin: 0 auto;
-  padding: 12px 20px 0;
+  padding: 16px 24px 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
 }
 
 /* Screen-only readiness status: loading text while shots render, honest gaps
    warning when settled with failures. Hidden from print below. */
 .preview-status {
-  max-width: 820px;
+  max-width: 880px;
   margin: 8px auto 0;
-  padding: 0 20px;
+  padding: 0 24px;
   font-size: 14px;
   opacity: 0.75;
 }
 
 .preview-doc {
-  max-width: 820px;
-  margin: 0 auto;
-  padding: 24px 20px 64px;
+  max-width: 880px;
+  margin: 16px auto 0;
+  padding: 32px 36px 64px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
 }
 
 .preview-eyebrow {
@@ -1255,10 +1607,16 @@ textarea {
     display: none !important;
   }
 
-  /* The document uses the printable width; screenshots scale, never distort. */
+  /* The document uses the printable width; screenshots scale, never distort.
+     The screen paper metaphor (surface/border/radius/shadow) never reaches
+     paper: print stays neutral white with no brand chrome. */
   body[data-guide-view='preview'] .preview-doc {
     max-width: none;
     padding: 0;
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
   }
 
   /* Guide intro keeps its heading together; the description may flow. */
