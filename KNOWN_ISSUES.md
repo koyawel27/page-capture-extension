@@ -148,6 +148,29 @@ applicable.
     subordination to the callout rim, and an untouched connector.
     **RESOLVED CONFIRMED: PASS (owner, real Google Chrome, M-38, 2026-08-26)** —
     ring visible on light backgrounds, still subordinate to the callout.
+20. **Guide Workspace: bottom-of-page tall → short Step switch moved the
+    Steps rail 183px** (agent review, Edge 156, 1366×768, 2026-11-07,
+    M-BRAND1 A5.1P3). The sticky rail fell back to its in-flow position
+    once the shorter document could no longer scroll past the header. Clicks
+    aimed at the old row positions missed the intended selection 5/5 times;
+    selection logic itself was correct.
+    FIXED (A5.1P3 follow-up, owner-accepted 2026-11-07): a viewport floor on the
+    desktop `.workspace-grid` keeps that scroll reachable. Rail delta is
+    0px in every reviewed case, and the final saved report records 18/18
+    rapid pointer runs aimed before the layout changed passing. Covered by
+    the E2E scenario "guide-step-management: A5.1P3 … Steps rail stays put".
+    **Still present, separate from the rail:** the browser scroll clamp
+    when the new Step is much shorter (no auto-scroll to top, by design). A
+    medium Step can open showing its lower part, and short-Step Guides can
+    now scroll by about the header height.
+21. **Guide-title / Step-title mouse focus drew a full Ink rectangle**
+    (text inputs match `:focus-visible` on pointer focus, so the P3 Ink
+    ring also showed while editing with the mouse). FIXED IN SOURCE
+    (A5.1P3 follow-up, owner-accepted 2026-11-07): `data-focus-mode` stamping gives pointer
+    editing the Ink underline only, while keyboard focus keeps the Ink ring.
+    Programmatic focus with no prior interaction (for example the Guide
+    title on load) still shows the ring, which is the accessibility-safe
+    default.
 
 ## Not-yet-tested (owner/manual gaps)
 

@@ -664,6 +664,29 @@ body[data-guide-view='workspace'] .btn {
     max-height: calc(100vh - 24px);
     overflow-y: auto;
   }
+
+  /* A5.1P3 rail stability: sticky only holds while the document can still
+     scroll past the header. Switching to a much shorter Step near the page
+     bottom used to shrink the max scroll below that, so the rail fell back
+     to its in-flow position (~180px lower) under the pointer. A viewport
+     floor equal to (100vh − sticky top) keeps that scroll reachable, so the
+     rail stays pinned. Exact value: 100vh − 12px sticky top − main's 32px
+     bottom padding, so at max scroll the main surface top aligns with the
+     pinned rail (12px) instead of overshooting and clipping the Step cue.
+     It is viewport-based, never derived from the tallest Step; Steps keep
+     natural heights, and the main surface does not stretch
+     (align-items: start). */
+  .workspace-grid {
+    min-height: calc(100vh - 44px);
+  }
+}
+
+/* Same floor where main's bottom padding is 24px (≤1100px), still only while
+   the rail is sticky (≥821px). */
+@media (min-width: 821px) and (max-width: 1100px) {
+  .workspace-grid {
+    min-height: calc(100vh - 36px);
+  }
 }
 
 .steps-sidebar h2 {
@@ -1051,6 +1074,15 @@ body[data-guide-view='workspace'] .btn {
 .step-title-field .step-title-input:focus-visible {
   outline: 2px solid var(--fg);
   outline-offset: 2px;
+}
+
+/* A5.1P3 §1 follow-up: pointer editing of these two fields is the quiet Ink
+   underline only (the :focus border-bottom above) — no rectangle. The mode
+   is stamped by workspace.js from the latest interaction; keyboard focus
+   (and any focus with no prior interaction) keeps the Ink ring. */
+.workspace-title-field input[data-focus-mode="pointer"]:focus-visible,
+.step-title-field .step-title-input[data-focus-mode="pointer"]:focus-visible {
+  outline: none;
 }
 
 /* Screenshot slot (Slice E §4): the stable shell's loading state. A restrained

@@ -85,6 +85,23 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
     placeholder: 'What is this guide for? (optional)',
   });
   descriptionInput.value = guide.description;
+
+  // ---- Document-title focus modality (M-BRAND1 A5.1P3 §1 follow-up) --------
+  // Text inputs match :focus-visible even on pointer focus, so CSS alone
+  // cannot give the Guide-title / Step-title fields a quiet underline while
+  // pointer-editing AND a visible ring for keyboard focus. The existing
+  // document pointerdown/keydown handlers record the latest interaction; each
+  // focus of these two fields stamps data-focus-mode from it (pointerdown on
+  // an already-focused field switches it to pointer). Presentation only: no
+  // effect on editing, values, autosave, or Tab order. Programmatic focus with
+  // no prior interaction defaults to keyboard so the ring stays visible.
+  let titleFocusModality = 'keyboard';
+  function bindTitleFocusMode(input) {
+    input.addEventListener('focus', () => { input.dataset.focusMode = titleFocusModality; });
+    input.addEventListener('blur', () => { delete input.dataset.focusMode; });
+  }
+  bindTitleFocusMode(titleInput);
+
   const autosaveStatus = el('p', { class: 'autosave-status', role: 'status', hidden: true });
   const previewButton = el('button', {
     class: 'btn',
@@ -565,6 +582,18 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
   }
 
   /**
+   * Viewport top of the Step-switch anchor. Measured on the untransformed
+   * .workspace-main surface, not the host: the host's restrained enter
+   * animation (translateY ≤ 6px) is included in getBoundingClientRect, so a
+   * switch starting mid-animation used to feed that transient offset into the
+   * bounded compensation and nudge the scroll/rail a few pixels. The host's
+   * offset inside the surface is constant, so the shift math is unchanged.
+   */
+  function switchAnchorViewportTop() {
+    return (mainRenderHost.parentElement ?? mainRenderHost).getBoundingClientRect().top;
+  }
+
+  /**
    * Settle a selected-Step swap (M-BRAND1 A5.1P3 §6/§7 — presentation and
    * scroll-stability ONLY; no persistence, ordering, or render-output
    * effect). Releases both transient height pins, performs one bounded
@@ -578,7 +607,7 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
   function settleStepSwitch(shotSlot, anchorViewportTop) {
     shotSlot.style.minHeight = '';
     mainRenderHost.style.minHeight = '';
-    const shift = Math.round(mainRenderHost.getBoundingClientRect().top - anchorViewportTop);
+    const shift = Math.round(switchAnchorViewportTop() - anchorViewportTop);
     if (shift !== 0) {
       const maxY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
       const y = Math.min(Math.max(0, window.scrollY + shift), maxY);
@@ -598,7 +627,7 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
     // full rendered height (transient pin so text-field deltas + slot box
     // differences cannot collapse or grow the document during the async
     // screenshot gap). First paint has no outgoing content: no pin.
-    const switchAnchorTop = mainRenderHost.getBoundingClientRect().top;
+    const switchAnchorTop = switchAnchorViewportTop();
     const prevHostH = mainRenderHost.firstElementChild
       ? Math.round(mainRenderHost.getBoundingClientRect().height)
       : 0;
@@ -724,6 +753,7 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
       menuWrap,
       actions: headRow,
     };
+    bindTitleFocusMode(titleInputEl);
     titleInputEl.addEventListener('input', onStepFieldInput);
     instructionInputEl.addEventListener('input', onStepFieldInput);
     if (deleted) setStepInputsDisabled(true);
@@ -1319,10 +1349,14 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
   // in-page navigation, and anonymous document listeners would accumulate
   // across visits (Slice E §17 — the only document-level subscriptions here).
   function onDocumentPointerDown(event) {
+    titleFocusModality = 'pointer';
+    const target = event.target;
+    if (target === document.activeElement && target?.dataset?.focusMode) target.dataset.focusMode = 'pointer';
     if (openStepMenu && !openStepMenu.wrap.contains(event.target)) closeStepMenu(false);
   }
 
   function onDocumentKeyDown(event) {
+    if (!['Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) titleFocusModality = 'keyboard';
     if (event.key === 'Escape' && openStepMenu) {
       event.preventDefault();
       closeStepMenu(true);

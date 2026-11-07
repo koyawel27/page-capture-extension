@@ -8724,6 +8724,116 @@ async function testStepTextAutosave() {
   record(name, problems.length === 0, problems.join('; '));
 }
 
+// ---- M-BRAND1 A5.1P3 follow-up: title focus modality + Steps rail stability --
+//
+// Presentation-only regressions. (1) The Guide-title / Step-title fields stamp
+// data-focus-mode from the latest interaction (pointer → quiet underline, no
+// outline; keyboard → visible Ink ring); every other control is untouched.
+// (2) Switching from the bottom of a tall Step to a short one must not move
+// the sticky Steps rail: a point aimed at a row BEFORE the switch still hits
+// that same row afterwards (the moving-target defect moved rows ~183px).
+async function testStepWorkspacePresentationStability() {
+  const name = 'guide-step-management: A5.1P3 title focus modality, Steps rail stays put on bottom tall→short switch';
+  const problems = [];
+  await resetGuidesDatabase();
+  let iframe = null;
+  const docs = await import('../preview/editor-document.js');
+  const { generateThumbnail } = await import('../guide/thumbnails.js');
+  const paintOf = (width, height, color) => {
+    const paint = document.createElement('canvas');
+    paint.width = width;
+    paint.height = height;
+    const context = paint.getContext('2d');
+    context.fillStyle = color;
+    context.fillRect(0, 0, width, height);
+    return paint;
+  };
+  try {
+    let guide = null;
+    const stepIds = [];
+    await withProbeStore(async (store) => {
+      guide = await store.createGuide({ title: 'P3 stability guide' });
+      for (const [width, height, color] of [[1000, 3000, '#cc9966'], [1000, 150, '#6699cc'], [1000, 160, '#cc6699']]) {
+        const doc = docs.createEditorDocument({ imageWidth: width, imageHeight: height });
+        const result = await seedStepFixture(generateThumbnail, store, guide.id, { doc, paint: paintOf(width, height, color), title: `H${height}` }, guide.revision);
+        guide = result.guide;
+        stepIds.push(result.step.id);
+      }
+    });
+    iframe = openExtensionPageIframe('src/guide/guide.html', `?guide=${encodeURIComponent(guide.id)}&step=${encodeURIComponent(stepIds[0])}`, 1180, 760);
+    await waitForGuideView(iframe, 15000, 'workspace');
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+    const shotIs = (n) => doc.querySelector('.step-shot-slot canvas')?.getAttribute('aria-label') === `Step ${n} screenshot`;
+    if (!(await pollFor(() => { try { return shotIs(1); } catch { return false; } }, 10000))) problems.push('Step 1 screenshot never rendered');
+
+    // ---- (1) Title focus modality ------------------------------------------
+    const pointerDown = (target) => target.dispatchEvent(new win.PointerEvent('pointerdown', { bubbles: true, pointerType: 'mouse' }));
+    const keyDown = (key) => doc.dispatchEvent(new win.KeyboardEvent('keydown', { key, bubbles: true }));
+    const outlineOf = (element) => win.getComputedStyle(element).outlineStyle;
+    let computedChecked = 0;
+    for (const id of ['workspace-guide-title', 'workspace-step-title']) {
+      const field = doc.getElementById(id);
+      if (!field) { problems.push(`${id} missing`); continue; }
+      field.blur();
+      pointerDown(field);
+      field.focus();
+      if (field.dataset.focusMode !== 'pointer') problems.push(`${id}: pointer focus stamped "${field.dataset.focusMode}"`);
+      if (field.matches(':focus')) { computedChecked += 1; if (outlineOf(field) !== 'none') problems.push(`${id}: pointer focus still draws outline ${outlineOf(field)}`); }
+      field.blur();
+      if (field.dataset.focusMode !== undefined) problems.push(`${id}: focus mode survived blur`);
+      keyDown('Tab');
+      field.focus();
+      if (field.dataset.focusMode !== 'keyboard') problems.push(`${id}: keyboard focus stamped "${field.dataset.focusMode}"`);
+      if (field.matches(':focus')) { computedChecked += 1; if (outlineOf(field) === 'none') problems.push(`${id}: keyboard focus lost its visible ring`); }
+      pointerDown(field); // pointer while already keyboard-focused
+      if (field.dataset.focusMode !== 'pointer') problems.push(`${id}: pointerdown while focused did not switch to pointer`);
+      keyDown('Shift'); // lone modifiers never flip modality
+      field.blur();
+      field.focus();
+      if (field.dataset.focusMode !== 'pointer') problems.push(`${id}: a lone Shift keydown flipped modality to "${field.dataset.focusMode}"`);
+      field.blur();
+    }
+    const description = doc.getElementById('workspace-guide-description');
+    pointerDown(description);
+    description.focus();
+    if (description.dataset.focusMode !== undefined) problems.push('description field must not take a title focus mode');
+    description.blur();
+    if (!computedChecked) log('A5.1P3 stability: iframe never held :focus; computed outline checks skipped (dataset stamping still asserted)');
+
+    // ---- (2) Rail stays put on a bottom tall → short switch -----------------
+    win.scrollTo(0, doc.documentElement.scrollHeight);
+    await new Promise((resolve) => win.requestAnimationFrame(() => win.requestAnimationFrame(resolve)));
+    const rowOf = (index) => doc.querySelector(`.step-row[data-step-id="${stepIds[index]}"]`);
+    const rect = rowOf(1).getBoundingClientRect();
+    const aimX = Math.round(rect.left + rect.width / 2);
+    const aimY = Math.round(rect.top + rect.height / 2);
+    const scrolledY = win.scrollY;
+    if (scrolledY < 200) problems.push(`fixture did not scroll far enough to exercise the sticky rail (scrollY ${scrolledY})`);
+    rowOf(1).click();
+    if (!(await pollFor(() => shotIs(2), 10000))) problems.push('Step 2 screenshot never rendered after the switch');
+    await new Promise((resolve) => win.requestAnimationFrame(() => win.requestAnimationFrame(resolve)));
+    const after = rowOf(1).getBoundingClientRect();
+    if (Math.abs(after.top - rect.top) > 1) problems.push(`Steps rail moved ${Math.round(after.top - rect.top)}px after the bottom tall→short switch`);
+    const hit = doc.elementFromPoint(aimX, aimY)?.closest?.('.step-row');
+    if (hit?.dataset.stepId !== stepIds[1]) problems.push('a point aimed at Step 2 before the switch no longer hits Step 2 afterwards');
+    const aimedAtThree = rowOf(2).getBoundingClientRect();
+    const preThree = { x: Math.round(aimedAtThree.left + aimedAtThree.width / 2), y: Math.round(aimedAtThree.top + aimedAtThree.height / 2) };
+    doc.elementFromPoint(preThree.x, preThree.y)?.closest?.('.step-row')?.click();
+    if (!(await pollFor(() => shotIs(3), 10000))) problems.push('latest selection (Step 3) did not win');
+    if (new URLSearchParams(win.location.search).get('step') !== stepIds[2]) problems.push('URL did not follow the latest selection');
+    if (doc.querySelectorAll('.step-shot-slot canvas').length !== 1) problems.push('stale screenshot canvas left behind');
+    const host = doc.querySelector('.step-main-host');
+    if (host.style.minHeight) problems.push(`transient host min-height pin leaked: ${host.style.minHeight}`);
+  } catch (error) {
+    problems.push(`threw: ${error?.stack ?? error}`);
+  } finally {
+    if (iframe) iframe.remove();
+    await resetGuidesDatabase();
+  }
+  record(name, problems.length === 0, problems.join('; '));
+}
+
 // ---- M-G3 Slice D: reorder, delete, cover, responsive ---------------------
 async function testStepReorderDelete() {
   const name = 'guide-step-management: reorder, delete, cover, responsive';
@@ -9758,6 +9868,7 @@ async function main() {
     ['popup stale active preserves registry', testPopupStaleActivePreservesRegistry],
     ['guide-step-management text', testStepTextAutosave],
     ['guide-step-management reorder delete', testStepReorderDelete],
+    ['guide-step-management p3 presentation stability', testStepWorkspacePresentationStability],
     ['guide-step-edit roundtrip: workspace entry, save, cancel, isolation', testSavedStepEditBoot],
     ['guide-step-edit conflict: shared-revision race, banner, reload, return', testSavedStepEditConflict],
     ['guide-step-edit privacy: redact/blur/pixelate/focus survive the roundtrip', testSavedStepEditPrivacy],

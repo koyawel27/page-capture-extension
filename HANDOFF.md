@@ -1,13 +1,124 @@
 # HANDOFF
 
-## Current status (2026-09-11): M-BRAND1 active (A3) on branch `brand/m-brand1-tall-identity`
+## Current status (2026-11-07): M-BRAND1 active on branch `brand/m-brand1-tall-identity` — A5.1P3 follow-up owner-accepted; checkpoint before owner-observed improvements
 
 M-EXP1 is closed and merged (PR #7). M-REL1 is paused before final release
-completion while Tall branding is finalized. M-BRAND1 A0 (identity/UI audit)
-is complete; A2 (Tall popup identity) is complete and owner-approved. A3
-(Tall name reconciliation) is now active: Tall is the current user-facing
-product identity (D058, superseding only D057's PageCapture naming clause);
-logo/icon work is outside this slice. Do not present 0.2.0 as released.
+completion while Tall branding is finalized (no version bump, tag, merge,
+publish, or deploy). Tall is the current user-facing product identity (D058,
+superseding only D057's PageCapture naming clause). The visual direction is
+NOT open: P3 locks the current warm Canvas, Stone, and Ink direction, and the
+existing Tall tokens (`src/shared/tokens.css`) remain the baseline. Logo/icon
+selection remains unresolved. Do not present 0.2.0 as released.
+
+M-BRAND1 progress, kept in three separate evidence classes:
+
+- **Source implemented (committed on this branch):** A0 identity/UI audit;
+  A2 Tall popup identity (`fc343d4`); A3 Tall name reconciliation
+  (`9932ccf`); Tall editor visual system (`9f9e494`); Tall Guide design
+  system including the Guide Workspace slices A5.1I/I-R1/P1/P2/P3
+  (`97b63ba`, baseline before this checkpoint). A5.1P3 = scoped Ink (not Gold)
+  focus ring on the Guide-title and Step-title fields, borderless
+  card-radius Steps rail and main Step surface, and Step-switch stability
+  (`settleStepSwitch`: transient min-height pin + one bounded anchor
+  compensation) with a restrained 6px fade-settle disabled under
+  `prefers-reduced-motion`.
+- **Owner acceptance recorded:** A0 complete; A2 owner-approved. On
+  2026-11-07 the owner reported that the current A5.1P3 follow-up looks fine
+  and requested a checkpoint before improvements based on further usage
+  observations. This scoped acceptance includes the title-focus and rail
+  fixes and the disclosed extra scrolling beneath short Steps. The owner's
+  browser and viewport were not recorded. It does not establish acceptance
+  of A3, the editor visual system, or the remaining earlier A5.1 work.
+- **Automated / agent evidence (2026-11-07, at `97b63ba`, no source change):**
+  units 403/403; focused E2E `--focus=guides-ui` 7/7 and
+  `--focus=guide-step-management` 2/2 (headless Edge 156). Agent runtime
+  review of A5.1P3 in headless Edge 156.0.4314.58 at a 1366×768 viewport,
+  DPR 1, with a seeded Guide of 3600/240/1400/200 px screenshots: no Gold
+  on either title field (mouse or keyboard; Ink 2px ring, other controls
+  keep the Gold `--pc-focus` ring); rail and main surface borderless,
+  shadowless, 12px `--tall-radius-card`; Step swaps are single-frame
+  (no transient height collapse) with the anchor held exactly wherever
+  the old scroll position stays reachable; latest selection won 5/5 for
+  rapid three-click runs (40 ms) with fresh pointer positions and for DOM
+  clicks; reduced motion removes the animation while stability still
+  holds. This is agent headless evidence, NOT owner acceptance. That review
+  also found two unfinished P3 concerns: a mouse click into either title
+  field drew a full 2px Ink rectangle (the P3 brief asks for a quiet
+  underline during pointer editing), and a bottom-of-page tall → short
+  switch moved the sticky Steps rail 183px, so clicks aimed at the old row
+  positions missed the intended final selection 5/5 times (re-aimed and
+  DOM clicks passed). Its "mid-page" case was not a genuine middle (it
+  started at scrollY 11).
+- **A5.1P3 follow-up corrections (2026-11-07, included in this checkpoint, presentation
+  only):**
+  - *Title mouse focus.* Root cause: text inputs match `:focus-visible` on
+    pointer focus too, so a CSS-only ring could not tell pointer from
+    keyboard. `workspace.js` now stamps `data-focus-mode`
+    (`pointer` | `keyboard`) on the Guide-title and Step-title inputs. The
+    mode comes from the latest interaction recorded by the existing document
+    `pointerdown`/`keydown` handlers; a lone modifier key does not count,
+    and pointerdown on an already-focused field switches it to pointer. The
+    stamp is set on focus and removed on blur. `guide.css` drops the outline
+    only for `[data-focus-mode="pointer"]` on those two fields, so pointer
+    editing shows just the Ink `:focus` underline. Keyboard focus, and
+    programmatic focus with no prior interaction (for example the router
+    focusing the Guide title on load), keeps the Ink ring. Every other
+    control keeps the Gold `--pc-focus` ring. Editing, values, autosave,
+    and Tab order are unchanged.
+  - *Rail movement.* Root cause: the rail is `position: sticky; top: 12px`.
+    Sticky only holds while the document can still scroll past the header
+    (~217px at 1366). When a short Step replaced a tall one at the bottom of
+    the page, the max scroll fell below that, the rail lost its stuck
+    position, and it fell back to its in-flow position 183px lower. Fix: at
+    ≥821px (where the rail is sticky), `.workspace-grid` gets a viewport
+    floor of `100vh − 12px sticky top − main's bottom padding` (32px, or
+    24px at 821–1100px). This keeps that scroll reachable, so the rail stays
+    pinned, and at max scroll the main surface aligns with the rail. The
+    floor is viewport-based, not derived from the tallest Step. Steps keep
+    natural heights, the main surface does not stretch, and nothing is
+    cropped or re-rendered.
+  - *Anchor jitter.* Secondary cause found while testing: the switch anchor
+    was measured on the host while its ≤6px enter transform was still
+    running, so rapid switches nudged the scroll and rail by up to 6px.
+    `switchAnchorViewportTop()` now measures the untransformed
+    `.workspace-main` surface instead.
+  - *Tradeoff (owner-accepted for this slice).* A Guide whose selected Step is short can
+    now scroll by about the header height (217px at 1366×768), which leaves
+    warm canvas below the short Step at max scroll. Before this change it
+    did not scroll.
+  - *Remaining, separate from the rail:* the browser scroll clamp is
+    unchanged by design (no jump to the top). Switching from deep inside a
+    long Step to a shorter one still clamps the scroll position, so a
+    medium Step can open showing its lower part (for example tall 3600 at
+    the bottom → medium 1400 lands at scrollY 809). A short Step opens
+    aligned with the rail.
+- **Follow-up evidence (2026-11-07, agent, pre-checkpoint working tree):** headed
+  Microsoft Edge 156.0.4314.58 (Google Chrome is not installed on this
+  machine). Disposable fixtures in a throwaway profile; the owner's saved
+  Guides were not touched. 1366×768 via device-metrics override, DPR 1.
+  Steps of 3600/240/1400/200/3000 px.
+  - Title focus: pointer → no outline, Ink underline; keyboard return →
+    Ink 2px ring. Pointerdown on an already-focused field removes the ring;
+    keyboard return was tested by tabbing away and back, not by switching
+    to keyboard while focus stayed in place. Native typing works, and
+    autosave shows "Saved locally ✓".
+  - Rail: rail delta 0 px in every case: top, genuine middle (scrollY
+    1200 and 600, reachable, anchor held exactly), bottom, reduced motion,
+    and also at 1000px width.
+  - Rapid switching: the final saved report records 28/28 runs: 18 pre-aimed
+    pointer runs (including 3 with reduced motion), 5 re-aimed pointer runs,
+    and 5 DOM-click runs. No stale screenshots or leaked min-height pins
+    were recorded, and pointer-events remained intact. This replaces the
+    earlier unsupported claim of 43/43 pre-aimed runs.
+  - Reduced motion: zero animation frames during switches.
+  - Persistence: the Step instruction survives a switch and is persisted.
+  - Suites: units 403/403. Focused E2E `guide-step-management` 3/3,
+    including the new scenario "A5.1P3 title focus modality, Steps rail
+    stays put on bottom tall→short switch"; with the floor rule temporarily
+    removed, that scenario failed with "Steps rail moved 183px".
+    `guides-ui` 7/7. `git diff --check` clean.
+  - These measurements are agent evidence. The owner's subsequent scoped
+    A5.1P3 acceptance is recorded separately above.
 
 M-EXP1 runtime implementation through Slice C is at `0fd42f2` on branch
 `export/m-exp1-foundation`; Slice D evidence PASS; Slice F is documentation
@@ -34,8 +145,12 @@ M-PROD1 remains CLOSED AND MERGED through PR #6 (merge commit 7bd7dbf);
 its 375/375 + 70/72 evidence below is historical at its close.
 
 Read this first. Written so a fresh engineering session (human or AI) can continue
-without any prior conversation. Last updated: 2026-08-26 (Phase B Closure &
-Editor Hardening). Stages 1–11 are owner-accepted in real Google Chrome
+without any prior conversation. **Historical snapshot below (2026-08-26, Phase B
+Closure & Editor Hardening):** its "next preferred milestone" and its 139/139
+unit / 35/35 E2E counts are as of that date only. Since then the Guide Creator
+milestones were delivered — M-G3, M-G4, and M-G5 are CLOSED (see their sections
+below) — followed by M-UX1, M-PROD1, and M-EXP1 (all closed; see ROADMAP.md), and
+the current status is the block above. Stages 1–11 are owner-accepted in real Google Chrome
 (M-34/M-35/M-36/M-37); the **Phase B Closure & Editor Hardening** milestone is
 **PASS (owner, real Google Chrome, M-38, 2026-08-26)** — see its section below.
 **Phase B is functionally complete / closed.** Next preferred milestone:
@@ -276,7 +391,7 @@ size on claim → bounded error card, never partial output.
 ## Commands
 
 ```bash
-node --test "tests/unit/*.test.js"   # unit tests (402, M-EXP1 closure) — run from repo root
+node --test "tests/unit/*.test.js"   # unit tests (402 at M-EXP1 closure; 403 at the 2026-11-07 M-BRAND1 checkpoint) — run from repo root
 node tools/e2e/run-e2e.js --parts=8  # full E2E suite (75 scenarios; M-EXP1 closure used partitioned + focused evidence — see top status) — needs Edge or Chrome installed
 node tools/e2e/run-e2e.js --focus=privacy  # focused privacy live-resize regression
 node tools/generate-icons.js         # regenerate icons/ (rarely needed)

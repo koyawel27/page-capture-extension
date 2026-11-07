@@ -28,7 +28,7 @@ Only after Phase A is validated in real Chrome.
 - [x] Stage 9: Capture Area visible-viewport selection, direct selected-source PNG handoff, MV3-safe session token, and scrollbar-aware geometry (owner-accepted in real Google Chrome, M-34 full checklist 2026-08-22; visible-viewport-only by design; HiDPI remains separate)
 - [x] Stage 10: Capture & Editor Hardening — wrong-tab capture guard, synchronous capture reservation, area-session status UX, preview artifact lifetime tracking, and file:// access gating (owner-accepted in real Google Chrome, M-36 2026-08-25; hardening only, no feature redesign; HiDPI remains separate)
 - [x] Stage 11: Focus Zoom — circular magnifier annotation with privacy-safe sampling, stable-shell interaction refinement, and live magnified preview fix (owner-accepted in real Google Chrome, M-37 PASS: all gestures smooth, live preview correct, Download/Copy verified; HiDPI remains separate)
-- [x] Phase B Closure & Editor Hardening: source-ring contrast treatment (light/dark backgrounds), keyboard focus-ring visibility, menu accessible names, manual-matrix truth-up, and scope closure per D039 (**PASS (owner, real Google Chrome, 2026-08-26, M-38)** — Phase B closed). Next preferred milestone: Guide Creator Planning & Locked Decisions (not started)
+- [x] Phase B Closure & Editor Hardening: source-ring contrast treatment (light/dark backgrounds), keyboard focus-ring visibility, menu accessible names, manual-matrix truth-up, and scope closure per D039 (**PASS (owner, real Google Chrome, 2026-08-26, M-38)** — Phase B closed). The next milestone named at that closure, Guide Creator, has since been delivered (M-G1–M-G5, with M-G3/M-G4/M-G5 owner-accepted and closed; see HANDOFF.md)
 - Freehand and additional annotation tools: DEFERRED by owner decision (D039) — not a defect; revisit only on real user need
 - JPEG export (quality setting): deferred from Phase B by D039; delivered later
   by M-EXP1 (D054–D056: Export menu with PNG Lossless + JPEG High/Medium/Compact)
@@ -97,6 +97,35 @@ independent reviews PASS):
 Branch: `export/m-exp1-foundation`.
 
 Next milestone: OWNER-DIRECTED.
+
+## M-REL1 — Release baseline (PAUSED)
+
+Paused before final release completion while Tall branding is finalized
+(D057 release rules still apply; D058 supersedes only its naming clause).
+No version bump, tag, merge, publish, or deploy until resumed by the owner.
+
+## M-BRAND1 — Tall identity (ACTIVE; A5.1P3 follow-up owner-accepted)
+
+Branch: `brand/m-brand1-tall-identity`. Tall is the user-facing identity
+(D058). P3 locks the current warm Canvas / Stone / Ink direction, with the
+existing Tall tokens as the baseline; logo/icon selection remains unresolved.
+
+- [x] A0 identity/UI audit (complete)
+- [x] A2 Tall popup identity (`fc343d4`; owner-approved)
+- [ ] A3 Tall name reconciliation (`9932ccf`; source implemented, owner acceptance not recorded)
+- [ ] Tall editor visual system (`9f9e494`; source implemented, owner acceptance not recorded)
+- [ ] Tall Guide design system / Guide Workspace A5.1I–A5.1P3 (`97b63ba`;
+  source implemented; agent automated + headless 1366 px runtime review
+  2026-11-07 recorded in HANDOFF.md). The P3 follow-up addresses
+  the two concerns that review found: the Ink rectangle on pointer-focused
+  title fields (now underline only, with the keyboard ring kept) and the
+  183px sticky-rail shift after a bottom-of-page tall → short switch (now
+  0px). It has agent evidence in headed Edge 156 at 1366×768;
+  owner-accepted on 2026-11-07 after the owner reported the current result
+  looks fine. This scoped acceptance does not close the broader milestone
+- [x] A5.1P3 follow-up checkpoint: title-focus and rail-stability corrections,
+  including the disclosed short-Step scrolling tradeoff, owner-accepted
+  2026-11-07. Next: owner-observed usability improvements; scope to be defined
 
 ## Phase C — Capture reliability improvements
 
