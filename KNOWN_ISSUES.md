@@ -172,6 +172,91 @@ applicable.
     title on load) still shows the ring, which is the accessibility-safe
     default.
 
+## Text preview/export alignment (fixed 2026-11-07; owner-accepted 2026-11-08)
+
+- **Preview and inline-editor Text sat lower than exported Text (fixed).**
+  Root cause: export (`editor-flatten.js` `drawText`) draws each line with
+  Canvas `textBaseline = 'top'`, whose baseline is about 0.78 em below the
+  line top, while CSS puts the baseline at half-leading + font ascent. The
+  gap depends on family and size (measured −0.08 em for Courier New 12 px to
+  −0.23 em for Verdana 160 px, DOM pixel-snapped), so no constant could fix
+  it. The preview now measures both distances from real font metrics per
+  family/size/zoom and shifts only the rendered glyphs; the native editor
+  uses the same shift, positions its content box from its real padding and
+  border, wraps at the semantic width (`pre-wrap`), and never scrolls.
+  Stored coordinates, export placement, and saved documents are unchanged
+  (no migration). Agent evidence (headless Edge 156, DPR 1; four families ×
+  12/37/64/120 px × single/multiline, saved-Step fixture): preview vs PNG
+  ≤ 0.5 source px and editor vs PNG ≤ 2 px at 100% zoom (was up to 29.5 px);
+  ≤ 2.2 px at 125%; identical line counts and wrap points; JPEG vs PNG ≤ 1 px;
+  reopen identical. The previously failing Fit-zoom capture check now reads
+  preview y159.4 vs PNG y160.
+- **Remaining limits.** The inline editor soft-wraps with CSS at display size
+  while the committed layout wraps with Canvas metrics at source size; they
+  matched in every measured case, but a line ending within a fraction of a
+  pixel of the wrap width could wrap differently while typing (the committed
+  and exported layout are authoritative). Verified in headless Edge on
+  Windows at DPR 1 only; other DPRs, platforms, and font installations are
+  not measured.
+- **Boundary handles (fixed).** A Text touching the image or crop's top or
+  left edge drew its top-left, left, and bottom-left handles outside the
+  clipping stage, so they could not be seen or grabbed (real-pointer probe:
+  16/29 reachable). Handles are now kept inside the stage (editor-only); the
+  resize delta still applies to the exact geometric corner. Real-pointer
+  probe after: 29/29 at image and crop corners. Resizing a box whose empty
+  space extended past the crop bottom was also impossible; it now resizes
+  inside the crop.
+
+## Text editing and multi-selection (owner-accepted 2026-11-08)
+
+- **Long unbroken words hid while editing (fixed).** Reproduced exactly
+  (40 × "A", 32 px, box 80×40, 100% zoom): the inline editor was sized from the
+  semantic layout, which keeps an over-wide first token on one line, while the
+  editor soft-wrapped it into 14 lines, so it scrolled to the last character
+  (clientHeight 48, scrollHeight 568, scrollTop 520). The editor now sizes
+  itself to its rendered content (568/568, scrollTop 0). The committed box
+  height, saved coordinates, and export are unchanged.
+- **Remaining limit (by design for compatibility).** A paragraph that STARTS
+  with a token wider than the box (a long URL, for example) is shown wrapped
+  while editing but renders and exports as one overflowing line after commit,
+  exactly as such saved Text always has. Re-wrapping it would silently change
+  existing saved output. Near the image bottom the editor is capped at the
+  stage edge and scrolls; while capped, its scrollbar narrows the editor, so
+  it can wrap slightly differently (all text stays reachable).
+- **Real double-click on Text did not open the editor (pre-existing, fixed).**
+  Reproduced at checkpoint `2cc73c4` in the Move tool: the first press selects
+  the Text and opens the context bar, which shifts the stage under the still
+  pointer; double-press detection compared source coordinates (9.4 px apart,
+  threshold 8). Stillness is now measured in screen pixels.
+- **Multi-selection notes.** Escape keeps its existing priority: it first
+  closes an open context bar, then clears the selection (in the Select tool,
+  before leaving the tool). Undo/Redo that removes a selected annotation
+  prunes it from the selection; Redo does not restore selection. A Focus Zoom
+  lens ring covering another annotation receives clicks there, so that
+  annotation is reachable by marquee. Live group-move frames render on
+  animation frames, so hidden/background pages show only the committed
+  result. When a dock menu would not fit beside its trigger in a narrow
+  window, the dock now scrolls so the menu opens under its own trigger.
+
+## Color and thickness controls (implemented 2026-11-08; controls and spacing owner-accepted 2026-11-10)
+
+- **Keyboard adjustment granularity.** Each key press (or a held key with
+  auto-repeat) previews live and becomes one Undo step on key release; two
+  separate presses are two steps. Leaving the slider (Tab, a click elsewhere,
+  a selection or tool change) resolves a pending adjustment immediately
+  against its original target.
+- **Color picks are immediate.** Choosing a swatch commits at once (one Undo
+  step) and closes the palette; there is no "preview on hover".
+- **Very thick strokes on small shapes.** Widths up to 32 px are allowed on
+  any size: a 32 px stroke can fill an 8 px rectangle or most of a minimum
+  48 px Focus Zoom callout, exactly as drawn in preview and export.
+- **Dismissed bar stays dismissed.** Re-clicking an already-selected object
+  does not reopen a context bar the user closed (existing rule); select
+  something else or click empty space first.
+- **Not verified:** DPR > 1, touch input, screen readers beyond accessible
+  names/roles/states, and parity with the Snipping Tool reference beyond its
+  trigger-plus-palette interaction pattern.
+
 ## Not-yet-tested (owner/manual gaps)
 
 - HiDPI / DPR 1.5 / 2 in a real browser (the crop's fractional-scale math is

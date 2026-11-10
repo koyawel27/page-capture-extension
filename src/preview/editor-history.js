@@ -58,7 +58,10 @@ function annotationsEqual(a, b) {
       return annotation.x === other.x && annotation.y === other.y && annotation.number === other.number && stylesEqual(annotation.style, other.style);
     }
     if (annotation.type === 'text') {
-      return annotation.x === other.x && annotation.y === other.y && annotation.text === other.text && stylesEqual(annotation.style, other.style);
+      // Width and height are semantic Text-box geometry: a right/bottom-edge
+      // resize keeps x/y, so omitting them silently discarded that commit.
+      return annotation.x === other.x && annotation.y === other.y && annotation.width === other.width && annotation.height === other.height
+        && annotation.text === other.text && stylesEqual(annotation.style, other.style);
     }
     if (annotation.type === 'focus-zoom') {
       return annotation.sourceX === other.sourceX && annotation.sourceY === other.sourceY && annotation.sourceSize === other.sourceSize

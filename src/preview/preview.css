@@ -342,12 +342,14 @@ body {
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 8px 16px;
+  /* Breathing room (owner request 2026-11-10): the context label stands
+     apart from the properties; rows wrap deliberately on narrow windows. */
+  gap: 12px 32px;
   width: fit-content;
   min-width: min(440px, 100%);
   max-width: 100%;
   margin: 0 auto;
-  padding: 10px 16px;
+  padding: 14px 22px;
   border: 1px solid var(--pc-border);
   border-radius: var(--pc-radius-md);
   background: var(--pc-surface);
@@ -371,22 +373,40 @@ body {
   display: flex;
   flex-wrap: wrap;
   align-items: end;
-  gap: 8px 16px;
+  gap: 14px 24px;
   flex: 0 1 auto;
   min-width: 0;
 }
 
+/* Keep these overrides after the base property controls so the narrower
+   gaps take effect when screenshot space is limited. */
+@media (max-width: 600px) {
+  .context-bar {
+    gap: 10px 18px;
+    padding: 12px 14px;
+  }
+
+  .property-controls {
+    gap: 12px 16px;
+  }
+}
+
+/* Every property is a label row over one 36px control row, so labels share a
+   baseline and control bottoms line up whatever the control type. */
 .property-field {
+  --property-control-height: 36px;
   display: grid;
-  gap: 6px;
-  align-items: start;
+  grid-template-rows: auto var(--property-control-height);
+  gap: 8px;
+  align-items: center;
   color: var(--muted);
   font-size: 12px;
   font-weight: 600;
 }
 
 .property-select {
-  min-height: 30px;
+  min-height: var(--property-control-height, 36px);
+  height: var(--property-control-height, 36px);
   width: 100%;
   max-width: none;
   padding: 4px 7px;
@@ -397,14 +417,66 @@ body {
   font: inherit;
 }
 
+/* Compact color trigger: current color chip + name; opens the palette. */
+.color-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--property-control-height, 36px);
+  height: var(--property-control-height, 36px);
+  padding: 3px 10px 3px 6px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.color-trigger-chip {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--swatch-color);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.22);
+}
+
+.color-trigger-name {
+  min-width: 4.5em;
+  text-align: left;
+}
+
+.color-trigger-caret {
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 5px solid var(--muted);
+}
+
+.color-trigger[aria-expanded="true"] .color-trigger-caret {
+  border-top: 0;
+  border-bottom: 5px solid var(--muted);
+}
+
+/* Anchored palette panel (positioned by positionColorPalette). */
+.color-palette {
+  position: fixed;
+  z-index: 6;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+
 .color-swatches {
   display: grid;
-  grid-template-columns: repeat(4, 24px);
+  grid-template-columns: repeat(8, 24px);
   gap: 6px;
   width: max-content;
 }
 
 .color-swatch {
+  position: relative;
   width: 24px;
   height: 24px;
   padding: 0;
@@ -425,8 +497,69 @@ body {
   outline-offset: 2px;
 }
 
+/* Selected: a ring in the foreground color plus a check mark in the
+   swatch's own contrast color, so selection never relies on hue alone. */
 .color-swatch.is-active {
-  border-color: var(--fg);
+  border-color: var(--surface);
+  box-shadow: 0 0 0 2px var(--fg), inset 0 0 0 1px rgba(0, 0, 0, 0.2);
+}
+
+.color-swatch.is-active::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 44%;
+  width: 5px;
+  height: 9px;
+  border: solid var(--swatch-mark, #111827);
+  border-width: 0 2px 2px 0;
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+
+/* Thickness: native range + pixel value + sample stroke in the current color. */
+.width-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: var(--property-control-height, 36px);
+}
+
+.property-range {
+  width: 132px;
+  accent-color: var(--accent);
+}
+
+.property-range:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.width-value {
+  min-width: 3.2em;
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+}
+
+.width-sample {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: var(--property-control-height, 36px);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+}
+
+.width-sample-stroke {
+  width: 34px;
+  min-height: 1px;
+  border-radius: 999px;
+  background: var(--sample-color);
+}
+
+.width-sample-stroke.is-light {
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
 }
 
 /* Document identity: title + dimensions/metadata inline (one row, not a
@@ -685,8 +818,34 @@ body {
   cursor: crosshair;
 }
 
-.editor-overlay[data-tool="select"] {
+.editor-overlay[data-tool="select"],
+.editor-overlay[data-tool="marquee"] {
   cursor: default;
+}
+
+/* Multi-selection (Select tool): every member is marked, no handles. */
+.is-group-selected {
+  outline: 2px solid #f4c542;
+  outline-offset: 3px;
+  cursor: move;
+}
+
+.focus-shell.is-group-selected {
+  outline: none;
+}
+
+.focus-shell.is-group-selected .focus-callout,
+.focus-shell.is-group-selected .focus-source {
+  outline: 2px solid #f4c542;
+  outline-offset: 3px;
+}
+
+.selection-marquee {
+  position: absolute;
+  z-index: 4;
+  border: 1px dashed #b98900;
+  background: rgba(244, 197, 66, 0.12);
+  pointer-events: none;
 }
 
 .editor-overlay[data-tool="rectangle"] {
@@ -892,11 +1051,18 @@ body {
   position: absolute;
   padding: 4px 6px;
   color: #111827;
+  /* Export draws Text left-aligned; never inherit .canvas-wrap's centering. */
+  text-align: left;
   white-space: pre;
   overflow: visible;
   pointer-events: auto;
   user-select: none;
   cursor: move;
+}
+
+/* Glyph block; its export-baseline translateY is set per font and size. */
+.annotation-text-content {
+  display: block;
 }
 
 .text-width-handle {
@@ -929,9 +1095,16 @@ body {
   outline: 2px solid color-mix(in srgb, var(--focus) 28%, transparent);
   background: color-mix(in srgb, var(--surface) 94%, transparent);
   color: #111827;
+  text-align: left;
   resize: none;
-  overflow: auto;
-  white-space: pre;
+  /* Sized to fit everything it renders (resizeTextEditor); it scrolls only
+     when capped at the clipping stage bottom, so text is never unreachable.
+     Soft wrapping follows the semantic width (explicit newlines kept, overlong
+     words broken only when they cannot fit a line on their own). */
+  overflow-x: hidden;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .annotation-handle {

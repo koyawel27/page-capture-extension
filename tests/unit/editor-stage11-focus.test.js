@@ -83,7 +83,9 @@ test('Stage 11 styles reuse the shared palette and thickness enums', () => {
   assert.deepEqual(normalizeAnnotationStyle(FOCUS_ZOOM_ANNOTATION_TYPE), DEFAULT_FOCUS_ZOOM_STYLE);
   assert.deepEqual(normalizeAnnotationStyle(FOCUS_ZOOM_ANNOTATION_TYPE, { color: '#22c55e' }), { borderColor: '#22c55e', strokeWidth: 4 });
   assert.deepEqual(normalizeAnnotationStyle(FOCUS_ZOOM_ANNOTATION_TYPE, { borderColor: '#facc15', strokeWidth: 8 }), { borderColor: '#facc15', strokeWidth: 8 });
-  assert.deepEqual(normalizeAnnotationStyle(FOCUS_ZOOM_ANNOTATION_TYPE, { borderColor: '#123456', strokeWidth: 5 }), DEFAULT_FOCUS_ZOOM_STYLE);
+  assert.deepEqual(normalizeAnnotationStyle(FOCUS_ZOOM_ANNOTATION_TYPE, { borderColor: '#123456', strokeWidth: 33 }), DEFAULT_FOCUS_ZOOM_STYLE);
+  // Integer widths 1-32 are canonical now (legacy 2/4/6/8 included).
+  assert.deepEqual(normalizeAnnotationStyle(FOCUS_ZOOM_ANNOTATION_TYPE, { borderColor: '#14b8a6', strokeWidth: 5 }), { borderColor: '#14b8a6', strokeWidth: 5 });
 });
 
 test('Stage 11 drag normalization squares the dominant extent and supports all four directions', () => {

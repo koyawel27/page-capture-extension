@@ -53,22 +53,71 @@ export const PRIVACY_ANNOTATION_TYPES = Object.freeze([
   PIXELATE_ANNOTATION_TYPE,
   REDACT_ANNOTATION_TYPE,
 ]);
-/** Compact, shared screenshot-annotation palette. Values are canonical lowercase hex. */
-export const ANNOTATION_COLORS = Object.freeze([
-  Object.freeze({ name: 'Red', value: '#ef4444' }),
-  Object.freeze({ name: 'Orange', value: '#f97316' }),
-  Object.freeze({ name: 'Yellow', value: '#facc15' }),
-  Object.freeze({ name: 'Green', value: '#22c55e' }),
-  Object.freeze({ name: 'Blue', value: '#2563eb' }),
-  Object.freeze({ name: 'Purple', value: '#8b5cf6' }),
-  Object.freeze({ name: 'Black', value: '#111827' }),
-  Object.freeze({ name: 'White', value: '#ffffff' }),
-]);
+/**
+ * Shared screenshot-annotation palette. Values are canonical lowercase hex.
+ * The first eight are the original canonical colors, unchanged in name, value,
+ * and order, so every existing saved document stays valid. The rest add light
+ * and dark shades, extra hues, and neutrals (32 named swatches, 8 per row).
+ */
+const ORIGINAL_ANNOTATION_COLORS = [
+  { name: 'Red', value: '#ef4444' },
+  { name: 'Orange', value: '#f97316' },
+  { name: 'Yellow', value: '#facc15' },
+  { name: 'Green', value: '#22c55e' },
+  { name: 'Blue', value: '#2563eb' },
+  { name: 'Purple', value: '#8b5cf6' },
+  { name: 'Black', value: '#111827' },
+  { name: 'White', value: '#ffffff' },
+];
+const EXPANDED_ANNOTATION_COLORS = [
+  { name: 'Light red', value: '#fca5a5' },
+  { name: 'Light orange', value: '#fdba74' },
+  { name: 'Light yellow', value: '#fde68a' },
+  { name: 'Light green', value: '#86efac' },
+  { name: 'Light blue', value: '#93c5fd' },
+  { name: 'Light purple', value: '#c4b5fd' },
+  { name: 'Light gray', value: '#d1d5db' },
+  { name: 'Pale gray', value: '#f3f4f6' },
+  { name: 'Dark red', value: '#b91c1c' },
+  { name: 'Dark orange', value: '#c2410c' },
+  { name: 'Dark yellow', value: '#a16207' },
+  { name: 'Dark green', value: '#15803d' },
+  { name: 'Navy', value: '#1e3a8a' },
+  { name: 'Dark purple', value: '#5b21b6' },
+  { name: 'Gray', value: '#6b7280' },
+  { name: 'Silver', value: '#9ca3af' },
+  { name: 'Pink', value: '#ec4899' },
+  { name: 'Rose', value: '#f43f5e' },
+  { name: 'Brown', value: '#92400e' },
+  { name: 'Teal', value: '#14b8a6' },
+  { name: 'Cyan', value: '#06b6d4' },
+  { name: 'Sky', value: '#0ea5e9' },
+  { name: 'Indigo', value: '#4f46e5' },
+  { name: 'Charcoal', value: '#374151' },
+];
+export const ANNOTATION_COLORS = Object.freeze([...ORIGINAL_ANNOTATION_COLORS, ...EXPANDED_ANNOTATION_COLORS].map((color) => Object.freeze(color)));
 export const ANNOTATION_COLOR_VALUES = Object.freeze(ANNOTATION_COLORS.map((color) => color.value));
+/** Legacy stroke-width presets; all remain valid inside the integer range below. */
 export const STROKE_WIDTHS = Object.freeze([2, 4, 6, 8]);
+export const MIN_STROKE_WIDTH = 1;
+export const MAX_STROKE_WIDTH = 32;
+
+/** Stroke widths are integer source pixels from 1 to 32. */
+export function isSupportedStrokeWidth(value) {
+  return Number.isInteger(value) && value >= MIN_STROKE_WIDTH && value <= MAX_STROKE_WIDTH;
+}
 export const RECTANGLE_FILL_MODES = Object.freeze(['none', 'solid']);
 export const TEXT_FONT_FAMILIES = Object.freeze(['Arial', 'Verdana', 'Georgia', 'Courier New']);
+// Font-size presets offered by the Text controls. Stored sizes are any integer
+// in the bounded range below (corner-handle scaling produces in-between sizes);
+// every preset is inside that range, so legacy saved Text stays valid.
 export const TEXT_FONT_SIZES = Object.freeze([16, 20, 24, 32, 40, 48, 64]);
+export const MIN_TEXT_FONT_SIZE = 8;
+export const MAX_TEXT_FONT_SIZE = 256;
+
+export function isSupportedTextFontSize(value) {
+  return Number.isInteger(value) && value >= MIN_TEXT_FONT_SIZE && value <= MAX_TEXT_FONT_SIZE;
+}
 export const BLUR_STRENGTHS = Object.freeze([4, 8, 12]);
 export const PIXELATE_BLOCK_SIZES = Object.freeze([8, 16, 24]);
 export const REDACT_COLORS = Object.freeze(['#000000', '#ffffff']);
@@ -149,7 +198,7 @@ export function normalizeAnnotationStyle(type, style = {}) {
     case TEXT_ANNOTATION_TYPE:
       return freezeStyle({
         fontFamily: TEXT_FONT_FAMILIES.includes(style?.fontFamily) ? style.fontFamily : DEFAULT_TEXT_STYLE.fontFamily,
-        fontSize: TEXT_FONT_SIZES.includes(style?.fontSize) ? style.fontSize : DEFAULT_TEXT_STYLE.fontSize,
+        fontSize: textFontSize(style?.fontSize),
         lineHeight: DEFAULT_TEXT_STYLE.lineHeight,
         fontWeight: DEFAULT_TEXT_STYLE.fontWeight,
         color: supportedColor(style?.color, DEFAULT_TEXT_STYLE.color),
@@ -344,8 +393,18 @@ export function withUpdatedAnnotation(document, id, changes) {
 
 /** Return a document without an annotation. A missing id is a no-op. */
 export function withoutAnnotation(document, id) {
+  return withoutAnnotations(document, [id]);
+}
+
+/**
+ * Remove several annotations in ONE document change (multi-selection Delete).
+ * Survivors keep their ids, paint order, and Numbers values; missing ids are
+ * ignored and an empty/no-match set returns the same document.
+ */
+export function withoutAnnotations(document, ids) {
   if (!document) throw new TypeError('document is required');
-  const annotations = document.annotations.filter((item) => item.id !== id);
+  const remove = new Set(ids ?? []);
+  const annotations = document.annotations.filter((item) => !remove.has(item.id));
   return annotations.length === document.annotations.length
     ? document
     : Object.freeze({ ...document, annotations: Object.freeze(annotations) });
@@ -416,13 +475,23 @@ function textContent(text) {
   return text;
 }
 
+/** An absent size takes the default; a present but unsupported size is an
+ * error rather than a silent snap to the default. */
+function textFontSize(value) {
+  if (value === undefined) return DEFAULT_TEXT_STYLE.fontSize;
+  if (!isSupportedTextFontSize(value)) {
+    throw new RangeError(`text fontSize must be an integer from ${MIN_TEXT_FONT_SIZE} to ${MAX_TEXT_FONT_SIZE}px`);
+  }
+  return value;
+}
+
 function supportedColor(value, fallback) {
   const normalized = typeof value === 'string' ? value.toLowerCase() : '';
   return ANNOTATION_COLOR_VALUES.includes(normalized) ? normalized : fallback;
 }
 
 function supportedWidth(value, fallback) {
-  return STROKE_WIDTHS.includes(value) ? value : fallback;
+  return isSupportedStrokeWidth(value) ? value : fallback;
 }
 
 function supportedRedactColor(value, fallback) {

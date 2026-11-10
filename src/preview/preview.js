@@ -4,10 +4,11 @@
 import { MSG } from '../shared/messages.js';
 import { USER_MESSAGES, ERR } from '../shared/errors.js';
 import { buildPngFilename, buildJpegFilename } from '../shared/naming.js';
-import { createEditorDocument, withCropRect, createRectangleAnnotation, createEllipseAnnotation, createLineAnnotation, createArrowAnnotation, createHighlightAnnotation, createMarkerAnnotation, createTextAnnotation, createBlurAnnotation, createPixelateAnnotation, createRedactAnnotation, createFocusZoomAnnotation, nextMarkerNumber, withAddedAnnotation, withUpdatedAnnotation, withoutAnnotation, RECTANGLE_ANNOTATION_TYPE, ELLIPSE_ANNOTATION_TYPE, LINE_ANNOTATION_TYPE, ARROW_ANNOTATION_TYPE, HIGHLIGHT_ANNOTATION_TYPE, MARKER_ANNOTATION_TYPE, TEXT_ANNOTATION_TYPE, BLUR_ANNOTATION_TYPE, PIXELATE_ANNOTATION_TYPE, REDACT_ANNOTATION_TYPE, FOCUS_ZOOM_ANNOTATION_TYPE, PRIVACY_ANNOTATION_TYPES, DEFAULT_TEXT_STYLE, ANNOTATION_COLORS, STROKE_WIDTHS, RECTANGLE_FILL_MODES, TEXT_FONT_FAMILIES, TEXT_FONT_SIZES, BLUR_STRENGTHS, PIXELATE_BLOCK_SIZES, REDACT_COLORS, MIN_RECTANGLE_SIZE, MIN_LINE_LENGTH, MIN_ARROW_LENGTH, MIN_FOCUS_SOURCE_SIZE, DEFAULT_FOCUS_SOURCE_SIZE, MIN_CALLOUT_DIAMETER, DEFAULT_FOCUS_MAGNIFICATION } from './editor-document.js';
+import { createEditorDocument, withCropRect, createRectangleAnnotation, createEllipseAnnotation, createLineAnnotation, createArrowAnnotation, createHighlightAnnotation, createMarkerAnnotation, createTextAnnotation, createBlurAnnotation, createPixelateAnnotation, createRedactAnnotation, createFocusZoomAnnotation, nextMarkerNumber, withAddedAnnotation, withUpdatedAnnotation, withoutAnnotation, withoutAnnotations, RECTANGLE_ANNOTATION_TYPE, ELLIPSE_ANNOTATION_TYPE, LINE_ANNOTATION_TYPE, ARROW_ANNOTATION_TYPE, HIGHLIGHT_ANNOTATION_TYPE, MARKER_ANNOTATION_TYPE, TEXT_ANNOTATION_TYPE, BLUR_ANNOTATION_TYPE, PIXELATE_ANNOTATION_TYPE, REDACT_ANNOTATION_TYPE, FOCUS_ZOOM_ANNOTATION_TYPE, PRIVACY_ANNOTATION_TYPES, DEFAULT_TEXT_STYLE, ANNOTATION_COLORS, RECTANGLE_FILL_MODES, TEXT_FONT_FAMILIES, TEXT_FONT_SIZES, BLUR_STRENGTHS, PIXELATE_BLOCK_SIZES, REDACT_COLORS, MIN_RECTANGLE_SIZE, MIN_LINE_LENGTH, MIN_ARROW_LENGTH, MIN_FOCUS_SOURCE_SIZE, DEFAULT_FOCUS_SOURCE_SIZE, MIN_CALLOUT_DIAMETER, DEFAULT_FOCUS_MAGNIFICATION, MIN_STROKE_WIDTH, MAX_STROKE_WIDTH, markerTextColor } from './editor-document.js';
+import { createStyleAdjustment, resolveStyleAdjustment, RANGE_ADJUST_KEYS } from './editor-style-adjustment.js';
 import { createDocumentHistory, currentDocument, commitDocument, undoDocument, redoDocument, canUndo, canRedo } from './editor-history.js';
-import { createEditorViewState, withCustomZoom, withFitZoom, withActiveTool, withSelectionId, ZOOM_MODE } from './editor-view-state.js';
-import { createImageViewportTransform, imageRectToViewport, sourcePointFromViewport, normalizeSourceRect, finalizeSourceRect, isSourceRectValid, moveSourceRect, resizeSourceRect, moveLine, moveLineEndpoint, finalizeLine, isLineValid, moveArrow, moveArrowEndpoint, finalizeArrow, isArrowValid, clampMarkerCenter, moveMarker, clampTextAnchor, moveText, resizeTextBox, finalizeTextBox, textBlockSize, annotationBounds, sourceRectsIntersect, moveFocusSource, moveFocusCallout, resizeFocusCallout, placeFocusZoomCallout, normalizeFocusSourceSquare, focusZoomCalloutDiameterForSourceSize, focusZoomConnectorSegment } from './editor-geometry.js';
+import { createEditorViewState, withCustomZoom, withFitZoom, withActiveTool, withSelectionId, withSelectionIds, withToggledSelection, ZOOM_MODE } from './editor-view-state.js';
+import { createImageViewportTransform, imageRectToViewport, sourcePointFromViewport, normalizeSourceRect, finalizeSourceRect, isSourceRectValid, moveSourceRect, resizeSourceRect, moveLine, moveLineEndpoint, finalizeLine, isLineValid, moveArrow, moveArrowEndpoint, finalizeArrow, isArrowValid, clampMarkerCenter, moveMarker, clampTextAnchor, moveText, resizeTextBox, finalizeTextBox, TEXT_RESIZE_HANDLES, textBlockSize, annotationBounds, sourceRectsIntersect, moveFocusSource, moveFocusCallout, resizeFocusCallout, placeFocusZoomCallout, normalizeFocusSourceSquare, focusZoomCalloutDiameterForSourceSize, focusZoomConnectorSegment, annotationsEnclosedBy, clampGroupDelta, withTranslatedAnnotations, translateAnnotationGeometry } from './editor-geometry.js';
 import { editorHistoryShortcut, isEditableKeyboardTarget, canHandleEditorSingleKeyShortcut, resolveEditorToolShortcut, EDITOR_TOOL_SHORTCUT, isUnmodifiedBackspace } from './editor-keyboard.js';
 import { renderEditorExport } from './editor-export.js';
 import { renderEditorJpegBlob } from './jpeg-export.js';
@@ -46,7 +47,7 @@ import {
   renderPrivacyRaster,
 } from './editor-flatten.js';
 
-const TOOL = Object.freeze({ SELECT: 'select', RECTANGLE: 'rectangle', ELLIPSE: 'ellipse', LINE: 'line', ARROW: 'arrow', HIGHLIGHT: 'highlight', MARKER: 'marker', TEXT: 'text', BLUR: 'blur', PIXELATE: 'pixelate', REDACT: 'redact', FOCUS_ZOOM: 'focus-zoom', CROP: 'crop' });
+const TOOL = Object.freeze({ SELECT: 'select', MARQUEE: 'marquee', RECTANGLE: 'rectangle', ELLIPSE: 'ellipse', LINE: 'line', ARROW: 'arrow', HIGHLIGHT: 'highlight', MARKER: 'marker', TEXT: 'text', BLUR: 'blur', PIXELATE: 'pixelate', REDACT: 'redact', FOCUS_ZOOM: 'focus-zoom', CROP: 'crop' });
 const HANDLES = ['top-left', 'top', 'top-right', 'right', 'bottom-right', 'bottom', 'bottom-left', 'left'];
 const MIN_ZOOM = 0.05;
 const MAX_ZOOM = 8;
@@ -56,7 +57,7 @@ const els = {
   viewport: document.getElementById('viewport'), editorStage: document.getElementById('editor-stage'), editorOverlay: document.getElementById('editor-overlay'), annotationLayer: document.getElementById('annotation-layer'), cropSelection: document.getElementById('crop-selection'), shot: document.getElementById('shot'),
   infoName: document.getElementById('info-name'), infoDims: document.getElementById('info-dims'),
   zoomIn: document.getElementById('zoom-in'), zoomOut: document.getElementById('zoom-out'), zoomFit: document.getElementById('zoom-fit'), zoomFull: document.getElementById('zoom-full'), zoomLevel: document.getElementById('zoom-level'),
-  select: document.getElementById('btn-select'), shapes: document.getElementById('btn-shapes'), shapesMenu: document.getElementById('shapes-menu'), rectangle: document.getElementById('btn-rectangle'), ellipse: document.getElementById('btn-ellipse'), line: document.getElementById('btn-line'), arrow: document.getElementById('btn-arrow'), privacy: document.getElementById('btn-privacy'), privacyMenu: document.getElementById('privacy-menu'), blur: document.getElementById('btn-blur'), pixelate: document.getElementById('btn-pixelate'), redact: document.getElementById('btn-redact'), highlight: document.getElementById('btn-highlight'), marker: document.getElementById('btn-marker'), text: document.getElementById('btn-text'), crop: document.getElementById('btn-crop'), undo: document.getElementById('btn-undo'), redo: document.getElementById('btn-redo'), deleteAnnotation: document.getElementById('btn-delete-annotation'), applyCrop: document.getElementById('btn-apply-crop'), cancelCrop: document.getElementById('btn-cancel-crop'), resetCrop: document.getElementById('btn-reset-crop'), textEditor: document.getElementById('text-editor'),
+  select: document.getElementById('btn-select'), marquee: document.getElementById('btn-marquee'), shapes: document.getElementById('btn-shapes'), shapesMenu: document.getElementById('shapes-menu'), rectangle: document.getElementById('btn-rectangle'), ellipse: document.getElementById('btn-ellipse'), line: document.getElementById('btn-line'), arrow: document.getElementById('btn-arrow'), privacy: document.getElementById('btn-privacy'), privacyMenu: document.getElementById('privacy-menu'), blur: document.getElementById('btn-blur'), pixelate: document.getElementById('btn-pixelate'), redact: document.getElementById('btn-redact'), highlight: document.getElementById('btn-highlight'), marker: document.getElementById('btn-marker'), text: document.getElementById('btn-text'), crop: document.getElementById('btn-crop'), undo: document.getElementById('btn-undo'), redo: document.getElementById('btn-redo'), deleteAnnotation: document.getElementById('btn-delete-annotation'), applyCrop: document.getElementById('btn-apply-crop'), cancelCrop: document.getElementById('btn-cancel-crop'), resetCrop: document.getElementById('btn-reset-crop'), textEditor: document.getElementById('text-editor'),
   optionsPopover: document.getElementById('options-popover'), optionsContext: document.getElementById('options-context'), propertyControls: document.getElementById('property-controls'),
   dockScroll: document.getElementById('dock-scroll'),
   focus: document.getElementById('btn-focus'),
@@ -123,6 +124,12 @@ let popoverTool = null;
 // other toolbar transient, without preview.js knowing guide internals.
 let guideTransientCloser = null;
 let pendingTextPointer = null;
+/** Open color palette panel: { label, trigger, panel } (one at a time). */
+let colorPalette = null;
+/** Active thickness adjustment: { adjustment, slider, value, mode, pointerId, field }. */
+let styleAdjustment = null;
+/** Live, uncommitted style preview for one annotation: { id, key, value }. */
+let stylePreview = null;
 let lastShapeTool = TOOL.RECTANGLE;
 let lastPrivacyTool = TOOL.BLUR;
 
@@ -225,6 +232,7 @@ function setCustomZoom(zoom) {
 }
 
 function setSelection(id) {
+  settlePendingStyleAdjustment();
   const previous = editorViewState.selectionId;
   editorViewState = withSelectionId(editorViewState, id);
   // Selecting an annotation reveals its properties in the context bar
@@ -237,22 +245,57 @@ function setSelection(id) {
   }
 }
 
+// ---- Multi-selection (temporary view state; never persisted) ---------------
+
+const SELECTION_POPOVER = 'selection';
+function marqueeModeActive() { return editorViewState.activeTool === TOOL.MARQUEE; }
+function selectedIds() { return editorViewState.selectionIds ?? []; }
+function multiSelectionActive() { return selectedIds().length > 1; }
+
+/** Selected annotations that still exist, in document (paint) order. */
+function selectedAnnotationsList() {
+  const ids = new Set(selectedIds());
+  return currentEditorDocument()?.annotations.filter((annotation) => ids.has(annotation.id)) ?? [];
+}
+
+/**
+ * Replace the selection. One id takes the existing single-selection path
+ * (properties, handles); several open the context bar with the count and
+ * Delete only.
+ */
+function setSelectionIds(ids) {
+  settlePendingStyleAdjustment();
+  const unique = [...new Set(ids)];
+  if (unique.length <= 1) { setSelection(unique[0] ?? null); return; }
+  editorViewState = withSelectionIds(editorViewState, unique);
+  // A dedicated popover owner: a null owner would make the one-panel rule
+  // (closeToolbarTransientUI) close the bar it is opening.
+  if (!cropModeActive()) setOptionsPopoverOpen(true, SELECTION_POPOVER);
+}
+
 function reconcileSelection() {
-  if (editorViewState.selectionId && !selectedAnnotation()) setSelection(null);
+  const doc = currentEditorDocument();
+  const ids = selectedIds();
+  const live = ids.filter((id) => doc?.annotations.some((annotation) => annotation.id === id));
+  if (live.length !== ids.length) setSelectionIds(live);
 }
 
 function setActiveTool(tool) {
+  settlePendingStyleAdjustment();
   if (textEdit) commitTextEdit();
   cropInteraction = null;
   annotationInteraction = null;
   annotationDraft = null;
-  if (tool !== TOOL.SELECT && tool !== TOOL.CROP && toolDefaultFor(toolDefaults, tool) && selectedAnnotation()?.type !== tool) setSelection(null);
+  // Move and Select share the selection; any other tool drops a multi-selection.
+  if (multiSelectionActive() && tool !== TOOL.SELECT && tool !== TOOL.MARQUEE) setSelection(null);
+  if (tool !== TOOL.SELECT && tool !== TOOL.MARQUEE && tool !== TOOL.CROP && toolDefaultFor(toolDefaults, tool) && selectedAnnotation()?.type !== tool) setSelection(null);
   closeToolbarTransientUI({ exceptPopoverTool: tool });
   editorViewState = withActiveTool(editorViewState, tool);
   updateEditorUi();
 }
 
 function setCropMode(enabled) {
+  settlePendingStyleAdjustment();
   if (textEdit) commitTextEdit();
   cropInteraction = null;
   annotationInteraction = null;
@@ -383,11 +426,18 @@ function wireZoomControls() {
     // contenteditable descendants, which a bare matches() selector misses.
     if (isEditableKeyboardTarget(event.target)) return;
     if (event.key === 'Escape') {
-      if (optionsPopoverOpen) { event.preventDefault(); setOptionsPopoverOpen(false); }
+      // A selected Text keeps its context bar open, so an in-progress Text
+      // resize must be cancelled before the bar-closing branch can swallow
+      // Escape and let pointerup commit the drag.
+      if (['text-resize', 'group-move', 'marquee', 'select-toggle'].includes(annotationInteraction?.kind)) { event.preventDefault(); cancelAnnotationInteraction(); }
+      else if (colorPalette) { event.preventDefault(); closeColorPalette({ restoreFocus: true }); }
+      else if (optionsPopoverOpen) { event.preventDefault(); setOptionsPopoverOpen(false); }
       else if (cropModeActive()) { event.preventDefault(); setCropMode(false); }
       else if (annotationInteraction || annotationDraft) { event.preventDefault(); cancelAnnotationInteraction(); }
+      // In the Select tool, Escape clears the selection before leaving the tool.
+      else if (marqueeModeActive() && selectedIds().length) { event.preventDefault(); setSelection(null); updateEditorUi(); }
       else if (editorViewState.activeTool !== TOOL.SELECT) { event.preventDefault(); setActiveTool(TOOL.SELECT); }
-      else if (editorViewState.selectionId) { event.preventDefault(); setSelection(null); updateEditorUi(); }
+      else if (selectedIds().length) { event.preventDefault(); setSelection(null); updateEditorUi(); }
     } else if ((event.key === 'Delete' || isUnmodifiedBackspace(event)) && !cropModeActive()) {
       // Slice C: plain Backspace joins Delete on the exact same path and
       // contract (editable/text-edit guards above, no-selection no-op inside
@@ -464,6 +514,7 @@ function wireExportControls() {
 
 function wireEditorControls() {
   els.select.addEventListener('click', () => setActiveTool(TOOL.SELECT));
+  els.marquee.addEventListener('click', () => setActiveTool(TOOL.MARQUEE));
   els.shapes.addEventListener('click', () => setShapesMenuOpen(!shapesMenuOpen));
   // Menu keyboard contract: ArrowDown/ArrowUp on the closed trigger open the
   // menu and focus its first/last item; Enter/Space activate (native button
@@ -534,12 +585,18 @@ function wireEditorControls() {
     if (shapesMenuOpen && !event.target.closest('.shapes-menu-wrap') && event.target !== els.shapes) setShapesMenuOpen(false);
     if (privacyMenuOpen && !event.target.closest('.privacy-anchor-wrap') && event.target !== els.privacy) setPrivacyMenuOpen(false);
     if (exportMenuOpen && !event.target.closest('.export-anchor-wrap') && event.target !== els.export) setExportMenuOpen(false);
+    if (colorPalette && !colorPalette.panel.contains(event.target) && !colorPalette.trigger.contains(event.target)) closeColorPalette();
+    // A press anywhere else resolves a pending keyboard thickness adjustment
+    // against its original target before that press can change the selection.
+    if (styleAdjustment && event.target !== styleAdjustment.slider) settlePendingStyleAdjustment();
     // Canvas taps defer the popover close to pointerup (see endEditorInteraction):
     // closing here would resize the in-flow viewport mid-gesture and distort
     // Fit-mapped pointer geometry. Menus are fixed-position and still close now.
     if (optionsPopoverOpen && !event.target.closest('#editor-overlay') && !event.target.closest('#options-popover') && !event.target.closest('#btn-highlight, #btn-marker, #btn-text, #btn-focus, #btn-shapes, #btn-privacy')) setOptionsPopoverOpen(false);
   }, true);
   window.addEventListener('resize', repositionDockMenus);
+  // Any scroll container (context bar wrap, dock, viewport) can move a trigger.
+  document.addEventListener('scroll', () => positionColorPalette(), { capture: true, passive: true });
   if (els.dockScroll) els.dockScroll.addEventListener('scroll', repositionDockMenus, { passive: true });
   els.textEditor.addEventListener('input', () => { if (textEdit) textEdit.text = els.textEditor.value; resizeTextEditor(); });
   els.textEditor.addEventListener('keydown', handleTextEditorKeydown);
@@ -553,6 +610,7 @@ function wireEditorControls() {
  * menu + Highlight options) can ever overlap.
  */
 function closeToolbarTransientUI({ exceptPopoverTool = null, exceptMenu = null } = {}) {
+  if (exceptMenu !== 'color') closeColorPalette();
   if (exceptMenu !== 'shapes') setShapesMenuOpen(false);
   if (exceptMenu !== 'privacy') setPrivacyMenuOpen(false);
   if (exceptMenu !== 'export') setExportMenuOpen(false);
@@ -790,9 +848,18 @@ async function downloadJpeg(preset) {
  */
 function positionDockMenu(menu, trigger) {
   if (menu.hidden) return;
-  const rect = trigger.getBoundingClientRect();
+  let rect = trigger.getBoundingClientRect();
   const width = menu.offsetWidth;
   const height = menu.offsetHeight;
+  // In a narrow window the dock scrolls horizontally. When the menu would not
+  // fit beside its trigger, scroll the dock just enough that it does, so the
+  // menu opens under its own trigger instead of being clamped away from it.
+  const overflow = rect.left + width + 8 - window.innerWidth;
+  if (overflow > 0 && els.dockScroll && els.dockScroll.scrollWidth > els.dockScroll.clientWidth) {
+    const before = els.dockScroll.scrollLeft;
+    els.dockScroll.scrollLeft = before + Math.ceil(overflow);
+    if (els.dockScroll.scrollLeft !== before) rect = trigger.getBoundingClientRect();
+  }
   const left = Math.min(Math.max(8, rect.left), Math.max(8, window.innerWidth - width - 8));
   menu.style.left = `${Math.round(left)}px`;
   menu.style.top = `${Math.round(Math.max(8, rect.top - height - 5))}px`;
@@ -800,11 +867,13 @@ function positionDockMenu(menu, trigger) {
 
 /** Keep open dock menus glued to their triggers across resize/scroll. */
 function repositionDockMenus() {
+  positionColorPalette();
   if (shapesMenuOpen) positionDockMenu(els.shapesMenu, els.shapes);
   if (privacyMenuOpen) positionDockMenu(els.privacyMenu, els.privacy);
 }
 
 function setOptionsPopoverOpen(open, tool = popoverTool) {
+  if (!open) { settlePendingStyleAdjustment(); closeColorPalette(); }
   popoverTool = tool;
   optionsPopoverOpen = Boolean(open) && Boolean(propertyTarget()) && !cropModeActive();
   if (optionsPopoverOpen) {
@@ -861,6 +930,7 @@ function resetCrop() {
 }
 
 function undo() {
+  settlePendingStyleAdjustment();
   if (cropModeActive() || annotationInteraction || annotationDraft || textEdit) return;
   documentHistory = undoDocument(documentHistory);
   reconcileSelection();
@@ -868,16 +938,18 @@ function undo() {
 }
 
 function redo() {
+  settlePendingStyleAdjustment();
   if (cropModeActive() || annotationInteraction || annotationDraft || textEdit) return;
   documentHistory = redoDocument(documentHistory);
   reconcileSelection();
   updateEditorUi();
 }
 
+/** Delete every selected annotation as ONE history step (Delete/Backspace/button). */
 function deleteSelectedAnnotation() {
-  const selected = selectedAnnotation();
-  if (!selected || cropModeActive() || textEdit) return;
-  documentHistory = commitDocument(documentHistory, withoutAnnotation(currentEditorDocument(), selected.id));
+  const ids = selectedAnnotationsList().map((annotation) => annotation.id);
+  if (!ids.length || cropModeActive() || textEdit) return;
+  documentHistory = commitDocument(documentHistory, withoutAnnotations(currentEditorDocument(), ids));
   setSelection(null);
   updateEditorUi();
 }
@@ -894,6 +966,7 @@ function updateEditorUi() {
     && focusedBefore !== document.documentElement
     && (els.optionsPopover.contains(focusedBefore) || focusedBefore.closest?.('#dock-scroll')));
   els.select.hidden = cropMode;
+  els.marquee.hidden = cropMode;
   els.shapes.hidden = cropMode;
   els.privacy.hidden = cropMode;
   if (cropMode) { setShapesMenuOpen(false); setPrivacyMenuOpen(false); }
@@ -910,7 +983,8 @@ function updateEditorUi() {
   els.applyCrop.hidden = !cropMode;
   els.cancelCrop.hidden = !cropMode;
   els.resetCrop.hidden = cropMode || !doc?.cropRect;
-  els.deleteAnnotation.hidden = cropMode || !selectedAnnotation();
+  els.deleteAnnotation.hidden = cropMode || !selectedAnnotationsList().length;
+  els.deleteAnnotation.title = multiSelectionActive() ? 'Delete selected annotations (Delete / Backspace)' : 'Delete selected annotation (Delete / Backspace)';
   els.undo.disabled = cropMode || !canUndo(documentHistory);
   els.redo.disabled = cropMode || !canRedo(documentHistory);
   els.applyCrop.disabled = !isSourceRectValid(cropDraft, imageBounds(), MIN_CROP_SIZE);
@@ -978,7 +1052,7 @@ function updateToolActiveState() {
   const privacyTools = [TOOL.BLUR, TOOL.PIXELATE, TOOL.REDACT];
   const shapeActive = shapeTools.includes(active);
   const privacyActive = privacyTools.includes(active);
-  for (const [button, isActive] of [[els.select, active === TOOL.SELECT], [els.shapes, shapeActive], [els.privacy, privacyActive], [els.highlight, active === TOOL.HIGHLIGHT], [els.marker, active === TOOL.MARKER], [els.text, active === TOOL.TEXT], [els.focus, active === TOOL.FOCUS_ZOOM], [els.crop, active === TOOL.CROP]]) {
+  for (const [button, isActive] of [[els.select, active === TOOL.SELECT], [els.marquee, active === TOOL.MARQUEE], [els.shapes, shapeActive], [els.privacy, privacyActive], [els.highlight, active === TOOL.HIGHLIGHT], [els.marker, active === TOOL.MARKER], [els.text, active === TOOL.TEXT], [els.focus, active === TOOL.FOCUS_ZOOM], [els.crop, active === TOOL.CROP]]) {
     button.classList.toggle('is-active-tool', isActive);
     button.setAttribute('aria-pressed', String(isActive));
   }
@@ -1003,6 +1077,10 @@ function updateToolActiveState() {
 }
 
 function propertyTarget() {
+  if (multiSelectionActive()) {
+    const members = selectedAnnotationsList();
+    return { multi: true, count: members.length, partlyCropped: members.some((annotation) => !annotationIsFullyVisible(annotation)) };
+  }
   const selected = selectedAnnotation();
   if (selected) return { type: selected.type, style: selected.style, selected: true };
   const type = editorViewState.activeTool;
@@ -1010,6 +1088,9 @@ function propertyTarget() {
 }
 
 function renderOptions() {
+  // A live thickness gesture owns its slider (pointer capture, focus, value):
+  // never rebuild it mid-gesture. The gesture's resolution re-renders.
+  if (styleAdjustment?.slider?.isConnected) return;
   const target = !cropModeActive() ? propertyTarget() : null;
   if (!target) setOptionsPopoverOpen(false);
   // Preserve keyboard focus across the rebuild below: a swatch/select
@@ -1018,13 +1099,28 @@ function renderOptions() {
   // name (unique per property schema) only when focus is already inside the
   // property controls — never steal focus from elsewhere.
   const focusedControl = document.activeElement;
-  const focusName = focusedControl && els.propertyControls.contains(focusedControl)
-    ? focusedControl.getAttribute?.('aria-label') ?? null
-    : null;
+  const focusInControls = Boolean(focusedControl && els.propertyControls.contains(focusedControl));
+  // Stable key first (color trigger/swatches share one; the slider has one),
+  // then the accessible name for the remaining controls.
+  const focusKey = focusInControls ? focusedControl.dataset?.focusKey ?? null : null;
+  const focusName = focusInControls ? focusedControl.getAttribute?.('aria-label') ?? null : null;
+  // An open palette survives an unrelated rebuild of its own control.
+  const reopenPalette = colorPalette ? { label: colorPalette.label, focus: Boolean(colorPalette.panel.contains(focusedControl)) } : null;
+  if (colorPalette) closeColorPalette();
   els.propertyControls.replaceChildren();
   if (!target) return;
+  if (target.multi) {
+    // Multi-selection: count + Delete only (no bulk styling, no group resize).
+    els.optionsContext.textContent = `${target.count} objects selected${target.partlyCropped ? ' · partly outside the crop, so they cannot be moved' : ''}`;
+    syncContextBarVisibility();
+    return;
+  }
   els.optionsContext.textContent = target.selected ? `${labelForType(target.type)} selected` : `Next ${labelForType(target.type)}`;
   const change = (changes) => applyStyleChange(target, changes);
+  // The thickness slider's target is captured NOW (render time): a gesture
+  // resolves against it even if the selection or tool changes meanwhile.
+  const selectedNow = target.selected ? selectedAnnotation() : null;
+  const widthTarget = selectedNow ? { kind: 'annotation', id: selectedNow.id, type: selectedNow.type } : { kind: 'default', type: target.type };
   switch (target.type) {
     case RECTANGLE_ANNOTATION_TYPE:
     case ELLIPSE_ANNOTATION_TYPE:
@@ -1032,19 +1128,19 @@ function renderOptions() {
         createColorControl('Stroke color', target.style.strokeColor, (color) => change({ strokeColor: color })),
         createSelectControl('Fill', target.style.fillMode, RECTANGLE_FILL_MODES.map((value) => ({ value, label: value === 'none' ? 'None' : 'Solid' })), (fillMode) => change({ fillMode })),
         ...(target.style.fillMode === 'solid' ? [createColorControl('Fill color', target.style.fillColor, (fillColor) => change({ fillColor }))] : []),
-        createSelectControl('Stroke width', target.style.strokeWidth, STROKE_WIDTHS.map((value) => ({ value, label: `${value} pixels` })), (strokeWidth) => change({ strokeWidth: Number(strokeWidth) })),
+        createWidthControl('Stroke width', 'strokeWidth', target.style.strokeWidth, target.style.strokeColor, widthTarget),
       );
       break;
     case LINE_ANNOTATION_TYPE:
       els.propertyControls.append(
         createColorControl('Line color', target.style.color, (color) => change({ color })),
-        createSelectControl('Thickness', target.style.strokeWidth, STROKE_WIDTHS.map((value) => ({ value, label: `${value} pixels` })), (strokeWidth) => change({ strokeWidth: Number(strokeWidth) })),
+        createWidthControl('Thickness', 'strokeWidth', target.style.strokeWidth, target.style.color, widthTarget),
       );
       break;
     case ARROW_ANNOTATION_TYPE:
       els.propertyControls.append(
         createColorControl('Arrow color', target.style.color, (color) => change({ color })),
-        createSelectControl('Thickness', target.style.strokeWidth, STROKE_WIDTHS.map((value) => ({ value, label: `${value} pixels` })), (strokeWidth) => change({ strokeWidth: Number(strokeWidth) })),
+        createWidthControl('Thickness', 'strokeWidth', target.style.strokeWidth, target.style.color, widthTarget),
       );
       break;
     case HIGHLIGHT_ANNOTATION_TYPE:
@@ -1056,7 +1152,7 @@ function renderOptions() {
     case TEXT_ANNOTATION_TYPE:
       els.propertyControls.append(
         createSelectControl('Font', target.style.fontFamily, TEXT_FONT_FAMILIES.map((value) => ({ value, label: value })), (fontFamily) => change({ fontFamily })),
-        createSelectControl('Font size', target.style.fontSize, TEXT_FONT_SIZES.map((value) => ({ value, label: `${value} pixels` })), (fontSize) => change({ fontSize: Number(fontSize) })),
+        createSelectControl('Font size', target.style.fontSize, textFontSizeOptions(target.style.fontSize), (fontSize) => change({ fontSize: Number(fontSize) })),
         createColorControl('Text color', target.style.color, (color) => change({ color })),
       );
       break;
@@ -1072,7 +1168,7 @@ function renderOptions() {
     case FOCUS_ZOOM_ANNOTATION_TYPE:
       els.propertyControls.append(
         createColorControl('Border color', target.style.borderColor, (borderColor) => change({ borderColor })),
-        createSelectControl('Border thickness', target.style.strokeWidth, STROKE_WIDTHS.map((value) => ({ value, label: `${value} pixels` })), (strokeWidth) => change({ strokeWidth: Number(strokeWidth) })),
+        createWidthControl('Border thickness', 'strokeWidth', target.style.strokeWidth, target.style.borderColor, widthTarget),
       );
       break;
     default:
@@ -1082,10 +1178,17 @@ function renderOptions() {
   // Restore focus to the replacement control with the same accessible name
   // when the rebuild above detached the focused one and the bar is still
   // showing properties. preventScroll: state tracking, never navigation.
-  if (focusName && !els.optionsPopover.hidden) {
-    const replacement = [...els.propertyControls.querySelectorAll('button:not([disabled]), select:not([disabled]), input:not([disabled]), textarea:not([disabled])')]
-      .find((control) => control.getAttribute?.('aria-label') === focusName);
+  if ((focusKey || focusName) && !els.optionsPopover.hidden) {
+    const candidates = [...els.propertyControls.querySelectorAll('button:not([disabled]), select:not([disabled]), input:not([disabled]), textarea:not([disabled])')]
+      .filter((control) => !control.closest('[hidden]'));
+    const replacement = (focusKey && candidates.find((control) => control.dataset.focusKey === focusKey))
+      ?? candidates.find((control) => control.getAttribute?.('aria-label') === focusName);
     replacement?.focus?.({ preventScroll: true });
+  }
+  if (reopenPalette && !els.optionsPopover.hidden) {
+    const trigger = [...els.propertyControls.querySelectorAll('.color-trigger')].find((item) => item.dataset.focusKey === `color:${reopenPalette.label}`);
+    const panel = trigger?.parentElement?.querySelector('.color-palette');
+    if (trigger && panel) openColorPalette({ label: reopenPalette.label, trigger, panel }, { focus: reopenPalette.focus, claim: false });
   }
 }
 
@@ -1093,6 +1196,12 @@ function labelForType(type) {
   // Display names only: internal persisted/tool identifiers (TOOL.MARKER,
   // marker annotation type, stored documents) are unchanged (M-UX1 Slice A).
   return ({ rectangle: 'Rectangle', ellipse: 'Ellipse', line: 'Line', arrow: 'Arrow', highlight: 'Highlight', marker: 'Numbers', text: 'Text', blur: 'Blur', pixelate: 'Pixelate', redact: 'Redact', 'focus-zoom': 'Focus' })[type] ?? 'Annotation';
+}
+
+/** Presets plus the exact current size when corner scaling produced one. */
+function textFontSizeOptions(current) {
+  const sizes = TEXT_FONT_SIZES.includes(current) ? [...TEXT_FONT_SIZES] : [...TEXT_FONT_SIZES, current].sort((a, b) => a - b);
+  return sizes.map((value) => ({ value, label: `${value} pixels` }));
 }
 
 function createSelectControl(label, value, options, onChange) {
@@ -1114,28 +1223,262 @@ function createSelectControl(label, value, options, onChange) {
   return field;
 }
 
+const PALETTE_COLUMNS = 8;
+
+function colorName(value) {
+  return ANNOTATION_COLORS.find((color) => color.value === value)?.name ?? value;
+}
+
+/**
+ * Compact color control: a trigger showing the current color opens an
+ * anchored palette panel of named swatches. The selected swatch carries a
+ * visible ring and check mark (not color alone), aria-pressed, and the
+ * accessible name `${label}: ${name}`. Arrow keys move between swatches;
+ * Enter/Space choose; Escape closes and returns focus to the trigger.
+ */
 function createColorControl(label, value, onChange) {
   const field = document.createElement('div');
-  field.className = 'property-field';
+  field.className = 'property-field color-field';
   field.setAttribute('role', 'group');
   field.setAttribute('aria-label', label);
   const caption = document.createElement('span');
   caption.textContent = label;
+  const focusKey = `color:${label}`;
+  const trigger = document.createElement('button');
+  trigger.type = 'button';
+  trigger.className = 'btn color-trigger';
+  trigger.dataset.focusKey = focusKey;
+  trigger.setAttribute('aria-haspopup', 'true');
+  trigger.setAttribute('aria-expanded', 'false');
+  trigger.setAttribute('aria-label', `${label}, ${colorName(value)}`);
+  trigger.title = `${label}: ${colorName(value)}`;
+  const chip = document.createElement('span');
+  chip.className = 'color-trigger-chip';
+  chip.style.setProperty('--swatch-color', value);
+  chip.setAttribute('aria-hidden', 'true');
+  const name = document.createElement('span');
+  name.className = 'color-trigger-name';
+  name.textContent = colorName(value);
+  name.setAttribute('aria-hidden', 'true');
+  const caret = document.createElement('span');
+  caret.className = 'color-trigger-caret';
+  caret.setAttribute('aria-hidden', 'true');
+  trigger.append(chip, name, caret);
+  const panel = document.createElement('div');
+  panel.className = 'color-palette';
+  panel.setAttribute('role', 'group');
+  panel.setAttribute('aria-label', `${label} palette`);
+  panel.hidden = true;
   const swatches = document.createElement('div');
   swatches.className = 'color-swatches';
   for (const color of ANNOTATION_COLORS) {
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = `color-swatch${color.value === value ? ' is-active' : ''}`;
+    const active = color.value === value;
+    button.className = `color-swatch${active ? ' is-active' : ''}`;
+    button.dataset.focusKey = focusKey;
     button.style.setProperty('--swatch-color', color.value);
-    button.title = `${label}: ${color.name}`;
+    button.style.setProperty('--swatch-mark', markerTextColor(color.value));
+    button.title = color.name;
     button.setAttribute('aria-label', `${label}: ${color.name}`);
-    button.setAttribute('aria-pressed', String(color.value === value));
-    button.addEventListener('click', () => onChange(color.value));
+    button.setAttribute('aria-pressed', String(active));
+    button.tabIndex = active ? 0 : -1;
+    button.addEventListener('click', () => {
+      // Focus the trigger before hiding the panel so the rebuild that follows
+      // restores focus to the (new) trigger instead of dropping it to body.
+      trigger.focus({ preventScroll: true });
+      closeColorPalette();
+      if (color.value !== value) onChange(color.value);
+    });
     swatches.append(button);
   }
-  field.append(caption, swatches);
+  panel.append(swatches);
+  panel.addEventListener('keydown', (event) => handlePaletteKeydown(event, panel, trigger));
+  trigger.addEventListener('click', () => {
+    if (colorPalette?.trigger === trigger) closeColorPalette({ restoreFocus: true });
+    else openColorPalette({ label, trigger, panel });
+  });
+  field.append(caption, trigger, panel);
   return field;
+}
+
+function openColorPalette(palette, { focus = true, claim = true } = {}) {
+  if (colorPalette) closeColorPalette();
+  // One transient panel at a time: menus and the guide chooser close; the
+  // context bar that owns this control stays open. A rebuild re-showing an
+  // already-open palette does not re-claim (it must not close newer panels).
+  if (claim) closeToolbarTransientUI({ exceptPopoverTool: popoverTool, exceptMenu: 'color' });
+  colorPalette = palette;
+  palette.panel.hidden = false;
+  palette.trigger.setAttribute('aria-expanded', 'true');
+  positionColorPalette();
+  if (!focus) return;
+  const selected = palette.panel.querySelector('.color-swatch.is-active') ?? palette.panel.querySelector('.color-swatch');
+  selected?.focus({ preventScroll: true });
+}
+
+function closeColorPalette({ restoreFocus = false } = {}) {
+  const palette = colorPalette;
+  if (!palette) return;
+  colorPalette = null;
+  palette.panel.hidden = true;
+  palette.trigger.setAttribute('aria-expanded', 'false');
+  if (restoreFocus && palette.trigger.isConnected) palette.trigger.focus({ preventScroll: true });
+}
+
+/** Anchor the palette to its trigger: above it, or below when there is no room; always inside the window. */
+function positionColorPalette() {
+  if (!colorPalette || colorPalette.panel.hidden) return;
+  const { trigger, panel } = colorPalette;
+  if (!trigger.isConnected) { closeColorPalette(); return; }
+  const rect = trigger.getBoundingClientRect();
+  const width = panel.offsetWidth;
+  const height = panel.offsetHeight;
+  const left = Math.min(Math.max(8, rect.left), Math.max(8, window.innerWidth - width - 8));
+  let top = rect.top - height - 6;
+  if (top < 8) top = Math.max(8, Math.min(rect.bottom + 6, window.innerHeight - height - 8));
+  panel.style.left = `${Math.round(left)}px`;
+  panel.style.top = `${Math.round(top)}px`;
+}
+
+function handlePaletteKeydown(event, panel, trigger) {
+  const swatches = [...panel.querySelectorAll('.color-swatch')];
+  const index = swatches.indexOf(document.activeElement);
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    event.stopPropagation();
+    closeColorPalette({ restoreFocus: true });
+    return;
+  }
+  const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: PALETTE_COLUMNS, ArrowUp: -PALETTE_COLUMNS }[event.key];
+  let next = null;
+  if (step !== undefined && index >= 0) next = Math.min(swatches.length - 1, Math.max(0, index + step));
+  else if (event.key === 'Home') next = 0;
+  else if (event.key === 'End') next = swatches.length - 1;
+  else if (event.key === 'Tab') { closeColorPalette(); if (!event.shiftKey) return; event.preventDefault(); trigger.focus({ preventScroll: true }); return; }
+  if (next === null) return;
+  event.preventDefault();
+  event.stopPropagation();
+  for (const [i, swatch] of swatches.entries()) swatch.tabIndex = i === next ? 0 : -1;
+  swatches[next].focus({ preventScroll: true });
+}
+
+/**
+ * Thickness control: a native range input (1-32 source px), a visible pixel
+ * value, and a sample stroke in the current color. Dragging or held arrow
+ * keys preview live without rebuilding the control; the gesture resolves once
+ * (pointer release / key release / blur) against the target captured when it
+ * began. Escape or pointer cancellation restores the original value.
+ */
+function createWidthControl(label, key, value, color, adjustmentTarget) {
+  const field = document.createElement('div');
+  field.className = 'property-field width-field';
+  const caption = document.createElement('span');
+  caption.textContent = label;
+  const row = document.createElement('div');
+  row.className = 'width-row';
+  const slider = document.createElement('input');
+  slider.type = 'range';
+  slider.className = 'property-range';
+  slider.min = String(MIN_STROKE_WIDTH);
+  slider.max = String(MAX_STROKE_WIDTH);
+  slider.step = '1';
+  slider.value = String(value);
+  slider.dataset.focusKey = `width:${label}`;
+  slider.setAttribute('aria-label', label);
+  const output = document.createElement('output');
+  output.className = 'width-value';
+  const sample = document.createElement('span');
+  sample.className = 'width-sample';
+  sample.setAttribute('aria-hidden', 'true');
+  const stroke = document.createElement('span');
+  stroke.className = 'width-sample-stroke';
+  stroke.style.setProperty('--sample-color', color);
+  if (color === '#ffffff' || color === '#f3f4f6') stroke.classList.add('is-light');
+  sample.append(stroke);
+  const show = (width) => {
+    output.textContent = `${width} px`;
+    slider.setAttribute('aria-valuetext', `${width} pixels`);
+    stroke.style.height = `${width}px`;
+  };
+  show(value);
+  const begin = (mode, pointerId = null) => {
+    // Same gesture continuing (e.g. key then pointer): keep its original value.
+    if (styleAdjustment?.slider === slider) { if (mode !== 'programmatic') { styleAdjustment.mode = mode; styleAdjustment.pointerId = pointerId; } return; }
+    settlePendingStyleAdjustment();
+    styleAdjustment = { adjustment: createStyleAdjustment(adjustmentTarget, key, value), slider, show, value, mode, pointerId };
+  };
+  const preview = (width) => {
+    if (styleAdjustment?.slider !== slider) return;
+    styleAdjustment.value = width;
+    show(width);
+    if (adjustmentTarget.kind === 'annotation') {
+      stylePreview = { id: adjustmentTarget.id, key, value: width };
+      renderAnnotations();
+    }
+  };
+  slider.addEventListener('pointerdown', (event) => begin('pointer', event.pointerId));
+  slider.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      if (styleAdjustment?.slider === slider) cancelStyleAdjustment();
+      else setOptionsPopoverOpen(false); // no adjustment: Escape leaves the bar like other bar controls
+      return;
+    }
+    if (RANGE_ADJUST_KEYS.includes(event.key)) begin('keyboard');
+  });
+  slider.addEventListener('keyup', (event) => {
+    if (RANGE_ADJUST_KEYS.includes(event.key) && styleAdjustment?.slider === slider && styleAdjustment.mode === 'keyboard') commitStyleAdjustment();
+  });
+  slider.addEventListener('input', () => {
+    if (styleAdjustment?.slider !== slider) begin('programmatic');
+    preview(Number(slider.value));
+  });
+  slider.addEventListener('change', () => {
+    if (styleAdjustment?.slider !== slider) { begin('programmatic'); preview(Number(slider.value)); }
+    // A held key fires change per step: keep previewing until key release.
+    if (styleAdjustment.mode === 'keyboard') return;
+    commitStyleAdjustment();
+  });
+  slider.addEventListener('pointercancel', () => { if (styleAdjustment?.slider === slider) cancelStyleAdjustment(); });
+  slider.addEventListener('pointerup', () => {
+    // A release without a value change fires no change event: resolve as a no-op.
+    setTimeout(() => { if (styleAdjustment?.slider === slider && styleAdjustment.mode === 'pointer') commitStyleAdjustment(); }, 0);
+  });
+  slider.addEventListener('blur', () => { if (styleAdjustment?.slider === slider) commitStyleAdjustment(); });
+  row.append(slider, output, sample);
+  field.append(caption, row);
+  return field;
+}
+
+/** Resolve the active adjustment once, against its original target. */
+function commitStyleAdjustment() {
+  const active = styleAdjustment;
+  if (!active) return;
+  styleAdjustment = null;
+  stylePreview = null;
+  const doc = currentEditorDocument();
+  const resolved = resolveStyleAdjustment(active.adjustment, active.value, { document: doc, toolDefaults });
+  if (resolved.document !== doc) documentHistory = commitDocument(documentHistory, resolved.document);
+  toolDefaults = resolved.toolDefaults;
+  updateEditorUi();
+}
+
+/** Escape / pointer cancel: restore the original value; no history. */
+function cancelStyleAdjustment() {
+  const active = styleAdjustment;
+  if (!active) return;
+  styleAdjustment = null;
+  stylePreview = null;
+  active.slider.value = String(active.adjustment.original);
+  active.show(active.adjustment.original);
+  renderAnnotations();
+}
+
+/** Selection/tool/history changes resolve a pending adjustment first, against its original target. */
+function settlePendingStyleAdjustment() {
+  if (styleAdjustment) commitStyleAdjustment();
 }
 
 function applyStyleChange(target, changes) {
@@ -1165,7 +1508,15 @@ function renderAnnotations() {
   const visible = visibleSourceRect();
   const zoom = currentZoom();
   els.annotationLayer.replaceChildren();
-  const presentedById = new Map(doc.annotations.map((annotation) => [annotation.id, annotationInteraction?.id === annotation.id ? { ...annotation, ...annotationInteraction.currentRect } : annotation]));
+  const groupDoc = groupMovePresentationDocument();
+  const presentedById = groupDoc
+    ? new Map(groupDoc.annotations.map((annotation) => [annotation.id, annotation]))
+    : new Map(doc.annotations.map((annotation) => [annotation.id, annotationInteraction?.id === annotation.id ? { ...annotation, ...annotationInteraction.currentRect } : annotation]));
+  // Uncommitted thickness preview for exactly its original target annotation.
+  if (stylePreview && presentedById.has(stylePreview.id)) {
+    const presented = presentedById.get(stylePreview.id);
+    presentedById.set(stylePreview.id, { ...presented, style: { ...presented.style, [stylePreview.key]: stylePreview.value } });
+  }
   const ordered = partitionAnnotationsForRender(doc.annotations);
   for (const annotation of [...ordered.privacy, ...ordered.focusZoom, ...ordered.content]) {
     if (textEdit?.id === annotation.id) continue;
@@ -1183,7 +1534,45 @@ function renderAnnotations() {
     }
   }
   if (!cropModeActive() && annotationDraft) els.annotationLayer.append(createAnnotationElement({ ...annotationDraft, id: 'draft' }, visible, zoom, true));
+  // Multi-selection: every member is marked (no handles); single selection
+  // keeps its existing per-type selected presentation and handles.
+  if (multiSelectionActive()) {
+    for (const id of selectedIds()) {
+      const escaped = CSS.escape(id);
+      for (const element of els.annotationLayer.querySelectorAll(`[data-annotation-id="${escaped}"], [data-focus-annotation-id="${escaped}"]`)) element.classList.add('is-group-selected');
+    }
+  }
+  if (annotationInteraction?.kind === 'marquee') {
+    const rect = normalizeSourceRect(annotationInteraction.start, annotationInteraction.current, visible, { round: false });
+    const marquee = document.createElement('div');
+    marquee.className = 'selection-marquee';
+    marquee.setAttribute('aria-hidden', 'true');
+    marquee.style.left = `${(rect.x - visible.x) * zoom}px`;
+    marquee.style.top = `${(rect.y - visible.y) * zoom}px`;
+    marquee.style.width = `${rect.width * zoom}px`;
+    marquee.style.height = `${rect.height * zoom}px`;
+    els.annotationLayer.append(marquee);
+  }
   renderTextEditor();
+}
+
+/** The committed document with the live group-move delta applied, or null. */
+function groupMovePresentationDocument() {
+  const interaction = annotationInteraction;
+  if (interaction?.kind !== 'group-move' || (!interaction.delta.x && !interaction.delta.y)) return null;
+  const doc = currentEditorDocument();
+  if (!doc) return null;
+  const members = new Set(interaction.ids);
+  return { ...doc, annotations: doc.annotations.map((annotation) => (members.has(annotation.id) ? { ...annotation, ...translateAnnotationGeometry(annotation, interaction.delta) } : annotation)) };
+}
+
+/**
+ * Document used for privacy-safe Focus Zoom sampling: during a live group
+ * move, privacy annotations moving with the group must be sampled at their
+ * presented positions, never their pre-move ones.
+ */
+function presentedEditorDocument() {
+  return groupMovePresentationDocument() ?? currentEditorDocument();
 }
 
 function createAnnotationElement(annotation, visible, zoom, draft = false) {
@@ -1300,7 +1689,11 @@ function clearFocusRegionCache() { focusRegionCache.clear(); }
 /** Live-path composition delegates to the shared flatten module and counts
  * the work for the interaction-perf regression proofs. */
 function composeFocusRegionPixelsFor(annotation) {
-  const pixels = composeFocusRegionPixels(annotation, els.shot, currentEditorDocument());
+  // A live group move samples privacy at its presented (moved) positions;
+  // otherwise the committed document is the privacy source.
+  const pixels = groupMovePresentationDocument()
+    ? composeFocusRegionPixels(annotation, els.shot, groupMovePresentationDocument())
+    : composeFocusRegionPixels(annotation, els.shot, currentEditorDocument());
   focusSamplerWork.focusSamplerCompositions += 1;
   return pixels;
 }
@@ -1314,7 +1707,7 @@ function composeFocusRegionPixelsFor(annotation) {
  * must not invalidate the sample.
  */
 function getFocusRegionPixels(annotation) {
-  const doc = currentEditorDocument();
+  const doc = presentedEditorDocument();
   const lens = focusLensRect(annotation);
   // Key inputs are the sampler's exact identity contract: rounded lens
   // geometry plus document-order privacy state. (Pass the named fields —
@@ -1547,16 +1940,95 @@ function createTextElement(annotation, visible, zoom, draft) {
   element.style.lineHeight = String(annotation.style.lineHeight);
   element.style.color = annotation.style.color;
   const layout = textBoxLayout(annotation, measureTextWidth);
-  element.textContent = layout.lines.join('\n');
-  if (selected && annotationIsFullyVisible(annotation, visible)) for (const handle of HANDLES) element.append(createTextBoxHandle(handle));
+  // Glyphs render in an inner block so the export-baseline correction moves
+  // only the text, never the box, its outline, or its handles.
+  const content = document.createElement('span');
+  content.className = 'annotation-text-content';
+  content.textContent = layout.lines.join('\n');
+  const shift = textBaselineShift(annotation.style, zoom);
+  if (shift) content.style.transform = `translateY(${shift}px)`;
+  element.append(content);
+  if (selected && annotationIsFullyVisible(annotation, visible)) {
+    const box = { left: (annotation.x - visible.x) * zoom - 6, top: (annotation.y - visible.y) * zoom - 4, width: annotation.width * zoom, height: annotation.height * zoom };
+    for (const handle of TEXT_RESIZE_HANDLES) element.append(createTextBoxHandle(handle, box, { width: visible.width * zoom, height: visible.height * zoom }));
+  }
   return element;
 }
 
-function createTextBoxHandle(side) {
+const TEXT_HANDLE_SIZE = 12;
+
+/**
+ * Text handles sit 1px outside the box corners/edges. When a Text touches the
+ * image or crop edge, that position falls outside the clipping stage and the
+ * handle cannot be seen or grabbed, so its hit target is kept inside the stage.
+ * Presentation only: resize applies the pointer delta from pointer-down to the
+ * exact geometric corner, so an inset handle anchors and scales identically.
+ */
+function createTextBoxHandle(side, box, stage) {
   const handle = document.createElement('span');
   handle.className = `crop-handle annotation-handle handle-${side}`;
   handle.dataset.textHandle = side;
+  const half = TEXT_HANDLE_SIZE / 2;
+  // Empty box space past the region bottom is clipped and is trimmed by the
+  // resize basis too, so bottom/side handles sit on the visible box.
+  const height = Math.max(0, Math.min(box.height, stage.height - (box.top + 4)));
+  const centerX = side.includes('left') ? -1 : side.includes('right') ? box.width + 1 : box.width / 2;
+  const centerY = side.includes('top') ? -1 : side.includes('bottom') ? height + 1 : height / 2;
+  const insideX = Math.min(Math.max(box.left + centerX, half), Math.max(half, stage.width - half)) - box.left;
+  const insideY = Math.min(Math.max(box.top + centerY, half), Math.max(half, stage.height - half)) - box.top;
+  handle.style.left = `${insideX - half}px`;
+  handle.style.top = `${insideY - half}px`;
+  handle.style.right = 'auto';
+  handle.style.bottom = 'auto';
   return handle;
+}
+
+// Export (editor-flatten drawText) draws each line with textBaseline 'top' at
+// y + line * fontSize * lineHeight. CSS instead places a line's baseline at
+// half-leading + font ascent, which differs per font family and size. Both
+// distances are measured from the real font metrics (Canvas for export, a DOM
+// probe laid out like the preview) and the rendered glyphs are shifted by the
+// difference, in display pixels. Stored coordinates are never adjusted.
+const textBaselineShiftCache = new Map();
+let textBaselineProbe = null;
+
+function textBaselineShift(style, zoom) {
+  const displaySize = style.fontSize * zoom;
+  const cacheKey = `${style.fontWeight}|${style.fontFamily}|${style.fontSize}|${displaySize}|${style.lineHeight}`;
+  if (textBaselineShiftCache.has(cacheKey)) return textBaselineShiftCache.get(cacheKey);
+  measureTextWidth('', style); // ensures the shared measuring context exists
+  const context = textMeasureContext;
+  context.font = `${style.fontWeight} ${style.fontSize}px ${style.fontFamily}`;
+  context.textBaseline = 'top';
+  const fromTop = context.measureText('Hg').fontBoundingBoxAscent;
+  context.textBaseline = 'alphabetic';
+  const fromBaseline = context.measureText('Hg').fontBoundingBoxAscent;
+  let shift = 0;
+  if (Number.isFinite(fromTop) && Number.isFinite(fromBaseline)) {
+    if (!textBaselineProbe) {
+      textBaselineProbe = document.createElement('div');
+      textBaselineProbe.setAttribute('aria-hidden', 'true');
+      textBaselineProbe.style.cssText = 'position:absolute;left:-10000px;top:0;visibility:hidden;white-space:pre;margin:0;padding:0;border:0;';
+      textBaselineProbe.append(document.createTextNode('Hg'), Object.assign(document.createElement('span'), { style: 'display:inline-block;width:0;height:0;vertical-align:baseline' }));
+      document.body.append(textBaselineProbe);
+    }
+    textBaselineProbe.style.font = `${style.fontWeight} ${displaySize}px ${style.fontFamily}`;
+    textBaselineProbe.style.lineHeight = String(style.lineHeight);
+    const domBaseline = textBaselineProbe.lastChild.getBoundingClientRect().top - textBaselineProbe.getBoundingClientRect().top;
+    shift = (fromBaseline - fromTop) * zoom - domBaseline;
+  }
+  if (textBaselineShiftCache.size > 256) textBaselineShiftCache.clear();
+  textBaselineShiftCache.set(cacheKey, shift);
+  return shift;
+}
+
+/** Padding + border of the native inline editor, read from its stylesheet. */
+function textEditorChrome() {
+  const computed = getComputedStyle(els.textEditor);
+  const px = (name) => parseFloat(computed[name]) || 0;
+  const left = px('paddingLeft') + px('borderLeftWidth');
+  const top = px('paddingTop') + px('borderTopWidth');
+  return { left, top, horizontal: left + px('paddingRight') + px('borderRightWidth'), vertical: top + px('paddingBottom') + px('borderBottomWidth') };
 }
 
 function renderTextEditor() {
@@ -1566,10 +2038,12 @@ function renderTextEditor() {
   const zoom = currentZoom();
   const style = edit.style;
   els.textEditor.hidden = false;
-  els.textEditor.style.left = `${(edit.x - visible.x) * zoom - 6}px`;
-  els.textEditor.style.top = `${(edit.y - visible.y) * zoom - 4}px`;
-  els.textEditor.style.width = `${edit.width * zoom}px`;
-  els.textEditor.style.height = `${edit.height * zoom}px`;
+  // The editor's content box starts exactly at the Text's source origin and
+  // its glyphs carry the same export-baseline correction as the preview, so
+  // typing happens where the committed and exported text will appear.
+  const chrome = textEditorChrome();
+  els.textEditor.style.left = `${(edit.x - visible.x) * zoom - chrome.left}px`;
+  els.textEditor.style.top = `${(edit.y - visible.y) * zoom - chrome.top + textBaselineShift(style, zoom)}px`;
   els.textEditor.style.fontFamily = style.fontFamily;
   els.textEditor.style.fontSize = `${style.fontSize * zoom}px`;
   els.textEditor.style.fontWeight = String(style.fontWeight);
@@ -1583,18 +2057,46 @@ function resizeTextEditor() {
   if (!textEdit || els.textEditor.hidden) return;
   const zoom = currentZoom();
   const size = textBoxLayout({ type: TEXT_ANNOTATION_TYPE, x: textEdit.x, y: textEdit.y, width: textEdit.width, text: textEdit.text || ' ', style: textEdit.style }, measureTextWidth);
-  els.textEditor.style.width = `${textEdit.width * zoom}px`;
+  const chrome = textEditorChrome();
+  // Content width == the semantic wrap width, so the editor soft-wraps where
+  // the committed layout and export wrap.
+  els.textEditor.style.width = `${textEdit.width * zoom + chrome.horizontal}px`;
   textEdit.height = Math.max(textEdit.height, Math.ceil(size.height));
-  els.textEditor.style.height = `${textEdit.height * zoom}px`;
+  // The committed box height follows the semantic layout (saved geometry and
+  // export are unchanged). The editor's own display height additionally
+  // follows what the native editor actually renders: the semantic layout keeps
+  // a paragraph's over-wide FIRST token on one overflowing line (legacy,
+  // export-compatible), while the editor soft-wraps it, so sizing the editor
+  // from the layout alone hid all but its last line.
+  const layoutHeight = textEdit.height * zoom + chrome.vertical;
+  // Measure without a scrollbar: one would narrow the content box and change
+  // the very wrapping being measured.
+  els.textEditor.style.overflowY = 'hidden';
+  els.textEditor.style.height = `${layoutHeight}px`;
+  // scrollHeight covers content + padding; offsetHeight - clientHeight adds the borders.
+  const contentHeight = els.textEditor.scrollHeight + (els.textEditor.offsetHeight - els.textEditor.clientHeight);
+  // The clipping stage would hide an editor taller than the space below it:
+  // cap there and let the editor scroll (controlled, reachable) instead.
+  const available = els.editorStage.clientHeight - parseFloat(els.textEditor.style.top || '0');
+  const wanted = Math.max(layoutHeight, contentHeight);
+  const height = available > chrome.vertical + 8 ? Math.min(wanted, available) : wanted;
+  els.textEditor.style.height = `${height}px`;
+  els.textEditor.style.overflowY = height < wanted ? 'auto' : 'hidden';
+  if (height >= wanted) { els.textEditor.scrollTop = 0; els.textEditor.scrollLeft = 0; }
 }
 
+// One reusable 0x0 measuring context: a resize drag can measure many candidate
+// widths per pointer frame.
+let textMeasureContext = null;
+
 function measureTextWidth(text, style) {
-  const canvas = document.createElement('canvas');
-  const context = canvas.getContext('2d');
-  context.font = `${style.fontWeight} ${style.fontSize}px ${style.fontFamily}`;
-  const width = context.measureText(text).width;
-  canvas.width = canvas.height = 0;
-  return width;
+  if (!textMeasureContext) {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 0;
+    textMeasureContext = canvas.getContext('2d');
+  }
+  textMeasureContext.font = `${style.fontWeight} ${style.fontSize}px ${style.fontFamily}`;
+  return textMeasureContext.measureText(text).width;
 }
 
 function createBoxAnnotationElement(annotation, visible, zoom, draft) {
@@ -1901,7 +2403,113 @@ function startEditorInteraction(event) {
   else if (markerModeActive()) placeMarker(event);
   else if (textModeActive()) startTextCreation(event);
   else if (focusModeActive()) startFocusZoomInteraction(event);
+  else if (marqueeModeActive()) startMarqueeToolInteraction(event);
   else startSelectInteraction(event);
+}
+
+/**
+ * Select tool (multi-selection). Move keeps its single-object behavior.
+ * - Shift/Ctrl(/Cmd)+press on an annotation toggles it; the gesture never drags.
+ * - Press on empty space starts a marquee (Shift/Ctrl adds to the selection).
+ * - Press on a member of a multi-selection starts a group move; releasing
+ *   without moving narrows the selection to that annotation.
+ * - Any other press is the existing single-object Move/resize path.
+ */
+function startMarqueeToolInteraction(event) {
+  const additive = event.shiftKey || event.ctrlKey || event.metaKey;
+  const element = event.target.closest('[data-annotation-id]');
+  const id = element?.dataset.annotationId && element.dataset.annotationId !== 'draft' ? element.dataset.annotationId : null;
+  const point = sourcePointFromOverlay(event, { round: false });
+  if (additive || !id) {
+    event.preventDefault();
+    pendingTextPointer = null;
+    if (id) {
+      const toggled = withToggledSelection(editorViewState, id).selectionIds;
+      setSelectionIds(toggled);
+      annotationInteraction = { kind: 'select-toggle', pointerId: event.pointerId };
+    } else {
+      annotationInteraction = { kind: 'marquee', start: point, current: point, additive, base: [...selectedIds()], pointerId: event.pointerId };
+    }
+    captureEditorPointer(event.pointerId);
+    updateEditorUi();
+    return;
+  }
+  if (multiSelectionActive() && selectedIds().includes(id)) {
+    event.preventDefault();
+    pendingTextPointer = null;
+    const members = selectedAnnotationsList();
+    annotationInteraction = {
+      kind: 'group-move',
+      id,
+      ids: members.map((annotation) => annotation.id),
+      members,
+      start: point,
+      delta: { x: 0, y: 0 },
+      moved: false,
+      // Partly cropped members cannot be edited; the group never moves only
+      // some of its members, so it does not move at all.
+      movable: members.every((annotation) => annotationIsFullyVisible(annotation)),
+      pointerId: event.pointerId,
+    };
+    captureEditorPointer(event.pointerId);
+    return;
+  }
+  startSelectInteraction(event);
+}
+
+const GROUP_DRAG_THRESHOLD_PX = 3;
+let groupRenderFrame = 0;
+
+function scheduleGroupRender() {
+  if (groupRenderFrame) return;
+  groupRenderFrame = requestAnimationFrame(() => { groupRenderFrame = 0; renderAnnotations(); });
+}
+
+/** Marquee and group-move pointermoves; returns true when handled. */
+function continueMultiSelectInteraction(interaction, point) {
+  if (interaction.kind === 'select-toggle') return true;
+  if (interaction.kind === 'marquee') {
+    interaction.current = point;
+    scheduleGroupRender();
+    return true;
+  }
+  if (interaction.kind !== 'group-move') return false;
+  const raw = { x: point.x - interaction.start.x, y: point.y - interaction.start.y };
+  if (!interaction.moved && Math.hypot(raw.x, raw.y) * currentZoom() < GROUP_DRAG_THRESHOLD_PX) return true;
+  interaction.moved = true;
+  if (!interaction.movable) return true;
+  const delta = clampGroupDelta(interaction.members, raw, visibleSourceRect());
+  if (delta.x !== interaction.delta.x || delta.y !== interaction.delta.y) {
+    interaction.delta = delta;
+    scheduleGroupRender();
+  }
+  return true;
+}
+
+/** Marquee / toggle / group-move release; returns true when handled. */
+function endMultiSelectInteraction(interaction) {
+  if (interaction.kind === 'select-toggle') return true;
+  if (interaction.kind === 'marquee') {
+    const visible = visibleSourceRect();
+    const rect = normalizeSourceRect(interaction.start, interaction.current, visible, { round: false });
+    const zoom = currentZoom();
+    if (rect.width * zoom < GROUP_DRAG_THRESHOLD_PX && rect.height * zoom < GROUP_DRAG_THRESHOLD_PX) {
+      // A click on empty space clears; a modifier click on empty space keeps it.
+      if (!interaction.additive) setSelection(null);
+    } else {
+      const enclosed = annotationsEnclosedBy(currentEditorDocument().annotations, rect);
+      setSelectionIds(interaction.additive ? [...interaction.base, ...enclosed] : enclosed);
+    }
+    return true;
+  }
+  if (interaction.kind !== 'group-move') return false;
+  if (!interaction.moved) {
+    setSelection(interaction.id);
+  } else if (interaction.movable && (interaction.delta.x || interaction.delta.y)) {
+    // One completed group move == one history entry; ids/order/numbers kept.
+    documentHistory = commitDocument(documentHistory, withTranslatedAnnotations(currentEditorDocument(), interaction.ids, interaction.delta));
+  }
+  return true;
 }
 
 function continueEditorInteraction(event) {
@@ -2054,11 +2662,13 @@ function beginTextEdit(annotation, { creating = false } = {}) {
     text: annotation.text ?? '',
     style,
     originalText: creating ? null : annotation.text,
+    // Editing an existing Text from the Select tool returns there afterwards.
+    returnTool: marqueeModeActive() ? TOOL.MARQUEE : TOOL.SELECT,
   };
   annotationInteraction = null;
   annotationDraft = null;
   if (creating) setSelection(null);
-  editorViewState = withActiveTool(editorViewState, creating ? TOOL.TEXT : TOOL.SELECT);
+  editorViewState = withActiveTool(editorViewState, creating ? TOOL.TEXT : textEdit.returnTool);
   updateEditorUi();
   els.textEditor.focus();
   els.textEditor.setSelectionRange(els.textEditor.value.length, els.textEditor.value.length);
@@ -2092,10 +2702,14 @@ function commitTextEdit() {
     documentHistory = commitDocument(documentHistory, withoutAnnotation(doc, edit.id));
     setSelection(null);
   } else {
-    documentHistory = commitDocument(documentHistory, withUpdatedAnnotation(doc, edit.id, { text: edit.text, width: edit.width, height: edit.height }));
+    // Unchanged content is a no-op: the editor's auto-grown height alone must
+    // not add a history entry now that Text width/height participate in it.
+    if (edit.text !== edit.originalText) {
+      documentHistory = commitDocument(documentHistory, withUpdatedAnnotation(doc, edit.id, { text: edit.text, width: edit.width, height: edit.height }));
+    }
     setSelection(edit.id);
   }
-  editorViewState = withActiveTool(editorViewState, TOOL.SELECT);
+  editorViewState = withActiveTool(editorViewState, edit.returnTool ?? TOOL.SELECT);
   updateEditorUi();
 }
 
@@ -2105,7 +2719,7 @@ function cancelTextEdit() {
   textEdit = null;
   if (edit.creating) setSelection(null);
   else setSelection(edit.id);
-  editorViewState = withActiveTool(editorViewState, TOOL.SELECT);
+  editorViewState = withActiveTool(editorViewState, edit.returnTool ?? TOOL.SELECT);
   updateEditorUi();
 }
 
@@ -2171,12 +2785,15 @@ function startSelectInteraction(event) {
   }
   if (annotation.type === TEXT_ANNOTATION_TYPE && !textHandle) {
     const now = performance.now();
-    if (pendingTextPointer?.id === id && now - pendingTextPointer.time < 550 && Math.hypot(point.x - pendingTextPointer.start.x, point.y - pendingTextPointer.start.y) < 8) {
+    // Double-press stillness is measured in screen pixels: the first press
+    // selects the Text, which can open the context bar and shift the stage
+    // under a motionless pointer, so source coordinates drift between presses.
+    if (pendingTextPointer?.id === id && now - pendingTextPointer.time < 550 && Math.hypot(event.clientX - pendingTextPointer.clientX, event.clientY - pendingTextPointer.clientY) < 8) {
       pendingTextPointer = null;
       beginTextEdit(annotation);
       return;
     }
-    pendingTextPointer = { id, annotation, start: point, pointerId: event.pointerId, time: now };
+    pendingTextPointer = { id, annotation, start: point, clientX: event.clientX, clientY: event.clientY, pointerId: event.pointerId, time: now };
     updateEditorUi();
     return;
   }
@@ -2203,6 +2820,7 @@ function continueAnnotationInteraction(event) {
   if (event.pointerId !== annotationInteraction.pointerId) return;
   const point = sourcePointFromOverlay(event, { round: false });
   const visible = visibleSourceRect();
+  if (continueMultiSelectInteraction(annotationInteraction, point)) return;
   if (annotationInteraction.kind === 'focus-create') {
     const square = normalizeFocusSourceSquare(annotationInteraction.start, point, visible);
     annotationDraft = { ...annotationDraft, sourceX: square.x, sourceY: square.y, sourceSize: square.width };
@@ -2225,7 +2843,9 @@ function continueAnnotationInteraction(event) {
           ? moveText(current, delta, visible, { round: false })
         : moveSourceRect(current, delta, visible, { round: false });
   } else if (annotationInteraction.kind === 'text-resize') {
-    annotationInteraction.currentRect = resizeTextBox(annotationInteraction.initialRect, annotationInteraction.side, point, visible, { round: false });
+    // Corners scale font size + box; sides rewrap. The result is already in the
+    // committed integer policy, so release keeps exactly this live frame.
+    annotationInteraction.currentRect = resizeTextBox(annotationInteraction.initialRect, annotationInteraction.side, point, visible, { measure: measureTextWidth, origin: annotationInteraction.start });
   } else if (annotationInteraction.kind === 'focus-move-source') {
     // Source move: the lens geometry changes, so the privacy-safe sample is
     // recomposed — but only here, coalesced per animation frame by
@@ -2265,6 +2885,12 @@ function endAnnotationInteraction(event, cancelled) {
     cancelPendingFocusSourceRaster();
     renderAnnotations();
     closePopoverIfNothingSelected();
+    return;
+  }
+  if (endMultiSelectInteraction(interaction)) {
+    clearFocusRegionCache();
+    closePopoverIfNothingSelected();
+    updateEditorUi();
     return;
   }
   if (interaction.kind === 'focus-create') {
@@ -2340,7 +2966,7 @@ function endAnnotationInteraction(event, cancelled) {
  * zero mid-gesture layout shifts.
  */
 function closePopoverIfNothingSelected() {
-  if (!selectedAnnotation() && !cropModeActive()) setOptionsPopoverOpen(false);
+  if (!selectedAnnotationsList().length && !cropModeActive()) setOptionsPopoverOpen(false);
 }
 
 function cancelAnnotationInteraction() {

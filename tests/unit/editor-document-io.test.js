@@ -109,7 +109,9 @@ test('parse rejects non-canonical style values instead of silently falling back'
   };
   // rectangle style: off-palette color must NOT fall back to a default.
   patchAndReject(0, { strokeColor: '#ff0000' }, 'canonical palette');
-  patchAndReject(0, { strokeWidth: 3 }, 'canonical stroke width');
+  patchAndReject(0, { strokeWidth: 0 }, 'canonical stroke width');
+  patchAndReject(0, { strokeWidth: 33 }, 'canonical stroke width');
+  patchAndReject(0, { strokeWidth: 2.5 }, 'canonical stroke width');
   patchAndReject(0, { fillMode: 'stripes' }, 'fillMode');
   // line color off-palette.
   patchAndReject(2, { color: 'red' }, 'canonical palette');
@@ -120,7 +122,9 @@ test('parse rejects non-canonical style values instead of silently falling back'
   patchAndReject(5, { radius: 24 }, 'fixed canonical radius');
   // text typography off the canonical sets.
   patchAndReject(6, { fontFamily: 'Comic Sans MS' }, 'canonical');
-  patchAndReject(6, { fontSize: 33 }, 'canonical');
+  patchAndReject(6, { fontSize: 33.5 }, 'canonical');
+  patchAndReject(6, { fontSize: 7 }, 'canonical');
+  patchAndReject(6, { fontSize: 257 }, 'canonical');
   patchAndReject(6, { lineHeight: 1.4 }, 'fixed canonical');
   patchAndReject(6, { fontWeight: 700 }, 'fixed canonical');
   // privacy styles.

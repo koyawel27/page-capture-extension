@@ -1,8 +1,8 @@
 // Single coordinate boundary for the editor. All future tool commands use
 // original image pixels; this module converts only at the display boundary.
 
-import { MIN_CALLOUT_DIAMETER, MIN_FOCUS_MAGNIFICATION, MAX_FOCUS_MAGNIFICATION } from './editor-document.js';
-import { MIN_TEXT_BOX_WIDTH, textBoxLayout } from './editor-text-layout.js';
+import { MIN_CALLOUT_DIAMETER, MIN_FOCUS_MAGNIFICATION, MAX_FOCUS_MAGNIFICATION, MIN_TEXT_FONT_SIZE, MAX_TEXT_FONT_SIZE, withUpdatedAnnotation } from './editor-document.js';
+import { MIN_TEXT_BOX_WIDTH, textBoxLayout, minimumTextBoxHeight } from './editor-text-layout.js';
 
 function finite(value, name) {
   if (!Number.isFinite(value)) throw new RangeError(`${name} must be finite`);
@@ -223,15 +223,124 @@ export function clampTextAnchor(annotation, bounds, { round = true } = {}) {
   };
 }
 
-/** Resize a Text box horizontally while preserving its source-pixel auto height. */
-export function resizeTextBox(annotation, handle, point, bounds, { round = true } = {}) {
-  const supported = ['top-left', 'top', 'top-right', 'right', 'bottom-right', 'bottom', 'bottom-left', 'left'];
-  if (!supported.includes(handle)) throw new RangeError(`unsupported text resize handle: ${handle}`);
-  const candidate = resizeSourceRect(annotation, handle, point, bounds, MIN_TEXT_BOX_WIDTH, { round });
-  const minimumHeight = Math.ceil(textBoxLayout({ ...annotation, ...candidate }).height);
-  if (candidate.height >= minimumHeight) return candidate;
-  if (handle.includes('top')) return { ...candidate, y: annotation.y + annotation.height - minimumHeight, height: minimumHeight };
-  return { ...candidate, height: minimumHeight };
+/**
+ * Text resize handles. Corners scale the typography and box together; left and
+ * right change the wrapping width. Top/bottom are deliberately absent: Text
+ * height is derived from its content, so a vertical-only drag has no
+ * meaningful semantic effect.
+ */
+export const TEXT_RESIZE_HANDLES = Object.freeze(['top-left', 'top-right', 'right', 'bottom-right', 'bottom-left', 'left']);
+
+/**
+ * Resize a Text box from its immutable pointer-down geometry. The result is
+ * always in the committed integer source-pixel policy (integer box and font
+ * size), so the live drag preview and the released commit are identical.
+ * `measure` is the caller's native text measure (Canvas in the browser); the
+ * document fallback floor is always honored as well. `origin` is the
+ * pointer-down point: when given, the drag is applied as a delta to the exact
+ * corner/edge, so pressing anywhere on a handle (whose center is not the
+ * geometric corner) and releasing without net movement is a true no-op.
+ */
+export function resizeTextBox(annotation, handle, point, bounds, { measure, origin } = {}) {
+  if (!TEXT_RESIZE_HANDLES.includes(handle)) throw new RangeError(`unsupported text resize handle: ${handle}`);
+  textBlockSize(annotation);
+  const region = normalizedBounds(bounds);
+  const basis = textBoxWithinRegion(annotation, region, measure);
+  const target = origin ? textHandlePointFromDrag(basis, handle, point, origin) : point;
+  const p = clampSourcePoint(target, region, { round: false });
+  return handle === 'left' || handle === 'right'
+    ? resizeTextWidth(annotation, basis, handle, p, region, measure)
+    : scaleTextBox(annotation, basis, handle, p, region, measure);
+}
+
+/**
+ * Moves clamp Text by its content height, so a box taller than its text (for
+ * example a click-created 120px box holding one line) may extend its empty
+ * space past the visible region's bottom. Resize from a basis whose empty space
+ * is trimmed to the region; otherwise no candidate would ever fit.
+ */
+function textBoxWithinRegion(annotation, region, measure) {
+  const available = region.y + region.height - annotation.y;
+  if (annotation.height <= available) return annotation;
+  const floor = minimumTextBoxHeight(annotation, measure);
+  return floor <= available ? { ...annotation, height: Math.floor(available) } : annotation;
+}
+
+function textHandlePointFromDrag(annotation, handle, point, origin) {
+  const x = handle.includes('left') ? annotation.x : handle.includes('right') ? annotation.x + annotation.width : annotation.x + annotation.width / 2;
+  const y = handle.includes('top') ? annotation.y : handle.includes('bottom') ? annotation.y + annotation.height : annotation.y + annotation.height / 2;
+  return { x: x + finite(point.x, 'x') - finite(origin.x, 'origin.x'), y: y + finite(point.y, 'y') - finite(origin.y, 'origin.y') };
+}
+
+function resizeTextWidth(original, annotation, handle, p, region, measure) {
+  const right = annotation.x + annotation.width;
+  const regionBottom = region.y + region.height;
+  let width = handle === 'left'
+    ? right - clamp(Math.round(p.x), region.x, right - MIN_TEXT_BOX_WIDTH)
+    : clamp(Math.round(p.x), annotation.x + MIN_TEXT_BOX_WIDTH, region.x + region.width) - annotation.x;
+  const heightFor = (w) => Math.max(annotation.height, minimumTextBoxHeight({ ...annotation, width: w }, measure));
+  if (annotation.y + heightFor(width) > regionBottom) {
+    // Narrowing would wrap lines past the visible region: keep the narrowest
+    // width (between the pointer and the original) whose wrapped text still fits.
+    let low = width;
+    let high = Math.max(width, annotation.width);
+    if (annotation.y + heightFor(high) > regionBottom) return textGeometry(original);
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2);
+      if (annotation.y + heightFor(mid) <= regionBottom) high = mid;
+      else low = mid + 1;
+    }
+    width = high;
+  }
+  // An unchanged width is a strict no-op, even when the basis was trimmed.
+  if (width === original.width) return textGeometry(original);
+  return { x: handle === 'left' ? right - width : annotation.x, y: annotation.y, width, height: heightFor(width) };
+}
+
+function scaleTextBox(original, annotation, handle, p, region, measure) {
+  const left = handle.includes('left');
+  const top = handle.includes('top');
+  const anchorX = left ? annotation.x + annotation.width : annotation.x;
+  const anchorY = top ? annotation.y + annotation.height : annotation.y;
+  const w0 = annotation.width;
+  const h0 = annotation.height;
+  const f0 = annotation.style.fontSize;
+  // Project the pointer onto the box diagonal from the anchored corner so both
+  // axes contribute smoothly; dragging past the anchor collapses to the minimum.
+  const dx = (p.x - anchorX) * (left ? -1 : 1);
+  const dy = (p.y - anchorY) * (top ? -1 : 1);
+  const raw = (dx * w0 + dy * h0) / (w0 * w0 + h0 * h0);
+  const availableX = left ? anchorX - region.x : region.x + region.width - anchorX;
+  const availableY = top ? anchorY - region.y : region.y + region.height - anchorY;
+  // Growth is limited by the text content, not by empty box space: the scaled
+  // empty space below the text yields to the region before the font is blocked.
+  const content0 = minimumTextBoxHeight(annotation, measure);
+  const minScale = Math.min(1, Math.max(MIN_TEXT_FONT_SIZE / f0, MIN_TEXT_BOX_WIDTH / w0));
+  const maxScale = Math.max(1, Math.min(MAX_TEXT_FONT_SIZE / f0, availableX / w0, availableY / content0));
+  let fontSize = clamp(Math.round(f0 * clamp(raw, minScale, maxScale)), MIN_TEXT_FONT_SIZE, MAX_TEXT_FONT_SIZE);
+  const geometryFor = (size) => {
+    const k = size / f0;
+    const style = { ...annotation.style, fontSize: size };
+    // Ceil keeps every line that fit at the old size fitting at the new one.
+    const width = Math.max(MIN_TEXT_BOX_WIDTH, Math.ceil(w0 * k - 1e-9));
+    const floor = minimumTextBoxHeight({ ...annotation, width, style }, measure);
+    const height = Math.max(floor, Math.min(Math.round(h0 * k), Math.floor(availableY)));
+    return { x: left ? anchorX - width : anchorX, y: top ? anchorY - height : anchorY, width, height, style };
+  };
+  const fits = (r) => r.width >= MIN_TEXT_BOX_WIDTH && r.x >= region.x && r.y >= region.y
+    && r.x + r.width <= region.x + region.width && r.y + r.height <= region.y + region.height;
+  // Rounding or the content height floor can overshoot a bound by a pixel;
+  // step back toward the original size, which is always a valid result.
+  while (fontSize !== f0) {
+    const candidate = geometryFor(fontSize);
+    if (fits(candidate)) return candidate;
+    fontSize += fontSize > f0 ? -1 : 1;
+  }
+  return { ...textGeometry(original), style: original.style };
+}
+
+function textGeometry(annotation) {
+  return { x: annotation.x, y: annotation.y, width: annotation.width, height: annotation.height };
 }
 
 export function finalizeTextBox(annotation, bounds) {
@@ -282,6 +391,89 @@ export function annotationBounds(annotation) {
 
 export function sourceRectsIntersect(a, b) {
   return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+}
+
+// ---- Multi-selection (temporary editor state; never persisted) -------------
+
+/** True when `inner` lies entirely inside `outer` (marquee "fully encloses"). */
+export function sourceRectContains(outer, inner) {
+  return inner.x >= outer.x && inner.y >= outer.y
+    && inner.x + inner.width <= outer.x + outer.width && inner.y + inner.height <= outer.y + outer.height;
+}
+
+/** Ids of annotations whose common bounds are fully enclosed by a source rect, in paint order. */
+export function annotationsEnclosedBy(annotations, rect) {
+  return annotations.filter((annotation) => sourceRectContains(rect, annotationBounds(annotation))).map((annotation) => annotation.id);
+}
+
+/** Union of the common bounds of several annotations. */
+export function groupBounds(annotations) {
+  if (!annotations.length) return null;
+  let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity;
+  for (const annotation of annotations) {
+    const b = annotationBounds(annotation);
+    minX = Math.min(minX, b.x); minY = Math.min(minY, b.y);
+    maxX = Math.max(maxX, b.x + b.width); maxY = Math.max(maxY, b.y + b.height);
+  }
+  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+}
+
+/**
+ * Clamp a group translation as ONE unit: the integer delta keeps the union of
+ * every member's bounds inside the region, so no member is ever clamped (or
+ * left behind) on its own and relative positions are preserved exactly.
+ */
+export function clampGroupDelta(annotations, delta, bounds) {
+  const region = normalizedBounds(bounds);
+  const union = groupBounds(annotations);
+  if (!union) return { x: 0, y: 0 };
+  const clampAxis = (value, low, high) => (low > high ? 0 : clamp(Math.round(finite(value, 'delta')), low, high));
+  return {
+    x: clampAxis(delta.x, Math.ceil(region.x - union.x), Math.floor(region.x + region.width - (union.x + union.width))) || 0,
+    y: clampAxis(delta.y, Math.ceil(region.y - union.y), Math.floor(region.y + region.height - (union.y + union.height))) || 0,
+  };
+}
+
+/**
+ * Translate one annotation's geometry by an integer delta. Every type moves
+ * as a whole: line/arrow endpoints together, a Focus Zoom's lens and callout
+ * together (magnification and relationship preserved), and box/center types
+ * by their origin. Style, id, number, and text content are untouched.
+ */
+export function translateAnnotationGeometry(annotation, delta) {
+  const dx = finite(delta.x, 'delta.x');
+  const dy = finite(delta.y, 'delta.y');
+  switch (annotation?.type) {
+    case 'arrow':
+    case 'line':
+      return { x1: annotation.x1 + dx, y1: annotation.y1 + dy, x2: annotation.x2 + dx, y2: annotation.y2 + dy };
+    case 'focus-zoom':
+      return { sourceX: annotation.sourceX + dx, sourceY: annotation.sourceY + dy, calloutX: annotation.calloutX + dx, calloutY: annotation.calloutY + dy };
+    default:
+      return { x: annotation.x + dx, y: annotation.y + dy };
+  }
+}
+
+/**
+ * One document change translating every listed annotation by the same
+ * (already group-clamped) delta. A zero delta returns the same document, so
+ * a no-op group gesture never reaches history. Text uses the single-move
+ * commit policy: empty box space past the image bottom is trimmed while the
+ * content floor is kept.
+ */
+export function withTranslatedAnnotations(document, ids, delta) {
+  if (!document) throw new TypeError('document is required');
+  if (!delta.x && !delta.y) return document;
+  const members = new Set(ids);
+  const image = { width: document.imageWidth, height: document.imageHeight };
+  let next = document;
+  for (const annotation of document.annotations) {
+    if (!members.has(annotation.id)) continue;
+    let changes = translateAnnotationGeometry(annotation, delta);
+    if (annotation.type === 'text') changes = { ...changes, ...finalizeTextBox({ ...annotation, ...changes }, image) };
+    next = withUpdatedAnnotation(next, annotation.id, changes);
+  }
+  return next;
 }
 
 // ---- Focus Zoom (Stage 11) -------------------------------------------------

@@ -81,7 +81,8 @@ test('Text boxes persist source-pixel width, wrap deterministically, and auto-he
 test('Text-box horizontal resize keeps an immutable source anchor contract and finalizes once', () => {
   const annotation = textAnnotation(initialDocument(), { x: 300, y: 4200, width: 300, text: 'Resize me' });
   const crop = { x: 200, y: 4000, width: 800, height: 1200 };
-  assert.deepEqual(resizeTextBox(annotation, 'right', { x: 700.5, y: 0 }, crop, { round: false }), { x: 300, y: 4200, width: 400.5, height: 120 });
+  // Resize output is already integer source pixels, so the live draft equals the commit.
+  assert.deepEqual(resizeTextBox(annotation, 'right', { x: 700.4, y: 0 }, crop, { round: false }), { x: 300, y: 4200, width: 400, height: 120 });
   assert.deepEqual(resizeTextBox(annotation, 'left', { x: 100, y: 0 }, crop), { x: 200, y: 4200, width: 400, height: 120 });
   assert.deepEqual(finalizeTextBox({ ...annotation, x: 300.5, y: 4200.5, width: 420.5 }, bounds), { x: 301, y: 4201, width: 421, height: 120 });
 });

@@ -765,3 +765,66 @@ Append-only; never edit or delete an entry (supersede with a new entry instead).
   pristine/edited rendering, privacy flattening) are unchanged — D055 is not
   rewritten. Tallkit is supporting product-family terminology only, never a
   navigation layer or separate app. Logo/icon selection is not decided here.
+
+- **D059 — Text Resize Semantics & Bounded Font-Size Range.** Text corner
+  handles scale font size and box together about the anchored opposite corner;
+  left/right handles change only the wrapping width; Text has no top/bottom
+  handles (its height is content-derived, so a vertical-only drag had no clear
+  effect). A resize is applied as a delta from the pointer-down point to the
+  exact corner/edge and its live result is already integer source pixels with
+  an integer font size, so release commits exactly what the drag showed; one
+  completed drag is one history entry, and cancelled (Escape) or no-net-motion
+  drags add none. Stored Text `style.fontSize` is any integer from 8 to 256 px
+  (`MIN_TEXT_FONT_SIZE`/`MAX_TEXT_FONT_SIZE`), enforced by creation
+  normalization and strict saved-document validation alike. The seven
+  presets (16–64) remain the Font size control's options and are all inside
+  the range, so existing saved Text parses unchanged; a non-preset current
+  size is shown as an extra option, never snapped. A present but unsupported
+  size (out of range, fractional, non-number) throws instead of silently
+  falling back to 32; an absent size still takes the default. Text history
+  equality now includes width and height (previously omitted, which discarded
+  right/bottom-edge resizes and caused the release snap-back). Export
+  rendering is the typography reference: the preview and native inline
+  editor align their glyphs to it using measured font metrics (never a
+  constant offset or a change to stored coordinates), and Text handles stay
+  inside the clipping stage while resize still anchors on exact geometry.
+
+- **D060 — Temporary Multi-Selection; Legacy Text Wrapping Kept.** A Select
+  tool sits beside Move. Move keeps single-object behavior; Select adds a
+  marquee (fully enclosed annotations; plain replaces, Shift/Ctrl adds),
+  Shift/Ctrl/Cmd-click toggling that never drags, group move of every
+  selected annotation by one integer delta clamped as a unit to the visible
+  region, and Delete/Backspace/Delete-button removal of all selected. One
+  completed group move or deletion is one history entry; cancelled (Escape)
+  and no-net-motion gestures add none. Selection is view state only
+  (`selectionIds`; `selectionId` names an object only when exactly one is
+  selected, so handles, properties, and Enter-to-edit stay single-object). No
+  group, selection, or schema field is persisted; no migration. Any partly
+  cropped member blocks the whole group move rather than moving only some
+  members. No group resize or bulk styling. Text layout compatibility: the
+  semantic wrap keeps a paragraph's over-wide FIRST token on one overflowing
+  line, as saved/exported output always has; the inline editor instead sizes
+  itself to what it renders (capped at the clipping stage with internal
+  scrolling), so long words stay visible without re-wrapping existing saved
+  Text.
+
+- **D061 — Expanded Style Contract: 32-Color Palette, 1-32 px Widths.** The
+  shared annotation palette is 32 named lowercase-hex colors: the eight
+  original canonical colors first and unchanged (Red, Orange, Yellow, Green,
+  Blue, Purple, Black #111827, White), then light and dark shades, extra hues,
+  and neutrals. Stroke width is any integer from 1 to 32 source px
+  (`MIN_STROKE_WIDTH`/`MAX_STROKE_WIDTH`); the legacy 2/4/6/8 remain valid.
+  One contract across creation normalization (unsupported colors/widths keep
+  their existing deterministic fallback), strict saved-document validation
+  (rejects anything off-contract, never repairs), session tool defaults,
+  preview, and export. Existing documents parse unchanged; no migration.
+  Type semantics are unchanged: Highlight keeps its fixed opacity, Numbers keep
+  fixed size and automatic text contrast (computed for every palette color),
+  Redact stays opaque Black/White, Blur/Pixelate keep strength/block size.
+  Controls: a compact color trigger opens an anchored palette (selection shown
+  by ring + check + aria-pressed); thickness is a native range slider with a
+  visible value and a sample stroke. A pointer drag or held key previews live
+  and resolves to ONE history entry against the target captured when it began
+  (selected annotation by id, or the active tool's next-object default);
+  Escape/pointercancel restore and add nothing; no-op gestures add nothing.
+  Multi-selection stays count + Delete (no bulk styling).

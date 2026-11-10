@@ -1,14 +1,41 @@
 # HANDOFF
 
-## Current status (2026-11-07): M-BRAND1 active on branch `brand/m-brand1-tall-identity` — A5.1P3 follow-up owner-accepted; checkpoint before owner-observed improvements
+## Current status (2026-11-10): accepted editor usability checkpoint; next is Fable product planning and mockup exploration
+
+Branch: `brand/m-brand1-tall-identity`. This checkpoint includes the accepted
+Text resize/alignment and long-word editing fixes, multi-selection, expanded
+color/thickness controls, and options-bar spacing. The owner accepted the
+Text/multi-selection result on 2026-11-08, approved the controls and spacing
+on 2026-11-10, and explicitly requested this Git checkpoint. Before committing,
+Codex corrected the narrow property-gap override ordering so the intended
+16px horizontal gap applies below 600px. This is scoped product acceptance;
+it does not imply release readiness or verification on untested devices.
+
+Checkpoint verification by Codex on 2026-11-10: 435/435 unit tests passed;
+18 rendered tool-options layouts at 1366/560/420px had no page overflow,
+clipped controls, or overlapping labels (headless Edge 156, DPR 1). The
+narrow property groups use the intended 16px horizontal gap. Git whitespace
+checks passed. The previously reported full E2E totals below are historical
+agent evidence, not a new full-suite run for this checkpoint.
+
+Next authorized direction: prepare a Fable 5.2 brief for a product plan and
+isolated, high-fidelity interactive mockup. The owner wants broader design
+freedom to make Tall feel finished, including addressing the predominantly
+white editor. Explore layout, hierarchy, surfaces, typography, icons, and
+workflow improvements across the popup, editor, and Guides. Preserve this
+working implementation as the reference; a proposed mockup is not authority
+to replace live behavior, migrate data, or publish. Define the aspiration of
+"90% finished" as observable product-quality criteria, not a verified score.
 
 M-EXP1 is closed and merged (PR #7). M-REL1 is paused before final release
 completion while Tall branding is finalized (no version bump, tag, merge,
 publish, or deploy). Tall is the current user-facing product identity (D058,
 superseding only D057's PageCapture naming clause). The visual direction is
-NOT open: P3 locks the current warm Canvas, Stone, and Ink direction, and the
-existing Tall tokens (`src/shared/tokens.css`) remain the baseline. Logo/icon
-selection remains unresolved. Do not present 0.2.0 as released.
+the accepted P3 warm Canvas, Stone, and Ink system, with existing Tall tokens
+(`src/shared/tokens.css`) as the working baseline. The owner's 2026-11-10
+request permits broader visual exploration in the next isolated mockup;
+integration of a new direction requires review of that concrete proposal.
+Logo/icon selection remains unresolved. Do not present 0.2.0 as released.
 
 M-BRAND1 progress, kept in three separate evidence classes:
 
@@ -49,6 +76,112 @@ M-BRAND1 progress, kept in three separate evidence classes:
   positions missed the intended final selection 5/5 times (re-aimed and
   DOM clicks passed). Its "mid-page" case was not a genuine middle (it
   started at scrollY 11).
+- **Owner acceptance recorded (2026-11-08, scoped).** The owner confirmed that
+  the current Text fixes and multi-selection work correctly. In this branch
+  that covers the Text resize slice and its follow-up (preview/
+  editor/export alignment, boundary handles), the long-word editing fix, the
+  real double-click into Text editing, and the Select-tool multi-selection
+  described below. The owner's browser, viewport, and DPR were not recorded.
+  It does not extend to the color/thickness controls slice that follows.
+- **Text resize slice (2026-11-07, implemented on top of `2cc73c4`, source
+  fix — owner-accepted 2026-11-08, see above).** Owner report: resizing enlarged the box but
+  not the text, and release made the box revert. Reproduced with trusted CDP
+  mouse input in headless Edge 156: a bottom-right/right/bottom drag showed the
+  larger box live, then snapped back to 281×94 CSS px on release. Root cause:
+  `editor-history.js` `sameDocument` compared Text by x/y/text/style only, so a
+  resize that kept x/y was deduped as a no-op commit and discarded. Fixes: Text
+  equality includes width/height; corners scale font size + box about the
+  anchored opposite corner; left/right rewrap only; no top/bottom Text
+  handles; resize is a delta from pointer-down to the exact corner (pressing a
+  handle is a no-op); live results are already integer, so release keeps them;
+  Escape cancels an active Text resize even while the context bar is open;
+  bounded integer font sizes 8–256 px (D059); preview Text no longer inherits
+  `.canvas-wrap` centering (export always drew it left-aligned). Evidence:
+  units 416/416; E2E `--focus=text` 4/4 including the new
+  `stage5 text resize` scenario; agent CDP run 49/50 (capture editor at Fit
+  and custom zoom, crop bounds, saved-Step save/reopen, PNG/JPEG) — the one
+  failure was the then pre-existing preview-vs-export vertical Text offset
+  (fixed in the follow-up below).
+  - *Owner status.* The owner reports having tested the resizing behavior and
+    asked to continue (2026-11-07). That is the owner's report on resizing
+    only; it is not recorded as acceptance of the follow-up below.
+  - *Follow-up (2026-11-07; subsequently owner-accepted 2026-11-08).* (1) Preview and
+    native inline-editor Text now align with export: root cause, measured
+    per-font/size metrics, and evidence are in KNOWN_ISSUES.md ("Text
+    preview/export alignment"). Stored coordinates and export placement are
+    unchanged; no migration. (2) Boundary handles: at the image/crop top or
+    left edge three handles were outside the clipping stage and could not be
+    grabbed (real-pointer probe 16/29 before, 29/29 after); handles are now
+    kept inside the stage, editor-only. A box whose empty space extended past
+    the crop bottom could not be resized; it now resizes inside the crop.
+    Evidence: units 417/417; E2E `--focus=text` 4/4 (the resize scenario now
+    also hit-tests all six handles at the image corner); agent CDP resize
+    suite 50/50 including the previously failing Fit-zoom preview/export
+    check; `git diff --check` clean.
+- **Editor usability slice: long-word editing + multi-selection (2026-11-07,
+  source — owner-accepted 2026-11-08, see above).**
+  - *Source.* (A) Inline editor height follows the native editor's rendered
+    content (layout/export unchanged; see KNOWN_ISSUES.md "Text editing and
+    multi-selection"). (B) Select tool beside Move with marquee,
+    Shift/Ctrl-click toggles, group move clamped as one unit (all types incl.
+    Focus Zoom lens+callout, privacy, Numbers, Text), multi-delete, selection
+    count in the context bar, no handles for multi; temporary view state only
+    (D060). Also fixed: real double-click into Text editing (pre-existing),
+    Escape in Select clears before leaving the tool, Focus Zoom live sampling
+    uses the moved privacy positions during a group drag, dock menus scroll
+    their trigger into reach in narrow windows.
+  - *Automated / agent evidence (headless Edge 156, DPR 1).* Units 426/426.
+    Focused E2E all passing: text 5/5 (incl. exact long-word reproduction),
+    multi-select 1/1, context-bar 1/1, editor-shortcuts 4/4, menus 4/4,
+    responsive 1/1, numbers 2/2, privacy 3/3, focus 3/3, saved-step-edit 4/4,
+    export-ui 2/2, guides-ui 7/7, guide-step-management 3/3; full E2E suite 79/79 in 6 parts.
+    Real-pointer CDP suites: multi-selection 44/44 (marquee, modifier
+    toggles with jitter, mixed types, group move live == committed, Escape
+    and no-op, image/crop boundaries, partly cropped refusal, Delete/
+    Backspace/button, tool switching, double-click Text edit, saved-Step
+    save/reopen, PNG export, capture mode); long-word cases all visible or
+    reachable; Text resize regression 50/50; boundary handles 29/29;
+    typography 32/32 (preview ≤ 0.5 px, editor ≤ 2 px vs PNG). `git diff
+    --check` clean. Evidence JSON/PNG in the session scratchpad
+    (`evidence/`), not in the repository.
+  - *Owner status.* Confirmed working by the owner on 2026-11-08 (scoped
+    acceptance above).
+- **Color and thickness controls slice (2026-11-08, included in this checkpoint;
+  controls and spacing owner-accepted 2026-11-10).**
+  - *Source.* Compact color trigger + anchored 32-swatch palette (selected
+    ring + check, accessible names, arrow-key grid, Escape returns focus);
+    native thickness slider 1-32 px with value and sample stroke; one Undo
+    step per completed gesture against its original target; Escape/
+    pointercancel/no-op add none; slider never rebuilt mid-gesture; palette
+    joins the one-transient-panel rule and stays anchored on resize/scroll.
+    Expanded style contract in D061 (creation, strict parsing, defaults,
+    preview, export); no migration; Redact/Blur/Pixelate/Highlight/Numbers
+    semantics unchanged; multi-selection still count + Delete.
+  - *Automated / agent evidence (headless Edge 156, DPR 1).* Units 435/435. Full E2E 80/80 in 6 parts (incl. the new 'editor style controls' scenario); one earlier full run had a single intermittent capture-pipeline failure ('tab switch mid-capture', CAPTURE_FAILED) that did not reproduce, and no capture code changed. Real-input CDP suite 35/35 (palette open/anchor/keyboard/Enter pick, next-object defaults, selected edits, slider live preview, release = one Undo step, Escape and pointer no-op, Undo/Redo, held-key repeat = one step, Home/End endpoints 1/32, keyboard Escape, selection change resolves to the original target, Shapes closes the palette, Escape order, 560/420 px narrow layouts and resize anchoring, Focus Zoom/Text/Redact/Blur controls, PNG/JPEG pixels incl. opaque white redact, Save Step/reopen). Accepted-behavior regressions: multi-selection 44/44, Text resize 50/50, boundary handles 29/29, long-word 8/8 cases.
+    Existing E2E sites that drove the replaced dropdowns or the old 8-swatch
+    inline grid were updated to the new controls with the same or stricter
+    behavioral assertions. Evidence JSON/PNG in the session scratchpad
+    (`evidence/stylectl-*`), not in the repository.
+  - *Owner status.* On 2026-11-10 the owner said the new color and thickness
+    controls look fine and asked for more breathing room in the tool options
+    bar (Rectangle/Ellipse felt crowded: context label too close to the
+    properties, groups not clearly separated, uneven labels from mixed control
+    heights, slider/value/sample compressed). The owner subsequently said the
+    revised spacing looks good and requested this checkpoint on 2026-11-10.
+    The owner's browser, viewport, and DPR were not recorded.
+  - *Spacing refinement (2026-11-10, CSS only, preview.css; owner-accepted).*
+    Context bar padding 14px 22px and a 32px gap between the
+    context label and the properties; ~24px between property groups; every
+    property is an 8px-gapped label row over one 36px control row (selects,
+    color triggers, and the slider row all 36px), so labels share a baseline
+    and control bottoms align; slider, value, and sample 12px apart. At
+    ≤600px the bar tightens (padding 12px 14px, 16-18px gaps) so it wraps
+    into as few rows as possible. Toolbar/dock buttons unchanged. Agent
+    layout check (headless Edge 156, DPR 1) at 1366/560/420px for Rectangle
+    Fill None/Solid, Arrow, Text, Focus Zoom, and multi-selection: no page
+    overflow, no clipped controls, no label overlaps; label tops within 1px
+    and identical control bottoms per row (before: the Fill label sat 7px
+    lower on a 30px select).
 - **A5.1P3 follow-up corrections (2026-11-07, included in this checkpoint, presentation
   only):**
   - *Title mouse focus.* Root cause: text inputs match `:focus-visible` on

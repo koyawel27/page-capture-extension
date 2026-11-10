@@ -1425,7 +1425,7 @@ async function testStage4MixedAnnotations() {
     const blueArrow = [...doc.querySelectorAll('.color-swatch')].find((button) => button.getAttribute('aria-label') === 'Arrow color: Blue');
     blueArrow?.click();
     await sleep(20);
-    const thickness = doc.querySelector('select[aria-label="Thickness"]');
+    const thickness = doc.querySelector('input[type="range"][aria-label="Thickness"]');
     if (!blueArrow || !thickness) problems.push('Arrow contextual color/thickness controls were not accessible');
     else {
       thickness.value = '6';
@@ -1847,10 +1847,11 @@ async function testEditorDockShell() {
     // Delete never strands focus on its hidden button.
     doc.getElementById('btn-highlight').click();
     await waitForLayout();
-    const swatch = popover.querySelector('.color-swatch');
-    if (!swatch) problems.push('no swatch available for the hidden-focus check');
+    const swatch = popover.querySelector('.color-trigger');
+    if (!swatch) problems.push('no color control available for the hidden-focus check');
     else {
       swatch.focus();
+      if (doc.activeElement !== swatch) problems.push('the visible color trigger could not take keyboard focus');
       doc.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }));
       await waitForLayout();
       if (!popover.hidden) problems.push('Escape did not close the context bar from inside a control');
@@ -1897,10 +1898,21 @@ async function testStage6ToolPopovers() {
       if (bar.left < -1 || bar.right > win.innerWidth + 1) problems.push(`${label} context bar escaped the preview width (${bar.left},${bar.right} vs ${win.innerWidth})`);
     };
     const assertPalette = (label) => {
-      const swatches = [...popover.querySelectorAll('.color-swatch')];
-      if (swatches.length !== 8 || !swatches.some((button) => /White$/.test(button.getAttribute('aria-label') ?? ''))) problems.push(`${label} palette did not retain all eight accessible colors including White`);
-      const columns = win.getComputedStyle(popover.querySelector('.color-swatches')).gridTemplateColumns.trim().split(/\s+/);
-      if (columns.length !== 4) problems.push(`${label} palette did not render as a compact four-column grid`);
+      const trigger = popover.querySelector('.color-trigger');
+      if (!trigger) { problems.push(`${label} has no compact color trigger`); return; }
+      trigger.click();
+      const panel = trigger.parentElement.querySelector('.color-palette');
+      if (!panel || panel.hidden || trigger.getAttribute('aria-expanded') !== 'true') { problems.push(`${label} color trigger did not open its palette`); return; }
+      const swatches = [...panel.querySelectorAll('.color-swatch')];
+      const names = swatches.map((button) => (button.getAttribute('aria-label') ?? '').split(': ').pop());
+      const original = ['Red', 'Orange', 'Yellow', 'Green', 'Blue', 'Purple', 'Black', 'White'];
+      if (swatches.length !== 32 || !original.every((name) => names.includes(name))) problems.push(`${label} palette did not offer 32 accessible colors including all eight originals (got ${swatches.length})`);
+      const pressed = swatches.filter((button) => button.getAttribute('aria-pressed') === 'true');
+      if (pressed.length !== 1 || !pressed[0].classList.contains('is-active')) problems.push(`${label} palette did not mark exactly one selected swatch`);
+      const columns = win.getComputedStyle(panel.querySelector('.color-swatches')).gridTemplateColumns.trim().split(/\s+/);
+      if (columns.length !== 8) problems.push(`${label} palette did not render as a compact eight-column grid`);
+      doc.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }));
+      if (!panel.hidden || popover.hidden) problems.push(`${label} Escape did not close only the palette`);
     };
 
     if (doc.getElementById('btn-options')) problems.push('generic Options trigger is still present');
@@ -2080,7 +2092,7 @@ async function testToolbarMenuAnchoringAndKeyboard() {
     // ---- Tool options render in the static context bar above the dock
     // (Slice B: no per-trigger anchoring — the bar is in-flow). Each tool
     // must open the bar with its own controls; Escape closes it.
-    for (const [id, control] of [['btn-highlight', '[aria-label="Highlight color: White"]'], ['btn-marker', '[aria-label="Numbers color: White"]'], ['btn-text', 'select[aria-label="Font"]'], ['btn-focus', 'select[aria-label="Border thickness"]']]) {
+    for (const [id, control] of [['btn-highlight', '[aria-label="Highlight color: White"]'], ['btn-marker', '[aria-label="Numbers color: White"]'], ['btn-text', 'select[aria-label="Font"]'], ['btn-focus', 'input[type="range"][aria-label="Border thickness"]']]) {
       const trigger = doc.getElementById(id);
       trigger.click();
       await wait(60);
@@ -2967,17 +2979,21 @@ async function testContextBarA11y() {
     // Swatch path: keyboard focus survives the rebuild its own activation causes.
     doc.getElementById('btn-highlight').click();
     await waitForLayout();
-    const swatch = popover.querySelector('.color-swatch[aria-pressed="false"]') ?? popover.querySelector('.color-swatch');
+    popover.querySelector('.color-trigger')?.click();
+    await waitForLayout();
+    const swatch = popover.querySelector('.color-palette:not([hidden]) .color-swatch[aria-pressed="false"]');
     if (!swatch) problems.push('no Highlight swatch for the focus-preservation check');
     else {
       const swatchName = swatch.getAttribute('aria-label');
+      const colorLabel = swatchName.split(': ').pop();
       swatch.focus();
+      if (doc.activeElement !== swatch) problems.push('an open palette swatch could not take keyboard focus');
       swatch.click();
       await waitForLayout();
       if (popover.hidden) problems.push('swatch activation closed the context bar');
       if (doc.activeElement === doc.body) problems.push('swatch activation dropped focus to body');
       if (!popover.contains(doc.activeElement)) problems.push('swatch activation moved focus outside the context bar');
-      if (doc.activeElement?.getAttribute?.('aria-label') !== swatchName) problems.push('focus did not return to the same swatch after rebuild');
+      if (!doc.activeElement?.classList?.contains('color-trigger') || doc.activeElement.getAttribute('aria-label') !== `Highlight color, ${colorLabel}`) problems.push('focus did not return to the same color control (showing the chosen color) after rebuild');
     }
 
     // Select path: changing a dropdown keeps focus on the replacement select.
@@ -3166,7 +3182,7 @@ async function testStage7ShapesAndInteractions() {
     await sleep(20);
     const ellipseGreen = [...doc.querySelectorAll('.color-swatch')].find((button) => button.getAttribute('aria-label') === 'Stroke color: Green');
     const ellipseFill = doc.querySelector('select[aria-label="Fill"]');
-    const ellipseWidth = doc.querySelector('select[aria-label="Stroke width"]');
+    const ellipseWidth = doc.querySelector('input[type="range"][aria-label="Stroke width"]');
     ellipseGreen?.click();
     if (ellipseFill) { ellipseFill.value = 'solid'; ellipseFill.dispatchEvent(new win.Event('change', { bubbles: true })); }
     const ellipseYellow = [...doc.querySelectorAll('.color-swatch')].find((button) => button.getAttribute('aria-label') === 'Fill color: Yellow');
@@ -3208,14 +3224,14 @@ async function testStage7ShapesAndInteractions() {
     doc.getElementById('btn-line').click();
     await sleep(30);
     const linePopover = doc.getElementById('options-popover');
-    if (doc.getElementById('btn-line').getAttribute('aria-checked') !== 'true' || linePopover.querySelector('select[aria-label="Fill"]') || !linePopover.querySelector('select[aria-label="Thickness"]')) problems.push('Line did not show only color/thickness controls');
+    if (doc.getElementById('btn-line').getAttribute('aria-checked') !== 'true' || linePopover.querySelector('select[aria-label="Fill"]') || !linePopover.querySelector('input[type="range"][aria-label="Thickness"]')) problems.push('Line did not show only color/thickness controls');
     drag(overlay, point(0.52, 0.50), point(0.82, 0.70), 111);
     await sleep(50);
     let line = doc.querySelector('.annotation-line:not(.is-draft)');
     if (!line || overlay.dataset.tool !== 'select') problems.push('Line did not create/select and return to Select');
     const lineCount = doc.querySelectorAll('.annotation-line:not(.is-draft)').length;
     const lineBlue = [...doc.querySelectorAll('.color-swatch')].find((button) => button.getAttribute('aria-label') === 'Line color: Blue');
-    const lineWidth = doc.querySelector('select[aria-label="Thickness"]');
+    const lineWidth = doc.querySelector('input[type="range"][aria-label="Thickness"]');
     lineBlue?.click();
     if (lineWidth) { lineWidth.value = '6'; lineWidth.dispatchEvent(new win.Event('change', { bubbles: true })); }
     await sleep(30);
@@ -3654,7 +3670,7 @@ async function testStage11FocusZoom() {
     doc.getElementById('btn-focus').click();
     await sleep(25);
     if (overlay.dataset.tool !== 'focus-zoom') problems.push('Focus Zoom tool did not activate');
-    const thickness = doc.querySelector('#options-popover select[aria-label="Border thickness"]');
+    const thickness = doc.querySelector('#options-popover input[type="range"][aria-label="Border thickness"]');
     if (!thickness) problems.push('Focus Zoom popover is missing border thickness control');
     const dragStartViewport = point(0.20, 0.20);
     const dragEndViewport = point(0.32, 0.30);
@@ -4503,6 +4519,418 @@ async function testTextEditorKeyboardAndCrop() {
     doc.getElementById('btn-reset-crop').click();
     await sleep(40);
     if (doc.querySelectorAll('.annotation-text').length !== 1) problems.push('Reset Crop did not restore the source Text excluded by Crop');
+    record(name, problems.length === 0, problems.join('; '));
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}`);
+  } finally {
+    iframe?.remove();
+    if (tab) await cleanupTab(tab);
+  }
+}
+
+// Text resize slice: corner handles scale font size and box around the
+// anchored opposite corner; left/right rewrap; there are no top/bottom handles.
+// The release must keep the live result (regression: a right/bottom-edge resize
+// left x/y unchanged and history dedupe discarded it, snapping the box back),
+// Escape cancels, and press-release without movement is a no-op.
+async function testTextResizeHandles() {
+  const name = 'preview: Text resize corners scale, sides rewrap, release keeps result, Escape/no-op add no history';
+  let tab;
+  let iframe;
+  try {
+    const captured = await captureFixture('visible', 'short.html');
+    tab = captured.tab;
+    if (!captured.done.ok) { record(name, false, `capture failed: ${captured.done.code}`); return; }
+    iframe = document.createElement('iframe');
+    iframe.src = chrome.runtime.getURL('src/preview/preview.html') + `?id=${encodeURIComponent(captured.done.captureId)}`;
+    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:900px;height:640px;border:0;z-index:9999';
+    document.body.appendChild(iframe);
+    const deadline = Date.now() + 15000;
+    let ready = null;
+    while (Date.now() < deadline && !ready) { await sleep(100); ready = probePreview(iframe); }
+    if (ready?.state !== 'rendered') { record(name, false, `preview did not render: ${ready?.text ?? 'stuck'}`); return; }
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+    const overlay = doc.getElementById('editor-overlay');
+    const pointer = (target, type, point, pointerId) => target.dispatchEvent(new win.PointerEvent(type, { bubbles: true, cancelable: true, clientX: point.x, clientY: point.y, pointerId, button: 0 }));
+    const key = (target, value, options = {}) => target.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: value, ...options }));
+    const problems = [];
+    const shotEl = doc.getElementById('shot');
+    const zoom = () => shotEl.getBoundingClientRect().width / shotEl.naturalWidth;
+    const geom = () => {
+      const el = doc.querySelector('.annotation-text');
+      if (!el) return null;
+      const z = zoom();
+      return { w: parseFloat(el.style.width) / z, h: parseFloat(el.style.height) / z, x: (parseFloat(el.style.left) + 6) / z, y: (parseFloat(el.style.top) + 4) / z, f: parseFloat(el.style.fontSize) / z };
+    };
+    const same = (a, b) => Boolean(a && b) && ['w', 'h', 'x', 'y', 'f'].every((k) => Math.abs(a[k] - b[k]) < 0.6);
+    const handle = (side) => {
+      const h = doc.querySelector(`.annotation-text [data-text-handle="${side}"]`);
+      if (!h) return null;
+      const r = h.getBoundingClientRect();
+      return { el: h, x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    };
+    let pid = 200;
+    const drag = async (side, dx, dy, { cancel = false } = {}) => {
+      const h = handle(side);
+      if (!h) return null;
+      const id = ++pid;
+      pointer(h.el, 'pointerdown', h, id);
+      pointer(overlay, 'pointermove', { x: h.x + dx / 2, y: h.y + dy / 2 }, id);
+      pointer(overlay, 'pointermove', { x: h.x + dx, y: h.y + dy }, id);
+      const live = geom();
+      if (cancel) key(doc, 'Escape');
+      pointer(overlay, 'pointerup', { x: h.x + dx, y: h.y + dy }, id);
+      await sleep(40);
+      return { live, after: geom() };
+    };
+
+    const stage = shotEl.getBoundingClientRect();
+    doc.getElementById('btn-text').click();
+    const createAt = { x: stage.left + stage.width * 0.2, y: stage.top + stage.height * 0.2 };
+    pointer(overlay, 'pointerdown', createAt, 90);
+    pointer(overlay, 'pointerup', createAt, 90);
+    await sleep(30);
+    const editor = doc.getElementById('text-editor');
+    editor.value = 'Resize me please';
+    editor.dispatchEvent(new win.Event('input', { bubbles: true }));
+    key(editor, 'Enter', { ctrlKey: true });
+    await sleep(40);
+    const el = doc.querySelector('.annotation-text');
+    const r0 = el.getBoundingClientRect();
+    pointer(el, 'pointerdown', { x: r0.left + 12, y: r0.top + 8 }, 91);
+    pointer(el, 'pointerup', { x: r0.left + 12, y: r0.top + 8 }, 91);
+    await sleep(650); // selection reveals the context bar; let Fit settle
+    const sides = [...doc.querySelectorAll('.annotation-text [data-text-handle]')].map((h) => h.dataset.textHandle).sort().join(',');
+    if (sides !== 'bottom-left,bottom-right,left,right,top-left,top-right') problems.push(`unexpected Text handles: ${sides}`);
+
+    const g0 = geom();
+    const corner = await drag('bottom-right', 60, 20);
+    if (!corner || !(corner.after.f > g0.f) || !same(corner.live, corner.after) || Math.abs(corner.after.x - g0.x) > 0.6 || Math.abs(corner.after.y - g0.y) > 0.6) {
+      problems.push(`bottom-right did not scale with a fixed anchor and keep the live result: ${JSON.stringify({ g0, corner })}`);
+    }
+    const g1 = geom();
+    const right = await drag('right', 50, 0);
+    if (!right || !(right.after.w > g1.w) || Math.abs(right.after.f - g1.f) > 0.01 || !same(right.live, right.after)) {
+      problems.push(`right handle snapped back or changed font size: ${JSON.stringify({ g1, right })}`);
+    }
+    const g2 = geom();
+    const fontSelect = doc.querySelector('select[aria-label="Font size"]');
+    if (fontSelect && Number(fontSelect.value) !== Math.round(g2.f)) problems.push(`Font size control shows ${fontSelect.value}, document has ${Math.round(g2.f)}`);
+    const topLeft = await drag('top-left', -40, -14);
+    const tl = topLeft?.after;
+    if (!tl || !(tl.f > g2.f) || Math.abs((tl.x + tl.w) - (g2.x + g2.w)) > 1 || Math.abs((tl.y + tl.h) - (g2.y + g2.h)) > 1) problems.push(`top-left did not anchor the bottom-right corner: ${JSON.stringify({ g2, tl })}`);
+    const g3 = geom();
+    const cancelled = await drag('bottom-right', 70, 25, { cancel: true });
+    if (!cancelled || !(cancelled.live.f > g3.f) || !same(cancelled.after, g3)) problems.push(`Escape did not cancel the live resize: ${JSON.stringify({ g3, cancelled })}`);
+    const pressed = await drag('bottom-right', 0, 0);
+    if (!pressed || !same(pressed.after, g3)) problems.push(`press-release without movement changed the Text: ${JSON.stringify({ g3, pressed })}`);
+    // Neither the cancelled nor the no-op gesture may add history: one Undo
+    // returns to the pre-top-left state, a second to the pre-right state.
+    key(doc, 'z', { ctrlKey: true }); await sleep(30);
+    if (!same(geom(), g2)) problems.push(`first Undo did not revert only the top-left resize: ${JSON.stringify({ expected: g2, got: geom() })}`);
+    key(doc, 'z', { ctrlKey: true }); await sleep(30);
+    if (!same(geom(), g1)) problems.push('second Undo did not revert the right-edge resize (snap-back regression)');
+    key(doc, 'y', { ctrlKey: true }); key(doc, 'y', { ctrlKey: true }); await sleep(30);
+    if (!same(geom(), g3)) problems.push('Redo did not restore both resizes');
+
+    // Boundary access: pin the Text to the image's top-left corner (the move
+    // clamps); every handle must stay inside the clipping stage and be the
+    // element real hit-testing returns at its center.
+    {
+      const body = doc.querySelector('.annotation-text');
+      const b = body.getBoundingClientRect();
+      const grab = { x: b.left + 14, y: b.top + 8 };
+      pointer(body, 'pointerdown', grab, 260);
+      pointer(overlay, 'pointermove', { x: grab.x - 6, y: grab.y - 6 }, 260);
+      pointer(overlay, 'pointermove', { x: grab.x - 4000, y: grab.y - 4000 }, 260);
+      pointer(overlay, 'pointerup', { x: grab.x - 4000, y: grab.y - 4000 }, 260);
+      await sleep(60);
+      const pinned = geom();
+      if (!pinned || Math.abs(pinned.x) > 0.6 || Math.abs(pinned.y) > 0.6) problems.push(`Text did not pin to the image corner: ${JSON.stringify(pinned)}`);
+      const stageRect = doc.getElementById('editor-stage').getBoundingClientRect();
+      for (const side of ['top-left', 'top-right', 'right', 'bottom-right', 'bottom-left', 'left']) {
+        const h = doc.querySelector(`.annotation-text [data-text-handle="${side}"]`);
+        const r = h?.getBoundingClientRect();
+        const inside = r && r.left >= stageRect.left - 0.5 && r.top >= stageRect.top - 0.5 && r.right <= stageRect.right + 0.5 && r.bottom <= stageRect.bottom + 0.5;
+        const hit = r ? doc.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null;
+        if (!inside || hit !== h) problems.push(`${side} handle at the image corner is not reachable (inside stage: ${Boolean(inside)}, hit: ${hit?.className ?? 'none'})`);
+      }
+      // An inset handle still anchors on the exact geometric corner.
+      const before = geom();
+      const tl = await drag('top-left', 30, 10);
+      if (!tl || !(tl.after.f < before.f) || Math.abs((tl.after.x + tl.after.w) - (before.x + before.w)) > 1) problems.push(`inset top-left handle did not shrink about the bottom-right anchor: ${JSON.stringify({ before, tl })}`);
+    }
+
+    let exportedUrl = null;
+    const anchorPrototype = win.HTMLAnchorElement.prototype;
+    const originalClick = anchorPrototype.click;
+    anchorPrototype.click = function captureExport() { exportedUrl = this.href; };
+    try { downloadPngViaExportMenu(doc); } finally { anchorPrototype.click = originalClick; }
+    if (!exportedUrl) problems.push('resized Text document did not export');
+    record(name, problems.length === 0, problems.join('; '));
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}`);
+  } finally {
+    iframe?.remove();
+    if (tab) await cleanupTab(tab);
+  }
+}
+
+// Exact long-word reproduction (owner/Codex): 40 x "A", 32px, box 80x40, 100%
+// zoom. The inline editor used to show only the last character
+// (clientHeight 48, scrollHeight 568, scrollTop 520). Saved layout/export are
+// unchanged; the editor's own height must show every line it renders.
+async function testTextLongWordEditing() {
+  const name = 'preview: long unbroken Text stays fully visible in the inline editor (exact 40xA reproduction)';
+  const problems = [];
+  let iframe;
+  try {
+    const docs = await import('../preview/editor-document.js');
+    const { generateThumbnail } = await import('../guide/thumbnails.js');
+    let seeded = null;
+    await withProbeStore(async (store) => {
+      const guide = await store.createGuide({ title: 'Long word regression' });
+      const paint = document.createElement('canvas');
+      paint.width = 600; paint.height = 700;
+      const g = paint.getContext('2d'); g.fillStyle = '#f5f0e6'; g.fillRect(0, 0, 600, 700);
+      let doc = docs.createEditorDocument({ imageWidth: 600, imageHeight: 700 });
+      doc = docs.withAddedAnnotation(doc, docs.createTextAnnotation({ id: 'long-word', x: 40, y: 40, width: 80, height: 40, text: 'A'.repeat(40), style: { fontSize: 32 } }, doc));
+      const result = await seedStepFixture(generateThumbnail, store, guide.id, { doc, paint, title: 'Long word' }, guide.revision);
+      seeded = { guideId: guide.id, stepId: result.step.id };
+    });
+    iframe = document.createElement('iframe');
+    iframe.src = chrome.runtime.getURL('src/preview/preview.html') + `?guide=${seeded.guideId}&step=${seeded.stepId}`;
+    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:1000px;height:900px;border:0;z-index:9999';
+    document.body.appendChild(iframe);
+    const ready = await pollFor(() => {
+      try { return Boolean(iframe.contentDocument.querySelector('[data-annotation-id="long-word"]') && iframe.contentDocument.getElementById('shot').naturalWidth); } catch { return false; }
+    }, 15000);
+    if (!ready) { record(name, false, 'saved-step editor did not render the fixture'); return; }
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+    doc.getElementById('zoom-full').click();
+    await sleep(150);
+    const text = doc.querySelector('[data-annotation-id="long-word"]');
+    const r = text.getBoundingClientRect();
+    const at = { x: r.left + 8, y: r.top + 8 };
+    text.dispatchEvent(new win.PointerEvent('pointerdown', { bubbles: true, cancelable: true, clientX: at.x, clientY: at.y, pointerId: 301, button: 0 }));
+    text.dispatchEvent(new win.PointerEvent('pointerup', { bubbles: true, cancelable: true, clientX: at.x, clientY: at.y, pointerId: 301, button: 0 }));
+    await sleep(650);
+    doc.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Enter' }));
+    await sleep(120);
+    const editor = doc.getElementById('text-editor');
+    if (editor.hidden || editor.value !== 'A'.repeat(40)) problems.push('inline editor did not open on the long-word Text');
+    if (editor.scrollHeight > editor.clientHeight + 1 || editor.scrollTop !== 0) problems.push(`editor hides text: clientHeight ${editor.clientHeight}, scrollHeight ${editor.scrollHeight}, scrollTop ${editor.scrollTop}`);
+    editor.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }));
+    await sleep(80);
+    const committed = doc.querySelector('[data-annotation-id="long-word"]');
+    if (!committed || committed.textContent !== 'A'.repeat(40)) problems.push('Escape did not restore the unchanged Text');
+    record(name, problems.length === 0, problems.join('; '), `editor ${editor.clientHeight}/${editor.scrollHeight}`);
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}`);
+  } finally {
+    iframe?.remove();
+  }
+}
+
+// Multi-selection (Select tool): marquee replaces, Shift/Ctrl-click toggles,
+// group move is one Undo step, Escape cancels, Delete removes all selected in
+// one step. Real-pointer coverage lives in the agent CDP verification; this
+// pins the editor wiring with dispatched events.
+async function testEditorMultiSelection() {
+  const name = 'preview: Select tool marquee, modifier toggles, group move/delete as one Undo step';
+  let tab;
+  let iframe;
+  try {
+    const captured = await captureFixture('visible', 'short.html');
+    tab = captured.tab;
+    if (!captured.done.ok) { record(name, false, `capture failed: ${captured.done.code}`); return; }
+    iframe = document.createElement('iframe');
+    iframe.src = chrome.runtime.getURL('src/preview/preview.html') + `?id=${encodeURIComponent(captured.done.captureId)}`;
+    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:1000px;height:760px;border:0;z-index:9999';
+    document.body.appendChild(iframe);
+    const deadline = Date.now() + 15000;
+    let ready = null;
+    while (Date.now() < deadline && !ready) { await sleep(100); ready = probePreview(iframe); }
+    if (ready?.state !== 'rendered') { record(name, false, `preview did not render: ${ready?.text ?? 'stuck'}`); return; }
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+    const overlay = doc.getElementById('editor-overlay');
+    const problems = [];
+    doc.getElementById('zoom-full').click();
+    doc.getElementById('zoom-out').click(); // constant custom zoom: selection never rescales the stage
+    await sleep(150);
+    let pid = 400;
+    const pointer = (target, type, p, id, mods = {}) => target.dispatchEvent(new win.PointerEvent(type, { bubbles: true, cancelable: true, clientX: p.x, clientY: p.y, pointerId: id, button: 0, ...mods }));
+    const drag = (target, a, b, mods = {}, { cancel = false } = {}) => {
+      const id = ++pid;
+      pointer(target, 'pointerdown', a, id, mods);
+      pointer(overlay, 'pointermove', { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, id, mods);
+      pointer(overlay, 'pointermove', b, id, mods);
+      if (cancel) doc.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }));
+      pointer(overlay, 'pointerup', b, id, mods);
+    };
+    const shot = () => doc.getElementById('shot').getBoundingClientRect();
+    const at = (fx, fy) => ({ x: shot().left + shot().width * fx, y: shot().top + shot().height * fy });
+    for (const fx of [0.1, 0.3, 0.6]) {
+      doc.getElementById('btn-rectangle').click();
+      drag(overlay, at(fx, 0.2), at(fx + 0.12, 0.4));
+      await sleep(30);
+    }
+    const rects = () => [...doc.querySelectorAll('.annotation-rectangle:not(.is-draft)')];
+    if (rects().length !== 3) problems.push(`expected 3 rectangles, got ${rects().length}`);
+    const geometry = () => rects().map((e) => ({ id: e.dataset.annotationId, left: e.getBoundingClientRect().left, top: e.getBoundingClientRect().top }));
+    const count = () => doc.getElementById('options-context').textContent;
+    const group = () => rects().filter((e) => e.classList.contains('is-group-selected')).map((e) => e.dataset.annotationId);
+    doc.getElementById('btn-marquee').click();
+    await sleep(30);
+    if (doc.getElementById('btn-marquee').getAttribute('aria-pressed') !== 'true') problems.push('Select tool did not become active');
+    drag(overlay, at(0.05, 0.1), at(0.5, 0.5));
+    await sleep(40);
+    if (group().length !== 2 || !count().startsWith('2 objects selected') || doc.getElementById('options-popover').hidden) problems.push(`marquee: group ${group().length}, "${count()}"`);
+    if (doc.querySelectorAll('[data-annotation-handle]').length) problems.push('handles shown for a multi-selection');
+    const third = rects().find((e) => !e.classList.contains('is-group-selected'));
+    const tr = third.getBoundingClientRect();
+    const before = geometry();
+    drag(third, { x: tr.left + 2, y: tr.top + tr.height / 2 }, { x: tr.left + 40, y: tr.top + 40 }, { shiftKey: true });
+    await sleep(40);
+    if (group().length !== 3) problems.push('Shift-click did not add the third rectangle');
+    if (JSON.stringify(geometry()) !== JSON.stringify(before)) problems.push('a modifier click with movement dragged an annotation');
+    const first = rects()[0];
+    const fr = first.getBoundingClientRect();
+    drag(first, { x: fr.left + 2, y: fr.top + fr.height / 2 }, { x: fr.left + 2, y: fr.top + fr.height / 2 }, { ctrlKey: true });
+    await sleep(40);
+    if (group().length !== 2 || group().includes(first.dataset.annotationId)) problems.push('Ctrl-click did not remove the first rectangle');
+    // Group move from a selected member: one Undo step, relative positions kept.
+    const member = rects().find((e) => e.classList.contains('is-group-selected'));
+    const mr = member.getBoundingClientRect();
+    const g0 = geometry();
+    drag(member, { x: mr.left + 2, y: mr.top + mr.height / 2 }, { x: mr.left + 52, y: mr.top + mr.height / 2 + 30 });
+    await sleep(40);
+    const g1 = geometry();
+    const moved = g1.map((r, i) => ({ id: r.id, dx: Math.round(r.left - g0[i].left), dy: Math.round(r.top - g0[i].top) }));
+    const movedMembers = moved.filter((m) => group().includes(m.id));
+    if (movedMembers.length !== 2 || movedMembers.some((m) => m.dx !== 50 || m.dy !== 30) || moved.find((m) => !group().includes(m.id)).dx !== 0) problems.push(`group move: ${JSON.stringify(moved)}`);
+    doc.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'z', ctrlKey: true }));
+    await sleep(40);
+    if (JSON.stringify(geometry()) !== JSON.stringify(g0)) problems.push('one Undo did not revert the whole group move');
+    doc.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'y', ctrlKey: true }));
+    await sleep(40);
+    if (JSON.stringify(geometry()) !== JSON.stringify(g1)) problems.push('Redo did not re-apply the group move');
+    // Escape during a group drag cancels without history.
+    const m2 = rects().find((e) => e.classList.contains('is-group-selected')).getBoundingClientRect();
+    drag(rects().find((e) => e.classList.contains('is-group-selected')), { x: m2.left + 2, y: m2.top + m2.height / 2 }, { x: m2.left + 90, y: m2.top + 90 }, {}, { cancel: true });
+    await sleep(40);
+    if (JSON.stringify(geometry()) !== JSON.stringify(g1)) problems.push('Escape did not cancel the group drag');
+    if (group().length !== 2) problems.push('selection lost after the cancelled drag');
+    // Delete removes both in one Undo step.
+    doc.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Delete' }));
+    await sleep(40);
+    if (rects().length !== 1) problems.push(`Delete left ${rects().length} rectangles`);
+    doc.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'z', ctrlKey: true }));
+    await sleep(40);
+    if (rects().length !== 3 || JSON.stringify(geometry()) !== JSON.stringify(g1)) problems.push('one Undo did not restore both deleted rectangles');
+    // Click empty space clears; Move keeps single-object behavior.
+    drag(overlay, at(0.95, 0.95), at(0.95, 0.95));
+    await sleep(40);
+    if (group().length || doc.querySelector('.annotation-rectangle.is-selected')) problems.push('clicking empty space did not clear the selection');
+    record(name, problems.length === 0, problems.join('; '));
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}`);
+  } finally {
+    iframe?.remove();
+    if (tab) await cleanupTab(tab);
+  }
+}
+
+// Color palette + thickness slider: anchored 32-swatch palette with a marked
+// selection, selected-object recolor, slider live preview -> one Undo step on
+// release, Escape cancel with no history, and palette Escape focus return.
+// Real-pointer and keyboard-repeat coverage lives in the agent CDP suite.
+async function testEditorStyleControls() {
+  const name = 'preview: color palette + thickness slider (preview, one Undo step, cancel, focus)';
+  let tab;
+  let iframe;
+  try {
+    const captured = await captureFixture('visible', 'short.html');
+    tab = captured.tab;
+    if (!captured.done.ok) { record(name, false, `capture failed: ${captured.done.code}`); return; }
+    iframe = document.createElement('iframe');
+    iframe.src = chrome.runtime.getURL('src/preview/preview.html') + `?id=${encodeURIComponent(captured.done.captureId)}`;
+    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:1000px;height:760px;border:0;z-index:9999';
+    document.body.appendChild(iframe);
+    const deadline = Date.now() + 15000;
+    let ready = null;
+    while (Date.now() < deadline && !ready) { await sleep(100); ready = probePreview(iframe); }
+    if (ready?.state !== 'rendered') { record(name, false, `preview did not render: ${ready?.text ?? 'stuck'}`); return; }
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+    const overlay = doc.getElementById('editor-overlay');
+    const problems = [];
+    const pointer = (target, type, p, id) => target.dispatchEvent(new win.PointerEvent(type, { bubbles: true, cancelable: true, clientX: p.x, clientY: p.y, pointerId: id, button: 0 }));
+    const shot = () => doc.getElementById('shot').getBoundingClientRect();
+    const at = (fx, fy) => ({ x: shot().left + shot().width * fx, y: shot().top + shot().height * fy });
+    const arrowWidth = () => Number(doc.querySelector('.annotation-arrow:not(.is-draft) svg line:not([stroke="transparent"])')?.getAttribute('stroke-width'));
+    const arrowColor = () => doc.querySelector('.annotation-arrow:not(.is-draft) svg line:not([stroke="transparent"])')?.getAttribute('stroke');
+    const slider = () => doc.querySelector('#property-controls input[type="range"][aria-label="Thickness"]');
+    const trigger = () => doc.querySelector('#property-controls .color-trigger');
+    doc.getElementById('btn-arrow').click();
+    await sleep(30);
+    pointer(overlay, 'pointerdown', at(0.2, 0.3), 501);
+    pointer(overlay, 'pointermove', at(0.3, 0.4), 501);
+    pointer(overlay, 'pointermove', at(0.4, 0.5), 501);
+    pointer(overlay, 'pointerup', at(0.4, 0.5), 501);
+    await sleep(40);
+    if (!/Arrow selected/.test(doc.getElementById('options-context').textContent) || !slider() || !trigger()) { record(name, false, 'created Arrow did not expose the palette trigger and thickness slider'); return; }
+    if (doc.querySelector('#property-controls select[aria-label="Thickness"]')) problems.push('the thickness dropdown was not replaced');
+    // Palette: open from the trigger; 32 swatches incl. the eight originals; one marked.
+    trigger().click();
+    await sleep(20);
+    const panel = trigger().parentElement.querySelector('.color-palette');
+    const swatches = [...panel.querySelectorAll('.color-swatch')];
+    if (panel.hidden || swatches.length !== 32) problems.push(`palette did not open with 32 swatches (${swatches.length})`);
+    if (swatches.filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.getAttribute('aria-label')).join() !== 'Arrow color: Red') problems.push('palette did not mark the current color (Red)');
+    if (doc.activeElement?.getAttribute('aria-label') !== 'Arrow color: Red') problems.push('opening the palette did not focus the selected swatch');
+    doc.activeElement.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }));
+    await sleep(20);
+    if (!panel.hidden || doc.activeElement !== trigger() || doc.getElementById('options-popover').hidden) problems.push('palette Escape did not close only the palette and refocus its trigger');
+    trigger().click();
+    await sleep(20);
+    trigger().parentElement.querySelector('.color-swatch[aria-label="Arrow color: Navy"]').click();
+    await sleep(40);
+    if (arrowColor() !== '#1e3a8a' || trigger().getAttribute('aria-label') !== 'Arrow color, Navy') problems.push(`selected Arrow was not recolored to Navy (${arrowColor()})`);
+    const undoOnce = async () => { doc.getElementById('btn-undo').click(); await sleep(30); };
+    const redoOnce = async () => { doc.getElementById('btn-redo').click(); await sleep(30); };
+    // Slider gesture: live preview, one Undo step on release.
+    const r = slider().getBoundingClientRect();
+    const grip = { x: r.left + 10, y: r.top + r.height / 2 };
+    pointer(slider(), 'pointerdown', grip, 502);
+    const live = slider();
+    for (const value of [9, 14, 20]) { live.value = String(value); live.dispatchEvent(new win.Event('input', { bubbles: true })); }
+    if (arrowWidth() !== 20 || slider() !== live) problems.push(`live preview did not show 20px without rebuilding the slider (width ${arrowWidth()})`);
+    live.dispatchEvent(new win.Event('change', { bubbles: true }));
+    pointer(live, 'pointerup', grip, 502);
+    await sleep(40);
+    if (arrowWidth() !== 20) problems.push('release did not keep the previewed 20px');
+    await undoOnce();
+    if (arrowWidth() !== 4) problems.push(`one Undo did not restore 4px (got ${arrowWidth()})`);
+    if (arrowColor() !== '#1e3a8a') problems.push('the slider gesture took more than one Undo step');
+    await redoOnce();
+    if (arrowWidth() !== 20) problems.push('Redo did not re-apply 20px');
+    // Escape cancels a live gesture: original restored, no history.
+    pointer(slider(), 'pointerdown', grip, 503);
+    const cancelled = slider();
+    cancelled.value = '28';
+    cancelled.dispatchEvent(new win.Event('input', { bubbles: true }));
+    if (arrowWidth() !== 28) problems.push('second gesture did not preview 28px');
+    cancelled.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }));
+    pointer(cancelled, 'pointerup', grip, 503);
+    await sleep(40);
+    if (arrowWidth() !== 20 || Number(slider().value) !== 20) problems.push(`Escape did not restore 20px (width ${arrowWidth()}, slider ${slider().value})`);
+    if (doc.getElementById('options-popover').hidden) problems.push('Escape during an adjustment closed the context bar');
+    await undoOnce();
+    if (arrowWidth() !== 4) problems.push('a cancelled gesture added an Undo step');
     record(name, problems.length === 0, problems.join('; '));
   } catch (err) {
     record(name, false, `exception: ${err?.message ?? err}`);
@@ -9853,6 +10281,10 @@ async function main() {
     ['stage5 text core', testTextEditorCoreWorkflow],
     ['stage5 text keyboard', testTextEditorKeyboardAndCrop],
     ['stage5 tall text', testTallTextEditorScroll],
+    ['stage5 text resize', testTextResizeHandles],
+    ['stage5 text long word', testTextLongWordEditing],
+    ['editor multi-select', testEditorMultiSelection],
+    ['editor style controls', testEditorStyleControls],
     ['preview stale id', testPreviewStaleId],
     ['service-worker restart', testServiceWorkerRestartHandoff],
     ['guide store idb', testGuideStoreIdb],
@@ -9922,6 +10354,12 @@ async function main() {
   } else if (FOCUS === 'rect') {
     // Diagnostic isolation: run the scenario that stalls in the full suite.
     scenarios = FULL_SCENARIOS.filter(([label]) => label === 'rectangle editor' || label === 'tall rectangle scroll');
+  } else if (FOCUS === 'text') {
+    scenarios = FULL_SCENARIOS.filter(([label]) => label.startsWith('stage5 ') && label.includes('text'));
+  } else if (FOCUS === 'multi-select') {
+    scenarios = FULL_SCENARIOS.filter(([label]) => label === 'editor multi-select');
+  } else if (FOCUS === 'style-controls') {
+    scenarios = FULL_SCENARIOS.filter(([label]) => label === 'editor style controls');
   } else if (FOCUS === 'jpeg') {
     // M-EXP1 Slice B: JPEG encode-core proofs without the full inventory.
     scenarios = FULL_SCENARIOS.filter(([label]) => label === 'jpeg core');

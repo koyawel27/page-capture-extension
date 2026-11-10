@@ -127,6 +127,21 @@ existing Tall tokens as the baseline; logo/icon selection remains unresolved.
   including the disclosed short-Step scrolling tradeoff, owner-accepted
   2026-11-07. Next: owner-observed usability improvements; scope to be defined
 
+## Editor usability checkpoint — owner-accepted (2026-11-10)
+
+- [x] Text resizing, preview/editor alignment, and reachable boundary handles (D059)
+- [x] Long-word editing reachability and multi-selection move/delete (D060)
+- [x] Expanded color palette, 1–32px thickness controls, and options-bar spacing (D061)
+
+Text and multi-selection were owner-accepted on 2026-11-08; color/thickness
+controls and spacing on 2026-11-10. This does not close the entire branding
+milestone or establish release readiness.
+
+Next owner-directed work: Fable 5.2 product planning and an isolated interactive
+mockup, with broader visual freedom. The accepted extension remains the
+functional reference. Review the proposal before integrating it; no release,
+version bump, or publication follows from this design exploration.
+
 ## Phase C — Capture reliability improvements
 
 - Capture Area is already delivered (Stage 9 / CAP-020 / CAP-021) — not future work

@@ -39,10 +39,14 @@ import {
   REDACT_ANNOTATION_TYPE,
   RECTANGLE_ANNOTATION_TYPE,
   RECTANGLE_FILL_MODES,
-  STROKE_WIDTHS,
+  isSupportedStrokeWidth,
+  MIN_STROKE_WIDTH,
+  MAX_STROKE_WIDTH,
   TEXT_ANNOTATION_TYPE,
   TEXT_FONT_FAMILIES,
-  TEXT_FONT_SIZES,
+  isSupportedTextFontSize,
+  MIN_TEXT_FONT_SIZE,
+  MAX_TEXT_FONT_SIZE,
   BLUR_ANNOTATION_TYPE,
   ARROW_ANNOTATION_TYPE,
   HIGHLIGHT_ANNOTATION_TYPE,
@@ -83,7 +87,6 @@ const ANNOTATION_KEYS = Object.freeze({
 });
 
 const COLOR_SET = new Set(ANNOTATION_COLOR_VALUES);
-const WIDTH_SET = new Set(STROKE_WIDTHS);
 
 function fail(detail, cause) {
   throw new GuideError(GUIDE_ERROR.INVALID_DOCUMENT, `stored editor document rejected: ${detail}`, { cause });
@@ -108,7 +111,7 @@ function canonicalColor(value, label) {
 }
 
 function canonicalWidth(value, label) {
-  if (!WIDTH_SET.has(value)) fail(`${label} ${JSON.stringify(value)} is not a canonical stroke width`);
+  if (!isSupportedStrokeWidth(value)) fail(`${label} ${JSON.stringify(value)} is not a canonical stroke width (integer ${MIN_STROKE_WIDTH}-${MAX_STROKE_WIDTH}px)`);
   return value;
 }
 
@@ -151,7 +154,7 @@ function strictValidateStyle(type, style) {
       return;
     case TEXT_ANNOTATION_TYPE:
       if (!TEXT_FONT_FAMILIES.includes(style.fontFamily)) fail(`text fontFamily ${JSON.stringify(style.fontFamily)} is not canonical`);
-      if (!TEXT_FONT_SIZES.includes(style.fontSize)) fail(`text fontSize ${JSON.stringify(style.fontSize)} is not canonical`);
+      if (!isSupportedTextFontSize(style.fontSize)) fail(`text fontSize ${JSON.stringify(style.fontSize)} is not canonical (integer ${MIN_TEXT_FONT_SIZE}-${MAX_TEXT_FONT_SIZE}px)`);
       if (style.lineHeight !== DEFAULT_TEXT_STYLE.lineHeight) fail('text lineHeight is not the fixed canonical value');
       if (style.fontWeight !== DEFAULT_TEXT_STYLE.fontWeight) fail('text fontWeight is not the fixed canonical value');
       canonicalColor(style.color, 'text color');

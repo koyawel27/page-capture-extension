@@ -23,11 +23,17 @@ function doc() {
 test('Stage 6 style canonicalization provides safe defaults and deterministic invalid fallback', () => {
   assert.deepEqual(normalizeAnnotationStyle('rectangle', {}), { strokeColor: '#ef4444', fillMode: 'none', fillColor: '#ef4444', strokeWidth: 4 });
   assert.deepEqual(normalizeAnnotationStyle('rectangle', { strokeColor: '#2563EB', fillMode: 'solid', fillColor: '#ffffff', strokeWidth: 8 }), { strokeColor: '#2563eb', fillMode: 'solid', fillColor: '#ffffff', strokeWidth: 8 });
-  assert.deepEqual(normalizeAnnotationStyle('rectangle', { strokeColor: 'pink', fillMode: 'gradient', strokeWidth: 3 }), { strokeColor: '#ef4444', fillMode: 'none', fillColor: '#ef4444', strokeWidth: 4 });
+  assert.deepEqual(normalizeAnnotationStyle('rectangle', { strokeColor: 'pink', fillMode: 'gradient', strokeWidth: 33 }), { strokeColor: '#ef4444', fillMode: 'none', fillColor: '#ef4444', strokeWidth: 4 });
+  assert.deepEqual(normalizeAnnotationStyle('rectangle', { strokeWidth: 2.5 }).strokeWidth, 4, 'fractional widths fall back');
+  assert.deepEqual(normalizeAnnotationStyle('rectangle', { strokeColor: '#5b21b6', strokeWidth: 1 }), { strokeColor: '#5b21b6', fillMode: 'none', fillColor: '#ef4444', strokeWidth: 1 }, 'range endpoint 1 and an expanded color are kept');
+  assert.deepEqual(normalizeAnnotationStyle('rectangle', { strokeWidth: 32 }).strokeWidth, 32, 'range endpoint 32 is kept');
   assert.deepEqual(normalizeAnnotationStyle('arrow', { color: '#8B5CF6', strokeWidth: 6 }), { color: '#8b5cf6', strokeWidth: 6 });
   assert.deepEqual(normalizeAnnotationStyle('highlight', { color: '#22c55e', opacity: 0.9 }), { color: '#22c55e', opacity: 0.36 });
   assert.deepEqual(normalizeAnnotationStyle('text', { fontFamily: 'Georgia', fontSize: 48, color: '#2563eb' }), { fontFamily: 'Georgia', fontSize: 48, lineHeight: 1.25, fontWeight: 600, color: '#2563eb' });
-  assert.deepEqual(normalizeAnnotationStyle('text', { fontFamily: 'Comic Sans MS', fontSize: 31, color: 'red' }), { fontFamily: 'Arial', fontSize: 32, lineHeight: 1.25, fontWeight: 600, color: '#111827' });
+  // Family/color keep their deterministic fallback; a non-preset integer size
+  // inside the supported range (e.g. from corner scaling) is stored exactly.
+  assert.deepEqual(normalizeAnnotationStyle('text', { fontFamily: 'Comic Sans MS', fontSize: 31, color: 'red' }), { fontFamily: 'Arial', fontSize: 31, lineHeight: 1.25, fontWeight: 600, color: '#111827' });
+  assert.throws(() => normalizeAnnotationStyle('text', { fontSize: 300 }), RangeError, 'an out-of-range size is never snapped to the default');
 });
 
 test('all existing annotation types store independent normalized Stage 6 styles', () => {

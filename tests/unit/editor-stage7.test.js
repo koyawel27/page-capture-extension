@@ -88,7 +88,8 @@ test('Stage 7 Ellipse reuses the source-pixel bounding-box model in every drag d
 test('Stage 7 Line and Ellipse styles/defaults are independent and canonical', () => {
   assert.deepEqual(normalizeAnnotationStyle(LINE_ANNOTATION_TYPE, { color: '#2563EB', strokeWidth: 6 }), { color: '#2563eb', strokeWidth: 6 });
   assert.deepEqual(normalizeAnnotationStyle(ELLIPSE_ANNOTATION_TYPE, { strokeColor: '#8B5CF6', fillMode: 'solid', fillColor: '#facc15', strokeWidth: 8 }), { strokeColor: '#8b5cf6', fillMode: 'solid', fillColor: '#facc15', strokeWidth: 8 });
-  assert.deepEqual(normalizeAnnotationStyle(LINE_ANNOTATION_TYPE, { color: 'pink', strokeWidth: 3 }), { ...DEFAULT_LINE_STYLE });
+  assert.deepEqual(normalizeAnnotationStyle(LINE_ANNOTATION_TYPE, { color: 'pink', strokeWidth: 0 }), { ...DEFAULT_LINE_STYLE });
+  assert.deepEqual(normalizeAnnotationStyle(LINE_ANNOTATION_TYPE, { color: '#1e3a8a', strokeWidth: 3 }), { color: '#1e3a8a', strokeWidth: 3 });
   assert.deepEqual(normalizeAnnotationStyle(ELLIPSE_ANNOTATION_TYPE, { fillMode: 'gradient' }), { ...DEFAULT_ELLIPSE_STYLE });
   const defaults = createToolDefaults();
   const lineDefaults = withToolDefault(defaults, LINE_ANNOTATION_TYPE, { color: '#2563eb', strokeWidth: 6 });

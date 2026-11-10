@@ -34,6 +34,18 @@ export function textBoxLayout(annotation, measure = fallbackMeasure) {
   return { lines, width: annotation.width, height: Math.max(annotation.style.fontSize, lines.length * annotation.style.fontSize * annotation.style.lineHeight) };
 }
 
+/**
+ * Integer height floor for a Text box. The document creator enforces the
+ * deterministic fallback layout; the live editor can additionally pass its
+ * native Canvas measure. Taking the larger of the two keeps a committed box
+ * from being re-grown by the creator after the editor has shown it.
+ */
+export function minimumTextBoxHeight(annotation, measure) {
+  const fallback = textBoxLayout(annotation).height;
+  const measured = measure ? textBoxLayout(annotation, measure).height : 0;
+  return Math.ceil(Math.max(fallback, measured));
+}
+
 function fittingCharacterCount(text, width, style, measure) {
   let count = 1;
   while (count < text.length && measure(text.slice(0, count + 1), style) <= width) count++;
