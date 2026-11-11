@@ -1,6 +1,89 @@
 # HANDOFF
 
-## Current status (2026-11-10): accepted editor usability checkpoint; next is Fable product planning and mockup exploration
+## Current status (2026-11-11): warm editor surfaces, Slice 1 owner-accepted for checkpoint
+
+Three evidence classes, kept separate. The owner reported PASS and requested
+a Git checkpoint on 2026-11-11. This is scoped acceptance of Slice 1 and does
+not establish release readiness or acceptance of later Workbench changes.
+
+**(a) Source implemented (CSS only, checkpointed with this entry):**
+`src/preview/preview.css` (editor chrome, mat, brass, blue selection, focus
+colors) and `src/shared/tokens.css` (additions only, new `--tall-wb-*`
+namespace; no existing token value changed). No HTML, JS, test, manifest,
+popup, or Guide file was edited. Charcoal chrome applies in light and dark;
+reading surfaces (message card, notices, saved-Step notice strip) follow
+`prefers-color-scheme`. Crop box/handles intentionally keep their pre-slice
+gold. Evidence and the full mapping: `design/slice-1-warm-editor/`.
+
+**(b) Automated/agent verification (headless Edge 157.0.4341.42, Windows 11,
+DPR 1):** unit 435/435; focused E2E (text, multi-select, context-bar, menus,
+export-ui, editor-shortcuts, responsive, privacy, focus, numbers,
+saved-step-edit, style-controls, ring, rect, jpeg) 35/35, no harness stall;
+PNG and JPEG 92/80/60 exports byte-identical (SHA-256) between `41cc9f8` and the
+restyled build on 5 light/dark documents, including annotated ones with Text,
+blur/pixelate/redact and Focus Zoom; 68 matched before/after editor screenshot
+pairs with identical layout rectangles and no overflow/clipping/overlap;
+popup and Guide (My Guides, Workspace, Preview) screenshots byte-identical.
+Details and computed interface-color contrast pairs are recorded in
+`design/slice-1-warm-editor/VERIFICATION.md`. These are worker-reported
+results; Codex did not re-run the tests or export comparison for this
+checkpoint. Codex reviewed the source diff and selected supplied screenshots.
+The dark Text-editing screenshot shows dark annotation text on a dark edit
+surface in both builds: a pre-existing readability limitation, excluded from
+the interface-color contrast claim and not fixed by this slice.
+
+**(c) Owner acceptance: PASS (2026-11-11).** The owner said "it's a pass" and
+requested this checkpoint. Browser, viewport, DPR and exact manual checks
+were not recorded. This does not close the disclosed follow-ups below.
+
+Not verified: DPR above 1, real headed Chrome, other browser versions, touch,
+the owner's runtime configuration; the saved-Step conflict notice was checked
+only as a script-forced state.
+
+Follow-ups (not done): Export and Save as Step / Save
+Step can both be brass primaries (saved-Step editing shows Export plus Save
+Step; the Guide chooser's disabled Add Step is also primary), so "one brass
+primary at rest" is not met there; the crop box still uses gold and should
+join the selection or brass system; Delete in the context bar is not red
+because `.btn` follows `.context-delete` in the cascade (same as before);
+the Guide chooser is styled as charcoal chrome, not a paper dialog. Crop
+colors and Delete styling can be addressed in CSS; the existing saved-Step
+visibility state also provides a CSS route for action hierarchy. These do
+not inherently require JS/DOM/layout changes. Track the pre-existing dark
+Text-editing readability issue separately, preserving annotation colors and
+export output.
+
+Next proposed slice: a small Sonnet implementation task for action hierarchy,
+Crop colors and Delete styling, followed by Fable review and owner acceptance.
+No follow-up source change is included in this checkpoint. The prototype and
+rendered screenshots remain untracked and are not part of this commit; the
+text verification report is included as worker evidence.
+
+## Historical decision brief (2026-11-11): Workbench direction and warm palette selected
+
+The owner selected **Warm Charcoal / Ivory / Brass** after reviewing the
+isolated Fable Workbench and palette explorations (D062). The design reference
+is `design/fable-product-exploration/`, especially `PALETTES.md` and
+`palettes.css`. The owner likes the Workbench layout and UX; implementation
+will proceed in reviewed slices, beginning with editor colors and surfaces.
+
+Application baseline remains `41cc9f835be46eed7104c86fb03e44e3b6290e65`
+on `brand/m-brand1-tall-identity`. No new application implementation or
+runtime validation accompanies this decision record. The prototype is
+untracked; its rendered evidence is not loaded-extension verification.
+
+Next Fable task: apply Charcoal chrome, the warm mat, Brass action/active-tool
+states, blue canvas selection, and surface-appropriate focus colors to the
+existing editor using CSS only. Keep the bottom dock, geometry, spacing,
+tool behavior, annotation colors, saved data, and export pixels unchanged.
+Shared tokens may be added, but existing popup/Guide appearance must not
+change incidentally. Layout moves, icons, overview, popup/Guide integration,
+and new interactions remain later slices. No commit, push, version bump,
+release, or change to either owner prompt file is authorized by this record.
+The implemented first slice will still require runtime evidence and owner
+acceptance; selecting the proposal does not establish either.
+
+## Historical checkpoint (2026-11-10): accepted editor usability baseline and exploration brief
 
 Branch: `brand/m-brand1-tall-identity`. This checkpoint includes the accepted
 Text resize/alignment and long-word editing fixes, multi-selection, expanded

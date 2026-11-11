@@ -828,3 +828,19 @@ Append-only; never edit or delete an entry (supersede with a new entry instead).
   (selected annotation by id, or the active tool's next-object default);
   Escape/pointercancel restore and add nothing; no-op gestures add nothing.
   Multi-selection stays count + Delete (no bulk styling).
+
+- **D062 — Workbench Direction; Warm Charcoal / Ivory / Brass Selected.**
+  On 2026-11-11 the owner selected the warm Charcoal palette following
+  review of Fable's isolated Workbench and palette explorations. Use
+  `design/fable-product-exploration/PALETTES.md` and `palettes.css` as the
+  visual reference: warm Charcoal chrome, Ivory reading surfaces, Brass
+  action accents, a warm neutral screenshot mat, blue canvas selection,
+  and surface-appropriate keyboard focus. The owner favors the Workbench
+  layout and UX; integration proceeds in slices, starting with editor
+  colors and surfaces in CSS while retaining the existing layout and
+  behavior. This supersedes earlier palette constraints only where an
+  authorized integration slice applies. Prototype-only capabilities,
+  shortcut changes, and the remaining product-plan decisions are not
+  automatically authorized. Screenshot pixels, annotation colors, data
+  contracts, and export behavior stay intact. Proposal selection is not
+  implementation acceptance, runtime verification, or release readiness.

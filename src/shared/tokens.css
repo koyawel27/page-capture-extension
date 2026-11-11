@@ -140,3 +140,71 @@
        inherit the light values above. */
   }
 }
+
+/* ---- Tall Workbench palette: Warm Charcoal / Ivory / Brass (D062) ----------
+   ADDITIVE namespace (--tall-wb-*). Nothing above is remapped; surfaces opt in
+   by consuming these names (first consumer: the screenshot editor, slice 1).
+   Chrome and mat values are identical in light and dark. Reading-surface
+   values follow prefers-color-scheme (no user toggle). */
+:root {
+  /* Chrome (bars, dock, contextual bar, menus): same in both schemes. */
+  --tall-wb-ink-950: #141210;
+  --tall-wb-ink-900: #1d1a17;
+  --tall-wb-ink-800: #272320;
+  --tall-wb-ink-700: #332e29;
+  --tall-wb-ink-600: #4a433b;
+  --tall-wb-on-ink: #f2ede4;
+  --tall-wb-on-ink-muted: #b5ab9c;
+  --tall-wb-focus-on-ink: #f2ede4; /* ivory, deliberately NOT brass */
+  --tall-wb-danger-on-ink: #ff9a86;
+  --tall-wb-ok-on-ink: #93cf9f;
+
+  /* Screenshot stage. */
+  --tall-wb-mat: #a49d91;
+  --tall-wb-shot-edge: rgb(0 0 0 / 0.3);
+  --tall-wb-shot-shadow: 0 10px 28px rgb(0 0 0 / 0.26);
+
+  /* Brass accent: primary action and active tool. */
+  --tall-wb-brass: #c9a24d;
+  --tall-wb-brass-press: #b38c39;
+  --tall-wb-brass-edge: #9c7a2c;
+  --tall-wb-on-brass: #1d1a17;
+
+  /* Canvas selection (outline, handles, marquee) + light companion line. */
+  --tall-wb-select: #2f66d0;
+  --tall-wb-select-companion: rgb(255 255 255 / 0.92);
+  --tall-wb-select-wash: rgb(47 102 208 / 0.14);
+
+  /* Reading surfaces, light scheme. */
+  --tall-wb-page: #e9e3d7;
+  --tall-wb-paper: #fbf8f0;
+  --tall-wb-inset: #f1ebdf;
+  --tall-wb-inset-light: #f1ebdf; /* fixed light chip (e.g. stroke samples), both schemes */
+  --tall-wb-line: #d8d0c0;
+  --tall-wb-text: #221e19;
+  --tall-wb-text-muted: #5d564b;
+  --tall-wb-focus: #221e19;
+  --tall-wb-notice-bg: #fbf0d3;
+  --tall-wb-notice-line: #d6b256;
+  --tall-wb-notice-text: #594207;
+  --tall-wb-danger: #a83220;
+  --tall-wb-danger-bg: #fbe9e4;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    /* Reading surfaces, dark scheme. Chrome/mat/brass/selection inherit. */
+    --tall-wb-page: #141210;
+    --tall-wb-paper: #1f1c19;
+    --tall-wb-inset: #292521;
+    --tall-wb-line: #3d3730;
+    --tall-wb-text: #f2ede4;
+    --tall-wb-text-muted: #b0a697;
+    --tall-wb-focus: #f2ede4;
+    --tall-wb-notice-bg: #382d15;
+    --tall-wb-notice-line: #866a22;
+    --tall-wb-notice-text: #efd591;
+    --tall-wb-danger: #ff9a86;
+    --tall-wb-danger-bg: #3a221e;
+  }
+}

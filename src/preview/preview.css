@@ -1,52 +1,80 @@
-/* Single-source values map onto the shared Tall foundation
-   (src/shared/tokens.css, M-BRAND1 A5.1F). Every mapping below is
-   computed-identical to the literal it replaced — visual parity.
-   Editor-local tokens (checkerboard, canvas annotation colors) stay
-   local: they are inventoried, not folded into Tall roles here. */
+/* Editor surface mapping (Tall Workbench slice 1, D062).
+   Base names (--bg, --surface, --fg, ...) now resolve to the Warm Charcoal /
+   Ivory / Brass READING-surface roles from src/shared/tokens.css
+   (--tall-wb-*; light/dark by prefers-color-scheme). Editor CHROME (document
+   bar, tool dock, menus, palette) re-declares the same names below with the
+   charcoal values in both schemes, so every rule keeps consuming one name.
+   Existing --tall-* tokens are untouched (popup and Guide still use them).
+   Editor-local tokens (checkerboard, canvas annotation colors) stay local. */
 :root {
-  --bg: var(--tall-canvas);
-  --surface: var(--tall-surface);
-  --fg: var(--tall-ink);
-  --muted: var(--tall-text-muted);
-  --accent: var(--tall-gold);
-  --accent-pressed: var(--tall-gold-pressed);
-  --accent-strong: var(--tall-gold-strong);
-  --accent-fg: var(--tall-text-on-gold);
-  --focus: var(--tall-focus);
-  --border: var(--tall-border);
-  --btn-bg: var(--tall-surface-raised);
-  --btn-border: var(--tall-border-strong);
-  --btn-hover: var(--tall-surface-muted);
-  --error: var(--tall-danger);
-  --notice-bg: var(--tall-notice-bg);
-  --notice-border: var(--tall-notice-border);
-  --notice-fg: var(--tall-notice-fg);
+  --bg: var(--tall-wb-page);
+  --surface: var(--tall-wb-paper);
+  --fg: var(--tall-wb-text);
+  --muted: var(--tall-wb-text-muted);
+  --accent: var(--tall-wb-brass);
+  --accent-pressed: var(--tall-wb-brass-press);
+  --accent-edge: var(--tall-wb-brass-edge);
+  --accent-strong: var(--tall-wb-brass-edge);
+  --accent-fg: var(--tall-wb-on-brass);
+  --focus: var(--tall-wb-focus);
+  --border: var(--tall-wb-line);
+  --btn-bg: var(--tall-wb-paper);
+  --btn-border: var(--tall-wb-line);
+  --btn-hover: var(--tall-wb-inset);
+  --btn-pressed: var(--tall-wb-line);
+  --error: var(--tall-wb-danger);
+  --notice-bg: var(--tall-wb-notice-bg);
+  --notice-border: var(--tall-wb-notice-line);
+  --notice-fg: var(--tall-wb-notice-text);
+  --select: var(--tall-wb-select);
+  --select-companion: var(--tall-wb-select-companion);
   --checker-a: #ffffff;
   --checker-b: #e9eaee;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: var(--tall-canvas);
-    --surface: var(--tall-surface);
-    --fg: var(--tall-ink);
-    --muted: var(--tall-text-muted);
-    --accent: var(--tall-gold);
-    --accent-pressed: var(--tall-gold-pressed);
-    --accent-strong: var(--tall-gold-strong);
-    --accent-fg: var(--tall-text-on-gold);
-    --focus: var(--tall-focus);
-    --border: var(--tall-border);
-    --btn-bg: var(--tall-surface-raised);
-    --btn-border: var(--tall-border-strong);
-    --btn-hover: var(--tall-surface-muted);
-    --error: var(--tall-danger);
-    --notice-bg: var(--tall-notice-bg);
-    --notice-border: var(--tall-notice-border);
-    --notice-fg: var(--tall-notice-fg);
     --checker-a: #20222a;
     --checker-b: #191b21;
   }
+}
+
+/* Charcoal chrome: identical in light and dark. Scoped to the editor's
+   document bar, tool dock (context bar, dock row, shape/privacy menus,
+   color palette), export menu and Guide chooser. */
+.toolbar,
+.tool-dock,
+.shapes-menu,
+.privacy-menu,
+.export-menu,
+.color-palette,
+.guide-chooser {
+  --bg: var(--tall-wb-ink-950);
+  --surface: var(--tall-wb-ink-800);
+  --fg: var(--tall-wb-on-ink);
+  --muted: var(--tall-wb-on-ink-muted);
+  --accent-strong: var(--tall-wb-brass);
+  --focus: var(--tall-wb-focus-on-ink);
+  --border: var(--tall-wb-ink-600);
+  --btn-bg: var(--tall-wb-ink-700);
+  --btn-border: var(--tall-wb-ink-600);
+  --btn-hover: var(--tall-wb-ink-600);
+  --btn-pressed: var(--tall-wb-ink-900);
+  --error: var(--tall-wb-danger-on-ink);
+  --pc-surface: var(--tall-wb-ink-800);
+  --pc-surface-raised: var(--tall-wb-ink-800);
+  --pc-border: var(--tall-wb-ink-600);
+  --pc-text: var(--tall-wb-on-ink);
+  --pc-text-muted: var(--tall-wb-on-ink-muted);
+  --pc-hover: var(--tall-wb-ink-600);
+  --pc-danger: var(--tall-wb-danger-on-ink);
+  --pc-focus: var(--tall-wb-focus-on-ink);
+  color-scheme: dark;
+}
+
+.toolbar,
+.tool-dock {
+  color: var(--fg);
 }
 
 * {
@@ -71,7 +99,9 @@ body {
   flex-direction: column;
   font: 13px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
   color: var(--fg);
-  background: var(--bg);
+  /* Chrome-colored page behind the floating dock; reading surfaces and the
+     mat paint their own backgrounds. */
+  background: var(--tall-wb-ink-900);
 }
 
 /* ---- PageCapture UX tokens (M-UX1 Slice A) ----
@@ -121,8 +151,8 @@ body {
   gap: 8px 12px;
   flex-wrap: wrap;
   padding: 8px 12px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
+  background: var(--tall-wb-ink-900);
+  border-bottom: 1px solid var(--tall-wb-ink-950);
 }
 
 .toolbar-group {
@@ -290,7 +320,7 @@ body {
   border: 1px solid var(--border);
   border-radius: 9px;
   background: var(--surface);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  box-shadow: 0 12px 32px rgb(20 18 16 / 0.42), 0 0 0 1px rgb(255 255 255 / 0.06);
 }
 
 .shapes-menu .btn,
@@ -317,7 +347,7 @@ body {
   border: 1px solid var(--border);
   border-radius: 9px;
   background: var(--surface);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  box-shadow: 0 12px 32px rgb(20 18 16 / 0.42), 0 0 0 1px rgb(255 255 255 / 0.06);
 }
 
 .export-menu .btn {
@@ -465,7 +495,7 @@ body {
   border: 1px solid var(--border);
   border-radius: 9px;
   background: var(--surface);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  box-shadow: 0 12px 32px rgb(20 18 16 / 0.42), 0 0 0 1px rgb(255 255 255 / 0.06);
 }
 
 .color-swatches {
@@ -548,7 +578,9 @@ body {
   height: var(--property-control-height, 36px);
   border: 1px solid var(--border);
   border-radius: 7px;
-  background: var(--surface);
+  /* Light chip in both schemes so dark and light sample strokes both read
+     (.is-light adds the dark hairline for white strokes). */
+  background: var(--tall-wb-inset-light);
 }
 
 .width-sample-stroke {
@@ -606,11 +638,20 @@ body {
   background: var(--btn-hover);
 }
 
+.btn:active:not(:disabled) {
+  background: var(--btn-pressed);
+}
+
 .btn.is-active-tool {
   background: var(--accent);
-  border-color: var(--accent-pressed);
+  border-color: var(--accent-edge);
   color: var(--accent-fg);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-fg) 35%, transparent);
+}
+
+.btn.is-active-tool:hover:not(:disabled),
+.btn.is-active-tool:active:not(:disabled) {
+  background: var(--accent-pressed);
 }
 
 .btn:disabled {
@@ -632,7 +673,9 @@ body {
    modality — no layout/geometry impact (outline), no export impact, and
    pointer users never see it. */
 .viewport:focus-visible {
-  outline: 2px solid var(--focus);
+  /* Charcoal ring: the mat is mid-tone in both schemes, so the ivory/ink
+     reading-surface focus colors would not reach 3:1 against it. */
+  outline: 2px solid var(--tall-wb-ink-900);
   outline-offset: -2px;
 }
 
@@ -663,7 +706,7 @@ body {
   border: 1px solid var(--border);
   border-radius: 9px;
   background: var(--surface);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  box-shadow: 0 12px 32px rgb(20 18 16 / 0.42), 0 0 0 1px rgb(255 255 255 / 0.06);
 }
 
 .guide-chooser[hidden] {
@@ -751,13 +794,14 @@ body {
 
 .btn-primary {
   background: var(--accent);
-  border-color: var(--accent);
+  border-color: var(--accent-edge);
   color: var(--accent-fg);
 }
 
-.btn-primary:hover:not(:disabled) {
+.btn-primary:hover:not(:disabled),
+.btn-primary:active:not(:disabled) {
   background: var(--accent-pressed);
-  border-color: var(--accent-pressed);
+  border-color: var(--accent-edge);
 }
 
 .icon-btn {
@@ -791,6 +835,8 @@ body {
   flex: 1;
   overflow: auto;
   outline: none;
+  /* Warm neutral screenshot mat: same in light and dark. */
+  background: var(--tall-wb-mat);
 }
 
 .canvas-wrap {
@@ -808,6 +854,9 @@ body {
   display: inline-block;
   line-height: 0;
   overflow: hidden;
+  /* Screenshot edge + restrained shadow. Painted on the stage (a child
+     shadow on #shot is clipped by overflow:hidden). Editor-only. */
+  box-shadow: 0 0 0 1px var(--tall-wb-shot-edge), var(--tall-wb-shot-shadow);
 }
 
 .editor-overlay {
@@ -825,8 +874,9 @@ body {
 
 /* Multi-selection (Select tool): every member is marked, no handles. */
 .is-group-selected {
-  outline: 2px solid #f4c542;
-  outline-offset: 3px;
+  outline: 2px solid var(--select);
+  outline-offset: 1px;
+  box-shadow: 0 0 0 4px var(--select-companion);
   cursor: move;
 }
 
@@ -836,15 +886,24 @@ body {
 
 .focus-shell.is-group-selected .focus-callout,
 .focus-shell.is-group-selected .focus-source {
-  outline: 2px solid #f4c542;
-  outline-offset: 3px;
+  outline: 2px solid var(--select);
+  outline-offset: 1px;
+  box-shadow: 0 0 0 4px var(--select-companion);
+}
+
+/* Keep the Focus Zoom source indicator's own inset veil under the ring. */
+.focus-shell.is-group-selected .focus-source {
+  box-shadow:
+    inset 0 0 0 1px rgba(31, 36, 48, 0.14),
+    0 0 0 4px var(--select-companion);
 }
 
 .selection-marquee {
   position: absolute;
   z-index: 4;
-  border: 1px dashed #b98900;
-  background: rgba(244, 197, 66, 0.12);
+  border: 1px dashed var(--select);
+  background: var(--tall-wb-select-wash);
+  box-shadow: 0 0 0 1px var(--select-companion);
   pointer-events: none;
 }
 
@@ -946,7 +1005,7 @@ body {
      Both layers stay far quieter than the solid callout rim. */
   box-shadow:
     inset 0 0 0 1px rgba(31, 36, 48, 0.14),
-    0 0 0 1px var(--surface, #ffffff);
+    0 0 0 1px var(--tall-surface, #ffffff);
   opacity: 0.85;
   cursor: move;
 }
@@ -973,8 +1032,16 @@ body {
 }
 
 .annotation-focus.is-selected {
-  outline: 1px solid #f4c542;
-  outline-offset: 3px;
+  outline: 1px solid var(--select);
+  outline-offset: 1px;
+  box-shadow: 0 0 0 3px var(--select-companion);
+}
+
+/* Keep the Focus Zoom source indicator's own inset veil under the ring. */
+.annotation-focus.focus-source.is-selected {
+  box-shadow:
+    inset 0 0 0 1px rgba(31, 36, 48, 0.14),
+    0 0 0 3px var(--select-companion);
 }
 
 .annotation-focus.is-draft .focus-source {
@@ -989,15 +1056,17 @@ body {
 .annotation-arrow.is-selected,
 .annotation-marker.is-selected,
 .annotation-text.is-selected {
-  outline: 1px solid #f4c542;
-  outline-offset: 3px;
+  outline: 1px solid var(--select);
+  outline-offset: 1px;
+  box-shadow: 0 0 0 3px var(--select-companion);
   cursor: move;
 }
 
 .annotation-privacy-selection.is-selected {
   z-index: 2;
-  outline: 1px solid #f4c542;
-  outline-offset: 3px;
+  outline: 1px solid var(--select);
+  outline-offset: 1px;
+  box-shadow: 0 0 0 3px var(--select-companion);
   cursor: move;
 }
 
@@ -1012,8 +1081,9 @@ body {
 }
 
 .annotation-privacy.is-draft {
-  outline: 1px dashed #f4c542;
+  outline: 1px dashed var(--select);
   outline-offset: -1px;
+  box-shadow: 0 0 0 1px var(--select-companion);
   opacity: 0.85;
 }
 
@@ -1071,9 +1141,10 @@ body {
   width: 10px;
   height: 24px;
   transform: translateY(-50%);
-  border: 2px solid var(--surface);
+  border: 2px solid #ffffff;
   border-radius: 4px;
-  background: #f4c542;
+  background: var(--select);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.28);
   cursor: ew-resize;
 }
 
@@ -1090,10 +1161,10 @@ body {
   display: block;
   margin: 0;
   padding: 4px 6px;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--select);
   border-radius: 3px;
-  outline: 2px solid color-mix(in srgb, var(--focus) 28%, transparent);
-  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  outline: 2px solid color-mix(in srgb, var(--select) 28%, transparent);
+  background: color-mix(in srgb, var(--tall-surface) 94%, transparent);
   color: #111827;
   text-align: left;
   resize: none;
@@ -1111,9 +1182,10 @@ body {
   position: absolute;
   width: 12px;
   height: 12px;
-  border: 2px solid var(--surface);
+  border: 2px solid #ffffff;
   border-radius: 2px;
-  background: #f4c542;
+  background: var(--select);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.28);
   pointer-events: auto;
 }
 
@@ -1137,7 +1209,7 @@ body {
   inset: 0 auto auto 0;
   display: block;
   image-rendering: auto;
-  box-shadow: 0 2px 14px rgba(0, 0, 0, 0.18);
+  box-shadow: none;
   background-image:
     linear-gradient(45deg, var(--checker-a) 25%, transparent 25% 75%, var(--checker-a) 75%),
     linear-gradient(45deg, var(--checker-a) 25%, var(--checker-b) 25% 75%, var(--checker-a) 75%);
@@ -1148,7 +1220,7 @@ body {
 .crop-selection {
   position: absolute;
   z-index: 1;
-  border: 2px solid var(--accent);
+  border: 2px solid var(--tall-gold); /* crop keeps its pre-slice gold (follow-up) */
   box-shadow: 0 0 0 99999px rgba(0, 0, 0, 0.48);
   cursor: move;
 }
@@ -1157,9 +1229,17 @@ body {
   position: absolute;
   width: 12px;
   height: 12px;
-  border: 2px solid var(--surface);
+  border: 2px solid var(--tall-surface);
   border-radius: 2px;
-  background: var(--accent);
+  background: var(--tall-gold);
+}
+
+/* Annotation selection grips share the .crop-handle class: they take the
+   canvas selection blue; the crop box handles above keep their pre-slice gold. */
+.crop-handle.annotation-handle {
+  border-color: #ffffff;
+  background: var(--select);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.28);
 }
 
 .handle-top-left { top: -7px; left: -7px; cursor: nwse-resize; }
@@ -1214,7 +1294,7 @@ body {
 }
 
 .step-edit-notice.is-conflict {
-  border-bottom: 2px solid var(--warning, #b45309);
+  border-bottom: 2px solid var(--notice-border);
 }
 
 .step-edit-notice-text {
