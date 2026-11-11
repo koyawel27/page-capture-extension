@@ -1,0 +1,35 @@
+[e2e] starting fixture server...
+[e2e] fixtures at http://127.0.0.1:58937/fixture/
+
+[e2e] === suite === building test extension...
+[e2e] launching C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe (headless)...
+[e2e] DevTools on port 58938
+[e2e] extension loaded: kcikcpfdhddbamhccpodkcehjdjmoblf
+[e2e] 0.0s  START export menu ui
+[e2e] 0.0s  fixture: opening
+[e2e] 1.6s  fixture: opened
+[e2e] 1.6s  capture: sending CAPTURE_START
+[e2e] 1.6s  capture: ack received
+[e2e] runner keepalive attached (background throttling disabled, active state re-asserted every 10s)
+[e2e] suite: runner open; waiting for report (up to 7 min)...
+[e2e] 15.4s  heartbeat
+[e2e] 30.4s  heartbeat
+[e2e] 34.4s  #1  PASS  export menu: trigger/actions/PNG/JPEG/keyboard/panel/D051
+[e2e] 34.4s  cleanup enter
+[e2e] 34.5s  cleanup done
+[e2e] 34.5s  START export menu saved step
+[e2e] 38.2s  #2  PASS  export menu: saved-Step JPEG export changes no Guide state
+[e2e] suite: 2 passed, 0 failed
+
+=== E2E RESULTS ===
+PASS  export menu: trigger/actions/PNG/JPEG/keyboard/panel/D051
+PASS  export menu: saved-Step JPEG export changes no Guide state
+
+2 passed, 0 failed in 1 part(s) (Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36 Edg/157.0.0.0)
+
+--- runner log ---
+runner starting; base = http://127.0.0.1:58937/fixture/ focus = export-ui part = -
+tabs: 1478952014  | 1478952016 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1478952018*
+PASS export menu: trigger/actions/PNG/JPEG/keyboard/panel/D051
+PASS export menu: saved-Step JPEG export changes no Guide state
+SUMMARY 2 passed, 0 failed

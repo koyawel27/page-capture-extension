@@ -1,6 +1,85 @@
 # HANDOFF
 
-## Current status (2026-11-11): warm editor surfaces, Slice 1 owner-accepted for checkpoint
+## Current status (2026-11-11): Slices 1A and 1B owner-accepted for combined checkpoint
+
+Built on checkpoint `fe72023`. The owner accepted Slice 1A with the Export
+anchoring follow-up, then accepted Slice 1B and explicitly requested this
+combined checkpoint. This is scoped acceptance, not release readiness.
+
+**(a) Source implemented (included in this checkpoint):** `src/preview/preview.js` (`positionExportMenu()` now converts the
+viewport target into the anchor wrap's coordinates; an open menu re-anchors on window resize and via a
+`ResizeObserver` on the toolbar, its secondary group and the menu) and `src/preview/preview.css`
+(`.export-menu` `width: max-content`, `max-width: calc(100vw - 16px)`). Export actions, presets, keyboard handling,
+dismissal, focus return and Slice 1A styling are untouched. Issue: KNOWN_ISSUES.md "Export dropdown anchoring".
+
+**(b) Agent verification (headless Edge 157.0.4341.42, Windows 11, DPR 1):** the displacement was reproduced before the
+fix (menu 129 px left of the button at 1366 px, clipped at 420 px). After: 17 of 17 measured cases anchor 5 px below
+Export with matching right edges or a viewport-margin clamp, in ordinary and saved-Step editing at 1366/560/420,
+resizing while open (1366 to 560 to 420 to 900 to 1366), and a forced toolbar content change; no wrapped labels.
+Existing `export-ui` E2E filter (confirmed to select exactly the two "export menu" scenarios): 2 passed, 0 failed. Evidence: `design/slice-1b-export-anchoring/`. Per the owner's instruction, the full unit suite and the
+export-hash matrix were not repeated for this positioning-only change.
+
+**(c) Owner acceptance: PASS (2026-11-11).** The owner approved checkpointing
+after the Slice 1B review. Browser, viewport, DPR and exact manual checks
+were not recorded. Agent verification still excludes DPR above 1 and headed
+Chrome. The E2E keyboard checks exercise scripted keyboard logic; they do
+not establish real Tab/focus-leave behavior (see the runner's documented
+headless limitation).
+
+Checkpoint review by Codex: inspected the source changes, selected supplied
+screenshots, measurements and the existing 2/2 E2E log. No new tests,
+browser runs, export comparisons or process-cleanup checks were performed
+for this checkpoint. The Slice 1A E2E run remains incomplete as recorded
+below; Slice 1B's two passing scenarios do not close that wider gap.
+
+The text verification records, contrast/export hashes, anchoring measurements
+and targeted E2E log are included. Prototype and rendered screenshots remain
+untracked; both owner prompt files remain unchanged and unstaged. No push or
+release action is authorized. Next proposed work is the planned icons and
+button-hierarchy refinement; dark Text-editing readability remains a separate
+open limitation. Keep checks proportional, confirm E2E filters before use,
+and clean up task-owned runners, browsers and servers before finishing.
+
+## Slice 1A record (2026-11-11): owner-accepted; Export follow-up delivered by Slice 1B above
+
+Checkpoint base `fe72023`; included in the combined 1A/1B checkpoint. This does not establish release readiness.
+
+**(a) Slice 1A source implemented (CSS only):** `src/preview/preview.css` (+72/-6). (1) Save as Step / Save Step
+take primary emphasis while visible and Export becomes secondary (existing `hidden` states via `:has()`);
+disabled primaries (Save as Step, Save Step, Add Step, Apply Crop) look inactive rather than dimmed brass. (2) Crop
+boundary and handles use selection blue with white companion lines; geometry unchanged. (3) Delete uses the
+destructive color in rest, hover, pressed and disabled states (cascade fix; focus keeps the ivory ring). No HTML, JS,
+token, test, popup or Guide change. The dark Text-editing readability limitation is untouched and still tracked separately.
+
+**(b) Agent verification (headless Edge 157.0.4341.42, Windows 11, DPR 1), finished:** units 435/435; layout rectangles
+identical in 47 matched before/after views (1366, 560, 420) with no overflow, clipping or overlap; PNG and JPEG
+92/80/60 exports byte-identical (20 of 20 SHA-256) on 5 fixed documents; popup and Guide screenshots unchanged (the two
+My Guides shots differ only by a seeded timestamp); contrast table recorded. Evidence: `design/slice-1a-editor-polish/`.
+
+**Incomplete:** the focused E2E run was stopped by request after 32 scenarios passed and 0 failed (it reached #33 of the
+full inventory); the other planned focused runs (text, multi-select, saved-step-edit, export-ui, responsive, privacy,
+Guide chooser) were not started. Disabled Delete and disabled Save as Step were checked via forced state only.
+Not verified: DPR above 1, real headed Chrome, touch, screen readers.
+
+**(c) Owner acceptance: PASS with a disclosed follow-up (2026-11-11).** The
+owner reported that the Export dropdown opens far to the left of its button,
+supplied a loaded-extension screenshot, and approved continuing with that
+fix included in the next slice. This acceptance covers the Slice 1A color
+and action-hierarchy polish; it does not accept the dropdown displacement
+or complete the interrupted E2E run. At that point no checkpoint was
+requested; the subsequent 1B acceptance authorizes this combined checkpoint.
+
+Historical next-slice brief (subsequently delivered by 1B): fix Export anchoring, then proceed with the planned icons and
+button-hierarchy refinement. Source inspection found that
+`positionExportMenu()` computes a viewport-relative right inset but applies
+it to an absolutely positioned menu inside `.export-anchor-wrap`; this
+explains the reported leftward displacement. Open-menu resize/toolbar-wrap
+handling must also be checked. See KNOWN_ISSUES.md. This is source diagnosis
+plus the owner's screenshot, not a new runtime reproduction or implemented
+fix. Keep verification focused, confirm any E2E filter exists before running,
+and clean up task-owned browsers, runners and servers before finishing.
+
+## Historical Slice 1 checkpoint (2026-11-11): accepted warm editor surfaces
 
 Three evidence classes, kept separate. The owner reported PASS and requested
 a Git checkpoint on 2026-11-11. This is scoped acceptance of Slice 1 and does

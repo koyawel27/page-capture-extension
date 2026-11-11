@@ -341,6 +341,10 @@ body {
   top: calc(100% + 5px);
   right: 0;
   display: grid;
+  /* Slice 1B: size to the labels instead of shrinking to the narrow anchor
+     wrap; only the viewport limits it. */
+  width: max-content;
+  max-width: calc(100vw - 16px);
   min-width: 168px;
   gap: 4px;
   padding: 5px;
@@ -391,6 +395,28 @@ body {
 .context-delete {
   color: var(--pc-danger);
   border-color: var(--pc-danger);
+}
+
+/* Slice 1A: `.btn` is declared later and used to win the cascade, so the
+   destructive color never showed. Two-class selectors fix that without
+   moving or resizing the button. Focus keeps the shared .btn:focus-visible
+   ring (ivory on chrome), which stays distinct from the destructive color. */
+.btn.context-delete {
+  color: var(--pc-danger);
+  border-color: var(--pc-danger);
+}
+
+.btn.context-delete:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--pc-danger) 16%, var(--btn-bg));
+}
+
+.btn.context-delete:active:not(:disabled) {
+  background: color-mix(in srgb, var(--pc-danger) 26%, var(--btn-pressed));
+}
+
+.btn.context-delete:disabled {
+  color: var(--pc-danger);
+  border-color: color-mix(in srgb, var(--pc-danger) 55%, var(--btn-border));
 }
 
 .properties-context {
@@ -802,6 +828,41 @@ body {
 .btn-primary:active:not(:disabled) {
   background: var(--accent-pressed);
   border-color: var(--accent-edge);
+}
+
+/* Slice 1A: a disabled primary reads as "inactive primary", not as a dimmed
+   brass button that still looks clickable. Applies to Save as Step, Save Step
+   and the Guide chooser's Add Step; same box, so no layout change. */
+.btn-primary:disabled {
+  background: color-mix(in srgb, var(--accent) 16%, var(--btn-bg));
+  border-color: color-mix(in srgb, var(--accent-edge) 40%, var(--btn-border));
+  color: var(--muted);
+  opacity: 1;
+  cursor: default;
+}
+
+/* Slice 1A: Export is the primary document action in ordinary capture
+   editing. While Save as Step (guide mode) or Save Step (saved-Step editing)
+   is visible, that save action takes primary emphasis and Export drops to the
+   secondary look. Driven by the existing hidden states, so no DOM/JS change;
+   the active-tool brass is a separate state and is not affected. */
+.toolbar:has(#guide-controls:not([hidden]) #btn-save-step:not([hidden])) #btn-export,
+.toolbar:has(#step-edit-controls:not([hidden])) #btn-export {
+  background: var(--btn-bg);
+  border-color: var(--btn-border);
+  color: var(--fg);
+}
+
+.toolbar:has(#guide-controls:not([hidden]) #btn-save-step:not([hidden])) #btn-export:hover:not(:disabled),
+.toolbar:has(#step-edit-controls:not([hidden])) #btn-export:hover:not(:disabled) {
+  background: var(--btn-hover);
+  border-color: var(--btn-border);
+}
+
+.toolbar:has(#guide-controls:not([hidden]) #btn-save-step:not([hidden])) #btn-export:active:not(:disabled),
+.toolbar:has(#step-edit-controls:not([hidden])) #btn-export:active:not(:disabled) {
+  background: var(--btn-pressed);
+  border-color: var(--btn-border);
 }
 
 .icon-btn {
@@ -1220,8 +1281,15 @@ body {
 .crop-selection {
   position: absolute;
   z-index: 1;
-  border: 2px solid var(--tall-gold); /* crop keeps its pre-slice gold (follow-up) */
-  box-shadow: 0 0 0 99999px rgba(0, 0, 0, 0.48);
+  /* Slice 1A: canvas-selection blue with a light companion line on both sides
+     of the 2px border (readable over light, dark and mixed content), then the
+     unchanged dimming of the cropped-away area. Geometry (2px border) is
+     unchanged. */
+  border: 2px solid var(--select);
+  box-shadow:
+    inset 0 0 0 1px var(--select-companion),
+    0 0 0 1px var(--select-companion),
+    0 0 0 99999px rgba(0, 0, 0, 0.48);
   cursor: move;
 }
 
@@ -1229,13 +1297,15 @@ body {
   position: absolute;
   width: 12px;
   height: 12px;
-  border: 2px solid var(--tall-surface);
+  border: 2px solid #ffffff;
   border-radius: 2px;
-  background: var(--tall-gold);
+  background: var(--select);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.28);
 }
 
-/* Annotation selection grips share the .crop-handle class: they take the
-   canvas selection blue; the crop box handles above keep their pre-slice gold. */
+/* Annotation selection grips share the .crop-handle class and, since Slice 1A,
+   the crop handles' look; this rule is kept so the annotation grips stay
+   explicit. */
 .crop-handle.annotation-handle {
   border-color: #ffffff;
   background: var(--select);

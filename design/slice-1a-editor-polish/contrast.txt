@@ -1,0 +1,17 @@
+ok   11.52 [text] Export secondary: on-ink on ink-700 (rest)
+ok    8.35 [text] Export secondary: on-ink on ink-600 (hover)
+ok   14.85 [text] Export secondary: on-ink on ink-900 (pressed)
+ok    7.22 [text] Primary (Save / Save as Step / Add Step enabled): on-brass on brass
+ok    5.55 [text] Primary hover/pressed: on-brass on brass-press
+LOW   4.42 [text] Disabled primary label (muted on tinted fill) - disabled controls are exempt, listed for legibility
+ok    6.54 [text] Delete rest: danger-on-ink on ink-700
+ok    4.76 [text] Delete hover: danger-on-ink on tinted hover fill
+ok    4.89 [text] Delete pressed: danger-on-ink on tinted pressed fill
+ok    7.58 [ui] Delete border danger-on-ink vs ink-800 context bar
+ok   13.36 [ui] Focus ring ivory vs ink-800 (Delete/Export/Save focus)
+LOW   2.06 [ui] Focus ring ivory vs brass fill (focused primary)
+ok    5.34 [ui] Crop border/handle blue vs white companion
+ok    3.93 [ui] Crop border blue vs black capture
+ok   21.00 [ui] Crop handle white border vs black capture
+ok    3.69 [ui] Crop companion white vs dimmed white capture (white*0.52)
+LOW   1.45 [ui] Crop blue vs dimmed white capture

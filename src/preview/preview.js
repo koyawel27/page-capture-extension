@@ -466,6 +466,11 @@ function wireZoomControls() {
     }
   });
   new ResizeObserver(() => { if (editorViewState.zoomMode === ZOOM_MODE.FIT) applyZoom(); }).observe(els.viewport);
+  // Re-anchor an OPEN Export menu when toolbar layout changes under it (wrapping,
+  // Guide/step-edit controls appearing, status text changing) or its own width changes.
+  const reanchorExportMenu = () => { if (exportMenuOpen) positionExportMenu(); };
+  const exportLayoutObserver = new ResizeObserver(reanchorExportMenu);
+  for (const node of [els.export.closest('.toolbar'), els.export.closest('.toolbar-secondary'), els.exportMenu]) if (node) exportLayoutObserver.observe(node);
 }
 
 function exportDataUrl() {
@@ -744,17 +749,24 @@ function setExportMenuOpen(open) {
 function exportMenuItems() { return [els.exportPng, els.exportJpegHigh, els.exportJpegMedium, els.exportJpegCompact]; }
 
 /**
- * Anchor the Export menu below its top-toolbar trigger, clamped inside the
- * viewport. Unlike dock menus (fixed, opening upward out of a clipped
- * scroller), the Export menu is absolutely positioned in its anchor wrap and
- * rides normal toolbar layout, so no resize/scroll repositioning is needed.
+ * Anchor the Export menu below its top-toolbar trigger: right edges aligned,
+ * shifted only as far as needed to stay inside the viewport. The menu is
+ * absolutely positioned inside its anchor wrap, so CSS `right` is measured
+ * from the WRAP's right edge, not the viewport's: the viewport-space target is
+ * converted to wrap space before it is applied (Slice 1B; previously the
+ * viewport inset was applied as-is and pushed the menu left of the button).
+ * It rides toolbar layout, but the clamp offset goes stale when the trigger
+ * moves or the menu resizes, so the open menu is re-anchored on those
+ * changes (see the observers wired next to the Export handlers).
  */
 function positionExportMenu() {
   if (els.exportMenu.hidden) return;
-  const rect = els.export.getBoundingClientRect();
+  const trigger = els.export.getBoundingClientRect();
+  const wrap = els.export.closest('.export-anchor-wrap') ?? els.export.parentElement;
+  const wrapRight = wrap.getBoundingClientRect().right;
   const width = els.exportMenu.offsetWidth;
-  const right = Math.min(Math.max(8, window.innerWidth - rect.right), Math.max(8, window.innerWidth - width - 8));
-  els.exportMenu.style.right = `${Math.round(right)}px`;
+  const left = Math.min(Math.max(8, trigger.right - width), Math.max(8, window.innerWidth - width - 8));
+  els.exportMenu.style.right = `${Math.round(wrapRight - (left + width))}px`;
   els.exportMenu.style.top = 'calc(100% + 5px)';
 }
 
@@ -867,6 +879,7 @@ function positionDockMenu(menu, trigger) {
 
 /** Keep open dock menus glued to their triggers across resize/scroll. */
 function repositionDockMenus() {
+  if (exportMenuOpen) positionExportMenu();
   positionColorPalette();
   if (shapesMenuOpen) positionDockMenu(els.shapesMenu, els.shapes);
   if (privacyMenuOpen) positionDockMenu(els.privacyMenu, els.privacy);

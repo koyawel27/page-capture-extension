@@ -4,6 +4,33 @@ Honest inventory of what does not work or only partially works in V1 (Phase A).
 None of these are hidden elsewhere; the preview surfaces truncation notices where
 applicable.
 
+## Export dropdown anchoring (fixed and owner-accepted 2026-11-11)
+
+- The owner reported the Export menu displaced to the left of the Export
+  button. Reproduced in headless Edge 157 (DPR 1) before the fix: at 1366 px
+  the menu's right edge sat 129 px left of the button's (the viewport inset
+  from the right edge), at 420 px it was clipped 5.7 px off-screen in ordinary
+  editing and 103.8 px in saved-Step editing, and its labels wrapped.
+- Cause (confirmed): `positionExportMenu()` in `src/preview/preview.js`
+  assigned a viewport-relative inset as `style.right` on `.export-menu`,
+  which is absolutely positioned inside the `.export-anchor-wrap`, so the
+  value was applied in the wrong coordinate system.
+- Fix: the viewport-space target (right edges aligned, shifted only to stay 8 px
+  inside the viewport) is converted to the wrap's coordinates before it is
+  applied; `.export-menu` gets `width: max-content` (capped to the viewport)
+  so labels no longer wrap; an open menu re-anchors on window resize and when
+  the toolbar, its secondary group or the menu itself resizes. Export actions,
+  presets, keyboard handling, dismissal and focus return are unchanged.
+- Remaining limits: after the fix the gap below Export is 5 px and the right
+  edges match (0 px) in 17 headless measurements (ordinary and saved-Step
+  editing at 1366/560/420, resizing while open, and a forced toolbar content
+  change that wraps the secondary group, where the menu clamps to the left
+  viewport margin, measured at 7.6 px because the offset is rounded to whole
+  pixels). Agent verification excludes DPR above 1, real headed Chrome and
+  RTL. The owner subsequently approved checkpointing the fix; browser,
+  viewport, DPR and exact manual checks were not recorded. Evidence:
+  `design/slice-1b-export-anchoring/`.
+
 ## Fixed during hardening (kept for the record)
 
 - **Preview stuck on "Loading capture…" forever (first real-Chrome report, fixed).**
