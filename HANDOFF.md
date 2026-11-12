@@ -1,6 +1,45 @@
 # HANDOFF
 
-## Current status (2026-11-12): Slice 2A editor icons owner-accepted for checkpoint
+## Current status (2026-11-12): Slice 2B popup visual integration owner-accepted for checkpoint
+
+Built on checkpoint `43627da`. The owner approved continuing and explicitly
+requested this checkpoint on 2026-11-12. This is scoped acceptance of the
+popup visual integration, not release readiness.
+
+**(a) Source implemented (CSS only, included in this checkpoint):** `src/popup/popup.css`. The popup's local names now map onto the existing
+`--tall-wb-*` tokens; Warm Charcoal header (ink-900 light, ink-950 dark), ivory / warm dark reading surfaces, brass Capture
+full page (inactive-primary look when disabled), secondary treatment with distinct hover, pressed and focus for the other
+buttons and Exit guide mode, inset status and error surfaces, and an active-guide block with a brass edge. Width 248px,
+spacing, labels, content order, IDs, ARIA, status role and keyboard order are unchanged. No HTML, JavaScript, token, editor or
+Guide change; icons kept as they were.
+
+**(b) Agent verification (headless Edge 157.0.4341.42, DPR 2):** 24 matched before/after views (light and dark: normal, hover,
+pressed, focus, long-title active guide, Exit guide mode states, error, busy) with identical geometry, status text, disabled
+state and tab order and no overflow at 248px; `popup-guides-entry` unit test 2/2; computed contrast pairs recorded.
+Script-forced states are labelled in the file names and in `design/slice-2b-popup/VERIFICATION.md`: the
+normal/busy states stub the tab query and status message; a real capture was not run.
+
+**Gap:** no popup E2E filter exists and the wider Guide filter was not run, so live capture start, My Guides opening and Exit
+guide mode were not re-exercised in a browser. Not verified: the real toolbar-popup surface, DPR 1, high-contrast mode, screen readers.
+
+**(c) Owner acceptance: PASS (2026-11-12).** The owner approved checkpointing
+after the visual review and disclosure of the live-popup gap. Browser,
+viewport, DPR and exact manual checks were not recorded; acceptance does
+not establish that those unverified browser flows were exercised.
+
+Codex inspected the CSS diff and selected supplied screenshots. No tests,
+browser runs, process-cleanup checks or contrast calculations were repeated
+for this checkpoint. The worker's results above remain agent evidence.
+
+The text verification report and contrast table are included in this
+checkpoint. Prototype and rendered screenshots remain untracked; both owner
+prompt files remain unchanged and unstaged. No push or release action is
+authorized. Next proposed slice: My Guides library colors, icons and button
+hierarchy, preserving its behavior and leaving Workspace/Preview integration
+for later slices. Keep checks proportional, validate any E2E filter before
+use, and stop task-owned runners, servers and browsers before finishing.
+
+## Historical Slice 2A checkpoint (2026-11-12): accepted editor icons
 
 Built on checkpoint `26871ab`; implementation and agent evidence are dated
 2026-11-11. The owner accepted Slice 2A and explicitly requested this

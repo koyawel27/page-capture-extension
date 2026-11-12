@@ -1,0 +1,26 @@
+Popup contrast (WCAG 2, computed from tokens; not sampled from pixels)
+ok   15.61  [light] text on page
+ok    6.83  [light] secondary text (tagline row, label, footer) on page
+ok    6.83  [light] secondary text on button fill (Capture Area caption)
+ok   13.95  [light] status text on inset
+ok    5.69  [light] error text on error bg
+ok    6.10  [light] guide label (muted) on inset
+ok    1.44  [light] button border vs page (decorative)
+ok    6.06  [light] disabled primary label (exempt) on tinted fill
+ok   14.54  [dark] text on page
+ok    7.06  [dark] secondary text (tagline row, label, footer) on page
+ok    6.33  [dark] secondary text on button fill (Capture Area caption)
+ok   13.04  [dark] status text on inset
+ok    7.16  [dark] error text on error bg
+ok    6.33  [dark] guide label (muted) on inset
+ok    1.44  [dark] button border vs page (decorative)
+ok    4.72  [dark] disabled primary label (exempt) on tinted fill
+ok   14.85  [both] header title on charcoal (ink-900)
+ok    7.65  [both] header tagline on charcoal ink-900
+ok    8.25  [dark] header tagline on ink-950
+ok    7.22  [both] primary label on brass
+ok    5.55  [both] primary label on brass hover/pressed
+ok    3.78  [both] brass edge vs light page
+ok    2.26  [both] brass fill vs light page (boundary)
+ok   15.61  [light] focus ring on page
+ok   14.54  [dark] focus ring on page

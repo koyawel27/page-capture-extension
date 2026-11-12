@@ -1,42 +1,35 @@
-/* Single-source values map onto the shared Tall foundation
-   (src/shared/tokens.css, M-BRAND1 A5.1F). Every mapping below is
-   computed-identical to the literal it replaced — visual parity. */
+/* Tall Workbench popup (Slice 2B, D062): the popup's local names map onto the
+   additive --tall-wb-* tokens in src/shared/tokens.css (Warm Charcoal / Ivory /
+   Brass). Reading surfaces follow prefers-color-scheme through those tokens; the
+   header is charcoal in both schemes. No existing --tall-* token is read or
+   changed here, so the editor and Guide pages are unaffected. */
 :root {
-  --bg: var(--tall-canvas);
-  --fg: var(--tall-ink);
-  --muted: var(--tall-text-muted);
-  --accent: var(--tall-gold);
-  --accent-pressed: var(--tall-gold-pressed);
-  --accent-fg: var(--tall-text-on-gold);
-  --border: var(--tall-border);
-  --btn-bg: var(--tall-surface-raised);
-  --btn-border: var(--tall-border-strong);
-  --btn-hover: var(--tall-surface-muted);
-  --focus: var(--tall-focus);
-  --error: var(--tall-danger);
-  --error-bg: var(--tall-danger-bg);
+  --bg: var(--tall-wb-paper);
+  --fg: var(--tall-wb-text);
+  --muted: var(--tall-wb-text-muted);
+  --accent: var(--tall-wb-brass);
+  --accent-pressed: var(--tall-wb-brass-press);
+  --accent-edge: var(--tall-wb-brass-edge);
+  --accent-fg: var(--tall-wb-on-brass);
+  --border: var(--tall-wb-line);
+  --btn-bg: var(--tall-wb-paper);
+  --btn-border: var(--tall-wb-line);
+  --btn-hover: var(--tall-wb-inset);
+  --btn-pressed: var(--tall-wb-line);
+  --inset: var(--tall-wb-inset);
+  --focus: var(--tall-wb-focus);
+  --error: var(--tall-wb-danger);
+  --error-bg: var(--tall-wb-danger-bg);
   --radius: var(--tall-radius-surface);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    /* LOCAL OVERRIDE (A5.1F inventory): popup dark canvas stays #1e2028 —
-       the popup bg doubles as its surface (no --surface token here) while
-       Guide/Editor dark canvas is #17181d. Do not unify without the
-       future visual pass. */
-    --bg: #1e2028;
-    --fg: var(--tall-ink);
-    --muted: var(--tall-text-muted);
-    --accent: var(--tall-gold);
-    --accent-pressed: var(--tall-gold-pressed);
-    --accent-fg: var(--tall-text-on-gold);
-    --border: var(--tall-border);
-    --btn-bg: var(--tall-surface-raised);
-    --btn-border: var(--tall-border-strong);
-    --btn-hover: var(--tall-surface-muted);
-    --focus: var(--tall-focus);
-    --error: var(--tall-danger);
-    --error-bg: var(--tall-danger-bg);
+    /* Dark reading surface: buttons sit one step above the page so they stay
+       distinguishable without relying on the border alone. */
+    --btn-bg: var(--tall-wb-inset);
+    --btn-hover: var(--tall-wb-line);
+    --btn-pressed: var(--tall-wb-ink-900);
   }
 }
 
@@ -62,6 +55,10 @@ body {
   display: grid;
   gap: 1px;
   padding: 12px 14px 8px;
+  background: var(--tall-wb-ink-900);
+  color: var(--tall-wb-on-ink);
+  /* 1px keyline below the bar as a shadow, so the header height is unchanged. */
+  box-shadow: 0 1px 0 var(--tall-wb-ink-950);
 }
 
 .title {
@@ -72,7 +69,16 @@ body {
 
 .tagline {
   font-size: 11px;
-  color: var(--muted);
+  color: var(--tall-wb-on-ink-muted);
+}
+
+@media (prefers-color-scheme: dark) {
+  /* The dark reading surface is nearly charcoal itself, so the bar steps one shade darker
+     and takes a lighter keyline to stay a distinct header. */
+  .header {
+    background: var(--tall-wb-ink-950);
+    box-shadow: 0 1px 0 var(--tall-wb-line);
+  }
 }
 
 .actions {
@@ -101,6 +107,7 @@ body {
 }
 
 .btn:active:not(:disabled) {
+  background: var(--btn-pressed);
   transform: translateY(0.5px);
 }
 
@@ -137,13 +144,26 @@ body {
 
 .btn-primary {
   background: var(--accent);
-  border-color: var(--accent);
+  border-color: var(--accent-edge);
   color: var(--accent-fg);
 }
 
 .btn-primary:hover:not(:disabled) {
   background: var(--accent-pressed);
-  border-color: var(--accent-pressed);
+  border-color: var(--accent-edge);
+}
+
+.btn-primary:active:not(:disabled) {
+  background: var(--accent-pressed);
+  box-shadow: inset 0 2px 4px rgb(0 0 0 / 0.25);
+}
+
+/* Same inactive-primary treatment as the editor (Slice 1A): tinted, not dimmed brass. */
+.btn-primary:disabled {
+  background: color-mix(in srgb, var(--accent) 16%, var(--btn-bg));
+  border-color: color-mix(in srgb, var(--accent-edge) 40%, var(--btn-border));
+  color: var(--muted);
+  opacity: 1;
 }
 
 .status {
@@ -151,14 +171,16 @@ body {
   padding: 7px 10px;
   border-radius: 8px;
   font-size: 12px;
-  color: var(--muted);
-  background: color-mix(in srgb, var(--muted) 10%, transparent);
+  color: var(--fg);
+  background: var(--inset);
+  box-shadow: 0 0 0 1px var(--border);
   overflow-wrap: anywhere;
 }
 
 .status.error {
   color: var(--error);
   background: var(--error-bg);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--error) 45%, transparent);
 }
 
 /* Restrained navigation entry into Guide Creator (M-G2): opens the page,
@@ -178,7 +200,8 @@ body {
   padding: 7px 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: color-mix(in srgb, var(--accent) 7%, var(--bg));
+  background: var(--inset);
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 
 .active-guide-label {
@@ -207,6 +230,10 @@ body {
 
 .btn-exit-guide:hover {
   background: var(--btn-hover);
+}
+
+.btn-exit-guide:active {
+  background: var(--btn-pressed);
 }
 
 .footer {
