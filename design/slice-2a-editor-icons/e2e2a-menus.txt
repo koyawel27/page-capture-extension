@@ -1,0 +1,71 @@
+[e2e] starting fixture server...
+[e2e] fixtures at http://127.0.0.1:57078/fixture/
+
+[e2e] === suite === building test extension...
+[e2e] launching C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe (headless)...
+[e2e] DevTools on port 57079
+[e2e] extension loaded: kcikcpfdhddbamhccpodkcehjdjmoblf
+[e2e] 0.0s  fixture: opening
+[e2e] 0.0s  START stage6 popovers
+[e2e] 1.4s  fixture: opened
+[e2e] 1.4s  capture: sending CAPTURE_START
+[e2e] 1.4s  capture: ack received
+[e2e] runner keepalive attached (background throttling disabled, active state re-asserted every 10s)
+[e2e] suite: runner open; waiting for report (up to 7 min)...
+[e2e] 7.3s  #1  PASS  preview: compact tool popovers stay anchored, contained, and history-free
+[e2e] 7.3s  cleanup enter
+[e2e] 7.4s  cleanup done
+[e2e] 7.4s  START stage6 menu anchoring
+[e2e] 7.4s  fixture: opening
+[e2e] 8.3s  fixture: opened
+[e2e] 8.3s  capture: sending CAPTURE_START
+[e2e] 8.3s  capture: ack received
+[e2e] 15.3s  heartbeat
+[e2e] 30.3s  heartbeat
+[e2e] 45.3s  heartbeat
+[e2e] 54.3s  #2  PASS  preview: menus anchor to their own triggers; keyboard menu contract works
+[e2e] 54.3s  cleanup enter
+[e2e] 54.4s  cleanup done
+[e2e] 54.4s  START editor dock shell
+[e2e] 54.4s  fixture: opening
+[e2e] 56.3s  fixture: opened
+[e2e] 56.3s  capture: sending CAPTURE_START
+[e2e] 56.4s  capture: ack received
+[e2e] 60.3s  heartbeat
+[e2e] 75.3s  heartbeat
+[e2e] 90.3s  heartbeat
+[e2e] 105.3s  heartbeat
+[e2e] 109.3s  #3  PASS  preview: bottom tool dock order, labels, active states, and menus
+[e2e] 109.3s  cleanup enter
+[e2e] 109.4s  cleanup done
+[e2e] 109.4s  START context bar a11y
+[e2e] 109.4s  fixture: opening
+[e2e] 111.4s  fixture: opened
+[e2e] 111.4s  capture: sending CAPTURE_START
+[e2e] 111.4s  capture: ack received
+[e2e] 120.3s  heartbeat
+[e2e] 135.3s  heartbeat
+[e2e] 141.3s  #4  PASS  preview: context bar keyboard and aria contract
+[e2e] 141.3s  cleanup enter
+[e2e] 141.4s  cleanup done
+[e2e] suite: 4 passed, 0 failed
+
+=== E2E RESULTS ===
+PASS  preview: compact tool popovers stay anchored, contained, and history-free
+PASS  preview: menus anchor to their own triggers; keyboard menu contract works
+PASS  preview: bottom tool dock order, labels, active states, and menus
+PASS  preview: context bar keyboard and aria contract
+
+4 passed, 0 failed in 1 part(s) (Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36 Edg/157.0.0.0)
+
+--- runner log ---
+runner starting; base = http://127.0.0.1:57078/fixture/ focus = menus part = -
+tabs: 875557314  | 875557316 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 875557318*
+PASS preview: compact tool popovers stay anchored, contained, and history-free
+tabs: 875557314  | 875557316 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 875557322*http://127.0.0.1:57078/fixture/short.html
+PASS preview: menus anchor to their own triggers; keyboard menu contract works
+tabs: 875557314  | 875557316 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 875557326*http://127.0.0.1:57078/fixture/short.html
+PASS preview: bottom tool dock order, labels, active states, and menus
+tabs: 875557314  | 875557316 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 875557330*
+PASS preview: context bar keyboard and aria contract
+SUMMARY 4 passed, 0 failed

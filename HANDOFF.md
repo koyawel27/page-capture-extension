@@ -1,6 +1,45 @@
 # HANDOFF
 
-## Current status (2026-11-11): Slices 1A and 1B owner-accepted for combined checkpoint
+## Current status (2026-11-12): Slice 2A editor icons owner-accepted for checkpoint
+
+Built on checkpoint `26871ab`; implementation and agent evidence are dated
+2026-11-11. The owner accepted Slice 2A and explicitly requested this
+checkpoint on 2026-11-12. This is scoped acceptance, not release readiness.
+
+**(a) Source implemented (included in this checkpoint):** `src/preview/preview.html`, `src/preview/preview.css`, `src/preview/preview.js`. Zoom and
+Undo/Redo glyphs are now local SVG line icons (one 16-unit, 1.5-stroke, round-cap family, `currentColor`); the dock keeps its
+icons, with Numbers redrawn as a clear circled 1 and Text matched to the 1.5 stroke; Shapes and Privacy menu items gain
+small line icons; the text check glyph in the transient Copied / Exported labels is an SVG mark via `setButtonFeedback()`.
+IDs, labels, ARIA, shortcuts, resting control dimensions, hierarchy (Export / Save primary, brass active tools, red Delete,
+blue Crop) and export anchoring are unchanged. No permanent action icons were added to text buttons. Popup and Guide are untouched.
+
+**(b) Agent verification (headless Edge 157.0.4341.42, DPR 1):** 24 matched before/after views at 1366 and 420 px with
+identical geometry for pre-existing elements (the Copied/Exported states shift the zoom group 2.3px for 1.6s, as the label is
+wider than the old glyph label) and no overflow or overlap; dynamic labels checked; 2 touching unit files 14/14; E2E `menus`
+(4), `responsive` (1), `export-ui` (2) all passed. Full suite and export-hash matrix not rerun (no export or rendering code
+changed). Evidence: `design/slice-2a-editor-icons/`.
+
+**(c) Owner acceptance: PASS (2026-11-12).** The owner approved checkpointing
+after review of the disclosed result and limitations. Browser, viewport,
+DPR and exact manual checks were not recorded. Agent verification excludes
+DPR above 1, real headed Chrome, high-contrast mode and screen readers;
+hover and pressed were captured at 1366 only.
+
+Codex reviewed the source diff, selected supplied screenshots and the E2E
+logs. Tests and browser checks were not re-run for this checkpoint. The
+extra 2.3px shift of the zoom/Undo group during the 1.6s Copied/Exported
+feedback remains a documented minor polish follow-up, not fixed here.
+
+This checkpoint includes the text verification report, label-state record
+and three targeted E2E logs. The prototype and rendered screenshots remain
+untracked; both owner prompt files remain unchanged and unstaged. No push
+or release action is authorized. Next proposed work is the popup portion
+of the icons/button-hierarchy refinement. Keep verification proportional,
+confirm E2E filters before use, and stop task-owned runners, servers and
+browser instances before finishing. Dark Text-editing readability remains
+a separate open limitation.
+
+## Historical 1A/1B checkpoint (2026-11-11): accepted editor polish and Export anchoring
 
 Built on checkpoint `fe72023`. The owner accepted Slice 1A with the Export
 anchoring follow-up, then accepted Slice 1B and explicitly requested this

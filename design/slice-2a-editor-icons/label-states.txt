@@ -1,0 +1,6 @@
+Dynamic label states (button textContent), BEFORE vs AFTER
+copied              "Copied ✓"         -> "Copied"
+copy-failed         "Copy failed"      -> "Copy failed"
+exporting           "Exporting…"       -> "Exporting…"
+exporting-disabled  true               -> true
+exported            "Exported ✓"       -> "Exported"

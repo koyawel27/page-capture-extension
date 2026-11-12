@@ -325,6 +325,9 @@ body {
 
 .shapes-menu .btn,
 .privacy-menu .btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   text-align: left;
 }
 
@@ -870,6 +873,45 @@ body {
   padding: 6px 0;
   text-align: center;
   font-size: 15px;
+}
+
+/* Slice 2A: one local SVG line-icon language for the document bar and the
+   Shapes/Privacy menus: 16-unit grid, 1.5 stroke, round caps, currentColor so
+   hover/active/disabled/focus colors apply unchanged. Dock icons keep their
+   own markup and are rendered at the same 20px. */
+.btn-icon,
+.menu-icon,
+.btn-check {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.btn-icon {
+  display: block;
+  width: 20px;
+  height: 20px;
+  /* 1.25px vertical margin (plus 2px padding/border totals) keeps these buttons
+     at the 36.5px height the old 15px text glyphs gave them, so the document
+     bar does not change height. */
+  margin: 1.25px auto;
+}
+
+.menu-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+/* Transient success mark after Copy / Export (replaces a text check glyph). */
+.btn-check {
+  width: 13px;
+  height: 13px;
+  margin-left: 5px;
+  vertical-align: -2px;
+  stroke-width: 1.8;
 }
 
 .zoom-level {

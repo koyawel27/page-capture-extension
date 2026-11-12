@@ -509,7 +509,7 @@ function wireExportControls() {
     const label = els.copy.textContent;
     try {
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': await (await fetch(exportDataUrl())).blob() })]);
-      els.copy.textContent = 'Copied ✓';
+      setButtonFeedback(els.copy, 'Copied', { check: true });
     } catch (error) {
       console.error('[PageCapture preview] clipboard write failed:', error);
       els.copy.textContent = 'Copy failed';
@@ -781,6 +781,13 @@ function downloadPng() {
   anchor.remove();
 }
 
+/** Transient label with an optional SVG check mark (not a text glyph). Presentation only. */
+const CHECK_ICON = '<svg class="btn-check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 4.5" /></svg>';
+function setButtonFeedback(button, text, { check = false } = {}) {
+  button.textContent = text;
+  if (check) button.insertAdjacentHTML('beforeend', CHECK_ICON);
+}
+
 /** View-only busy label; the trigger re-enables on settle (never persisted). */
 function setExportBusy(busy) {
   exportBusy = Boolean(busy);
@@ -791,7 +798,8 @@ function setExportBusy(busy) {
 /** Brief settled feedback mirroring the Copy control's transient style. */
 function flashExportResult(ok) {
   const run = exportRunId;
-  els.export.textContent = ok ? 'Exported ✓' : 'Export failed';
+  if (ok) setButtonFeedback(els.export, 'Exported', { check: true });
+  else els.export.textContent = 'Export failed';
   setTimeout(() => {
     if (run === exportRunId && !exportBusy) els.export.textContent = 'Export';
   }, 1600);
