@@ -4,6 +4,49 @@ Honest inventory of what does not work or only partially works in V1 (Phase A).
 None of these are hidden elsewhere; the preview surfaces truncation notices where
 applicable.
 
+## Workbench integration (implemented 2026-11-12, corrected 2026-11-13; owner acceptance pending)
+
+- **Whole-page overview pauses above 50 megapixels** (about 1280x39,000).
+  Its thumbnail comes only from the export flatten, which is synchronous:
+  0.8 s at 38 MP, 2.5 s at 83 MP in a standalone harness. Above the guard the
+  panel shows a neutral paused state. Lifting it needs a scaled flatten in
+  `editor-flatten.js`, which was out of scope.
+- **Overview is hidden at Fit and below 760 px.** It shows only when the
+  capture at the current zoom is taller than two viewport heights. Wheel over
+  the panel does not scroll the page.
+- **Overview thumbnail is blank while it refreshes** (corrected 2026-11-13;
+  it previously kept a dimmed old thumbnail for up to 1.5 s, which could show
+  content just covered by a privacy annotation). Any document change clears
+  the thumbnail and shows a neutral placeholder in the same task; privacy
+  gestures keep it hidden from pointerdown until a render of the committed
+  document completes. The refresh takes the 250 ms debounce plus render time
+  (about 0.33 s at 10,500 px, 0.45 s at 30,000 px after pointerup). A plain
+  click on a privacy annotation and a cancelled privacy gesture each cost
+  one refresh. Proof is same-task DOM state in the hidden E2E page plus one
+  visible-page frame check on a stubbed capture; not checked in headed
+  Chrome or with a GPU canvas.
+- **Fit scale is read twice in `applyZoom()`** (stage, then annotations). A
+  baseline gap under the stage made the two differ when scrollbars toggled;
+  that trigger is fixed (`vertical-align: top` on `.editor-stage`). The
+  double read remains, so another scrollbar-toggling layout could bring the
+  mismatch back until the next resize callback.
+- **Escape is one press** to leave a drawing tool or clear a selection; the
+  options strip can no longer be dismissed (D063).
+- **Tool-button popup semantics corrected 2026-11-13.** Highlight, Text,
+  Numbers, Focus and Crop no longer declare `aria-haspopup`, `aria-expanded`
+  or `aria-controls`; `aria-pressed` carries the active tool. Their titles
+  still say "options" (for example "Highlight options (H)"). Not tested with
+  a screen reader.
+- **`--focus=overview` needs `--parts=3`.** In one session the hidden runner
+  page throttles timers after about two minutes and the three overview
+  scenarios stall.
+- **Rail scrolls vertically** in windows too short for nine tools. At 760 px
+  wide with the overview shown, the viewport is about 537 px wide.
+- **Guides:** a true "Save failed" state was not rendered; the page top bar is
+  hidden in Workspace and Preview (the view bar carries the brand).
+- Unchanged: dark Text-editing readability; 2.3 px toolbar shift during the
+  Copied / Exported label.
+
 ## Export dropdown anchoring (fixed and owner-accepted 2026-11-11)
 
 - The owner reported the Export menu displaced to the left of the Export

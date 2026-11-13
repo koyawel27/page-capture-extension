@@ -202,6 +202,26 @@ sentinel = 500 px cycle; `tests/fixtures/`).
 
 Report artifact: `tests/e2e/.artifacts/e2e-report.json` (written by each run).
 
+### Workbench integration scenarios (2026-11-12, corrected 2026-11-13; agent evidence, owner acceptance pending)
+
+Headless Edge 157, DPR 1. Filters: `workbench`, `overview` (run with
+`--parts=3`), `overview-privacy`. An unknown `--focus` value runs the whole
+inventory. Inventory is 85 scenarios with these five; the one full run on
+2026-11-12 covered 83 (82 passed, 1 failed and since fixed) and predates the
+two added on 2026-11-13.
+
+| Scenario | Expected | Result |
+| --- | --- | --- |
+| `workbench layout` | Capture and strip rectangles unchanged across options open/change/close, select/deselect, multi-select, Delete, Crop in and out; rail at 760 px and wider, dock at 759 px; DOM order | pass (2026-11-13, focused run) |
+| `workbench subtypes` | Strip segments switch Shape and Privacy tools exactly like the menu items with no history entry; radiogroup semantics, roving tabindex, arrow/Home/End; S/P/R/B unchanged; no conversion for a selected annotation | pass (2026-11-13, focused run) |
+| `editor overview` | Hidden at Fit and below 760 px, shown at 100%; track click and indicator drag scroll the viewport with document, history, zoom and Undo state unchanged; indicator matches the visible fraction incl. committed crop and reset; thumbnail equals a downscale of the real PNG export, Redact interior solid; indicator keys do not leak; no overview node inside the stage; PNG identical with panel shown or hidden | pass (2026-11-13) |
+| `editor overview privacy` | Placeholder up and thumbnail canvas cleared in the same task as pointerdown, during the drag and at pointerup for Redact, Blur and Pixelate creation, move, resize and group move; Escape and pointercancel recover the committed render; Undo and Redo hide at once then show correct pixels | pass (2026-11-13) |
+| `editor overview rapid` | Three commits inside the debounce plus one injected during an in-flight render never expose outdated pixels and end on the final document; obsolete render discarded; 0 flatten and 0 canvas calls on indicator drag and scroll; Highlight/Text/Numbers/Focus/Crop have no `aria-haspopup`/`aria-expanded`/`aria-controls`, `aria-pressed` tracks the tool; Shapes/Privacy/Export `aria-expanded` track their menus | pass (2026-11-13) |
+
+Unit: `editor-overview-geometry.test.js` (26) and `editor-overview-state.test.js`
+(9) pass. The full unit suite last ran on 2026-11-12 (461/461), before the
+state tests existed.
+
 ## Manual test matrix (needs a human on real Chrome)
 
 Priority order. For each: load the unpacked extension, open the page, click the

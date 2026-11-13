@@ -1,0 +1,907 @@
+[e2e] starting fixture server...
+[e2e] fixtures at http://127.0.0.1:59533/fixture/
+
+[e2e] === part 1/8 === building test extension...
+[e2e] launching C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe (headless)...
+[e2e] DevTools on port 59534
+[e2e] extension loaded: kcikcpfdhddbamhccpodkcehjdjmoblf
+[e2e] 0.0s  START visible
+[e2e] 0.0s  fixture: opening
+[e2e] runner keepalive attached (background throttling disabled, active state re-asserted every 10s)
+[e2e] part 1/8: runner open; waiting for report (up to 7 min)...
+[e2e] 2.4s  fixture: opened
+[e2e] 2.5s  capture: sending CAPTURE_START
+[e2e] 2.5s  capture: ack received
+[e2e] 2.6s  #1  PASS  visible: short page
+[e2e] 2.6s  cleanup enter
+[e2e] 2.7s  cleanup done
+[e2e] 2.7s  fixture: opening
+[e2e] 2.7s  START area core
+[e2e] 4.4s  fixture: opened
+[e2e] 4.6s  #2  PASS  area: draw, adjust, Enter-confirm uses final pixels with no overlay leak
+[e2e] 4.6s  cleanup enter
+[e2e] 4.7s  cleanup done
+[e2e] 4.7s  START area reverse
+[e2e] 4.7s  fixture: opening
+[e2e] 6.4s  fixture: opened
+[e2e] 6.6s  #3  PASS  area: reverse drag normalizes to the same source region
+[e2e] 6.6s  cleanup enter
+[e2e] 6.7s  cleanup done
+[e2e] 6.7s  START area escape
+[e2e] 6.7s  fixture: opening
+[e2e] 8.4s  fixture: opened
+[e2e] 9.5s  #4  PASS  area: Escape cleans overlay and creates no capture
+[e2e] 9.5s  cleanup enter
+[e2e] 9.5s  cleanup done
+[e2e] 9.5s  START scrollbar cleanup
+[e2e] 9.5s  fixture: opening
+[e2e] 11.4s  fixture: opened
+[e2e] 11.4s  capture: sending CAPTURE_START
+[e2e] 11.5s  capture: ack received
+[e2e] 11.6s  #5  PASS  visible: root-scrollbar gutter is excluded without losing the right content edge
+[e2e] 11.6s  cleanup enter
+[e2e] 11.7s  cleanup done
+[e2e] 11.7s  START fullpage: short page (single segment)
+[e2e] 11.7s  fixture: opening
+[e2e] 12.4s  fixture: opened
+[e2e] 12.5s  capture: sending CAPTURE_START
+[e2e] 12.5s  capture: ack received
+[e2e] 12.8s  #6  PASS  fullpage: short page (single segment)
+[e2e] 12.8s  cleanup enter
+[e2e] 12.8s  cleanup done
+[e2e] 12.8s  START fullpage: exactly one viewport tall
+[e2e] 12.8s  fixture: opening
+[e2e] 15.4s  fixture: opened
+[e2e] 15.5s  heartbeat
+[e2e] 15.5s  capture: sending CAPTURE_START
+[e2e] 15.5s  capture: ack received
+[e2e] 15.8s  #7  PASS  fullpage: exactly one viewport tall
+[e2e] 15.8s  cleanup enter
+[e2e] 15.8s  cleanup done
+[e2e] 15.8s  START fullpage: scrollbar crop survives final partial segment
+[e2e] 15.8s  fixture: opening
+[e2e] 17.4s  fixture: opened
+[e2e] 17.5s  capture: sending CAPTURE_START
+[e2e] 17.5s  capture: ack received
+[e2e] 18.5s  #8  PASS  fullpage: scrollbar crop survives final partial segment
+[e2e] 18.5s  cleanup enter
+[e2e] 18.5s  cleanup done
+[e2e] 18.5s  START fullpage: medium 4000px
+[e2e] 18.5s  fixture: opening
+[e2e] 20.4s  fixture: opened
+[e2e] 20.5s  capture: sending CAPTURE_START
+[e2e] 20.5s  capture: ack received
+[e2e] 24.2s  #9  PASS  fullpage: medium 4000px
+[e2e] 24.2s  cleanup enter
+[e2e] 24.2s  cleanup done
+[e2e] 24.2s  START fullpage: tall 10500px (acceptance)
+[e2e] 24.2s  fixture: opening
+[e2e] 26.4s  fixture: opened
+[e2e] 26.5s  capture: sending CAPTURE_START
+[e2e] 26.5s  capture: ack received
+[e2e] 30.4s  heartbeat
+[e2e] 36.4s  #10  PASS  fullpage: tall 10500px (acceptance)
+[e2e] 36.4s  cleanup enter
+[e2e] 36.5s  cleanup done
+[e2e] 36.5s  START fullpage: page grows mid-capture
+[e2e] 36.5s  fixture: opening
+[e2e] 38.4s  fixture: opened
+[e2e] 38.5s  capture: sending CAPTURE_START
+[e2e] 38.5s  capture: ack received
+[e2e] 43.6s  #11  PASS  fullpage: page grows mid-capture
+[e2e] 43.6s  cleanup enter
+[e2e] 43.7s  cleanup done
+[e2e] part 1/8: 11 passed, 0 failed
+
+[e2e] === part 2/8 === building test extension...
+[e2e] launching C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe (headless)...
+[e2e] DevTools on port 62627
+[e2e] extension loaded: kcikcpfdhddbamhccpodkcehjdjmoblf
+[e2e] 0.0s  START fullpage: CSS smooth scrolling overridden
+[e2e] 0.0s  fixture: opening
+[e2e] 0.7s  fixture: opened
+[e2e] 0.7s  capture: sending CAPTURE_START
+[e2e] 0.8s  capture: ack received
+[e2e] runner keepalive attached (background throttling disabled, active state re-asserted every 10s)
+[e2e] part 2/8: runner open; waiting for report (up to 7 min)...
+[e2e] 6.1s  #1  PASS  fullpage: CSS smooth scrolling overridden
+[e2e] 6.1s  cleanup enter
+[e2e] 6.2s  cleanup done
+[e2e] 6.2s  START fullpage: sticky header (repetition tolerated)
+[e2e] 6.2s  fixture: opening
+[e2e] 6.7s  fixture: opened
+[e2e] 6.7s  capture: sending CAPTURE_START
+[e2e] 6.7s  capture: ack received
+[e2e] 12.6s  #2  PASS  fullpage: sticky header (repetition tolerated)
+[e2e] 12.6s  cleanup enter
+[e2e] 12.7s  cleanup done
+[e2e] 12.7s  START fullpage: fixed footer + floating button
+[e2e] 12.7s  fixture: opening
+[e2e] 14.7s  fixture: opened
+[e2e] 14.7s  capture: sending CAPTURE_START
+[e2e] 14.7s  capture: ack received
+[e2e] 15.7s  heartbeat
+[e2e] 19.9s  #3  PASS  fullpage: fixed footer + floating button
+[e2e] 19.9s  cleanup enter
+[e2e] 20.0s  cleanup done
+[e2e] 20.0s  START fullpage: horizontal overflow (partial support)
+[e2e] 20.0s  fixture: opening
+[e2e] 20.7s  fixture: opened
+[e2e] 20.7s  capture: sending CAPTURE_START
+[e2e] 20.7s  capture: ack received
+[e2e] 24.5s  #4  PASS  fullpage: horizontal overflow (partial support)
+[e2e] 24.5s  cleanup enter
+[e2e] 24.5s  cleanup done
+[e2e] 24.5s  START lazy content
+[e2e] 24.5s  fixture: opening
+[e2e] 26.7s  fixture: opened
+[e2e] 26.7s  capture: sending CAPTURE_START
+[e2e] 26.7s  capture: ack received
+[e2e] 30.7s  heartbeat
+[e2e] 31.2s  #5  PASS  fullpage: lazy-loaded slots turn green when scrolled
+[e2e] 31.2s  cleanup enter
+[e2e] 31.3s  cleanup done
+[e2e] 31.3s  START restricted page
+[e2e] 31.7s  capture: sending CAPTURE_START
+[e2e] 31.7s  capture: ack received
+[e2e] 31.7s  #6  PASS  restricted page rejected with UNSUPPORTED_PAGE
+[e2e] 31.8s  START concurrent rejected
+[e2e] 31.8s  fixture: opening
+[e2e] 33.7s  fixture: opened
+[e2e] 37.4s  #7  PASS  second capture while busy is rejected
+[e2e] 37.4s  cleanup enter
+[e2e] 37.4s  cleanup done
+[e2e] 37.4s  START window resize abort
+[e2e] 37.4s  fixture: opening
+[e2e] 38.7s  fixture: opened
+[e2e] 41.0s  #8  PASS  window resize mid-capture aborts with WINDOW_RESIZED
+[e2e] 41.0s  cleanup enter
+[e2e] 41.1s  cleanup done
+[e2e] 41.1s  START tab switch abort
+[e2e] 41.1s  fixture: opening
+[e2e] 41.7s  fixture: opened
+[e2e] 44.7s  #9  PASS  tab switch mid-capture aborts with TAB_NOT_ACTIVE instead of foreign pixels
+[e2e] 44.7s  cleanup enter
+[e2e] 44.8s  cleanup done
+[e2e] 44.8s  cleanup enter
+[e2e] 44.8s  cleanup done
+[e2e] 44.8s  START preview handoff
+[e2e] 44.8s  fixture: opening
+[e2e] 45.7s  heartbeat
+[e2e] 45.7s  fixture: opened
+[e2e] 45.7s  capture: sending CAPTURE_START
+[e2e] 45.7s  capture: ack received
+[e2e] 46.7s  #10  PASS  preview: real preview.html renders capture and dismisses loading overlay
+[e2e] 46.7s  cleanup enter
+[e2e] 46.8s  cleanup done
+[e2e] 46.8s  START crop editor
+[e2e] 46.8s  fixture: opening
+[e2e] 47.7s  fixture: opened
+[e2e] 47.7s  capture: sending CAPTURE_START
+[e2e] 47.7s  capture: ack received
+[e2e] 52.7s  #11  PASS  preview: crop apply, export, undo, redo, and zoom independence
+[e2e] 52.7s  cleanup enter
+[e2e] 52.8s  cleanup done
+[e2e] part 2/8: 11 passed, 0 failed
+
+[e2e] === part 3/8 === building test extension...
+[e2e] launching C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe (headless)...
+[e2e] DevTools on port 51050
+[e2e] extension loaded: kcikcpfdhddbamhccpodkcehjdjmoblf
+[e2e] 0.0s  START rectangle editor
+[e2e] 0.0s  fixture: opening
+[e2e] 1.3s  fixture: opened
+[e2e] 1.3s  capture: sending CAPTURE_START
+[e2e] 1.3s  capture: ack received
+[e2e] runner keepalive attached (background throttling disabled, active state re-asserted every 10s)
+[e2e] part 3/8: runner open; waiting for report (up to 7 min)...
+[e2e] 15.3s  heartbeat
+[e2e] 16.3s  #1  PASS  preview: Rectangle create/select/move/resize/delete/history/crop/export
+[e2e] 16.3s  cleanup enter
+[e2e] 16.4s  cleanup done
+[e2e] 16.4s  START tall rectangle scroll
+[e2e] 16.4s  fixture: opening
+[e2e] 17.3s  fixture: opened
+[e2e] 17.3s  capture: sending CAPTURE_START
+[e2e] 17.3s  capture: ack received
+[e2e] 27.3s  #2  PASS  preview: Rectangle creation remains source-aligned after tall-editor scrolling
+[e2e] 27.3s  cleanup enter
+[e2e] 27.4s  cleanup done
+[e2e] 27.4s  START stage4 mixed
+[e2e] 27.4s  fixture: opening
+[e2e] 29.3s  fixture: opened
+[e2e] 29.3s  capture: sending CAPTURE_START
+[e2e] 29.3s  capture: ack received
+[e2e] 30.3s  heartbeat
+[e2e] 45.3s  heartbeat
+[e2e] 49.3s  #3  PASS  preview: Arrow/Highlight/Marker mixed interaction, crop, history, and export
+[e2e] 49.3s  cleanup enter
+[e2e] 49.4s  cleanup done
+[e2e] 49.4s  START stage6 popovers
+[e2e] 49.4s  fixture: opening
+[e2e] 51.3s  fixture: opened
+[e2e] 51.3s  capture: sending CAPTURE_START
+[e2e] 51.3s  capture: ack received
+[e2e] 57.3s  #4  PASS  preview: compact tool popovers stay anchored, contained, and history-free
+[e2e] 57.3s  cleanup enter
+[e2e] 57.4s  cleanup done
+[e2e] 57.4s  START stage6 menu anchoring
+[e2e] 57.4s  fixture: opening
+[e2e] 59.3s  fixture: opened
+[e2e] 59.3s  capture: sending CAPTURE_START
+[e2e] 59.3s  capture: ack received
+[e2e] 60.3s  heartbeat
+[e2e] 75.3s  heartbeat
+[e2e] 90.3s  heartbeat
+[e2e] 105.3s  #5  PASS  preview: menus anchor to their own triggers; keyboard menu contract works
+[e2e] 105.3s  cleanup enter
+[e2e] 105.3s  heartbeat
+[e2e] 105.3s  cleanup done
+[e2e] 105.3s  START editor dock shell
+[e2e] 105.3s  fixture: opening
+[e2e] 107.3s  fixture: opened
+[e2e] 107.3s  capture: sending CAPTURE_START
+[e2e] 107.3s  capture: ack received
+[e2e] 120.3s  heartbeat
+[e2e] 135.3s  heartbeat
+[e2e] 150.3s  heartbeat
+[e2e] 160.3s  #6  PASS  preview: bottom tool dock order, labels, active states, and menus
+[e2e] 160.3s  cleanup enter
+[e2e] 160.4s  cleanup done
+[e2e] 160.4s  START context bar a11y
+[e2e] 160.4s  fixture: opening
+[e2e] 162.3s  fixture: opened
+[e2e] 162.3s  capture: sending CAPTURE_START
+[e2e] 162.3s  capture: ack received
+[e2e] 165.3s  heartbeat
+[e2e] 180.3s  heartbeat
+[e2e] 195.3s  #7  PASS  preview: context bar keyboard and aria contract
+[e2e] 195.3s  cleanup enter
+[e2e] 195.3s  heartbeat
+[e2e] 195.3s  cleanup done
+[e2e] 195.3s  START continuous numbers
+[e2e] 195.3s  fixture: opening
+[e2e] 197.3s  fixture: opened
+[e2e] 197.3s  capture: sending CAPTURE_START
+[e2e] 197.3s  capture: ack received
+[e2e] 210.3s  heartbeat
+[e2e] 215.3s  #8  PASS  preview: continuous Numbers placement, exits, and stable numbering
+[e2e] 215.3s  cleanup enter
+[e2e] 215.4s  cleanup done
+[e2e] 215.4s  START editor shortcuts switching
+[e2e] 215.4s  fixture: opening
+[e2e] 216.3s  fixture: opened
+[e2e] 216.3s  capture: sending CAPTURE_START
+[e2e] 216.3s  capture: ack received
+[e2e] 225.3s  heartbeat
+[e2e] 240.3s  heartbeat
+[e2e] 245.3s  #9  PASS  editor shortcuts: letters switch tools, S/P open menus, unknown keys ignored
+[e2e] 245.3s  cleanup enter
+[e2e] 245.3s  cleanup done
+[e2e] 245.3s  START editor shortcuts placement
+[e2e] 245.4s  fixture: opening
+[e2e] 246.3s  fixture: opened
+[e2e] 246.3s  capture: sending CAPTURE_START
+[e2e] 246.3s  capture: ack received
+[e2e] 255.3s  heartbeat
+[e2e] 270.3s  heartbeat
+[e2e] 279.3s  #10  PASS  editor shortcuts: Numbers flow, one-shot exits, text and transient suppression
+[e2e] 279.3s  cleanup enter
+[e2e] 279.3s  cleanup done
+[e2e] 279.3s  START editor shortcuts history
+[e2e] 279.3s  fixture: opening
+[e2e] 281.3s  fixture: opened
+[e2e] 281.3s  capture: sending CAPTURE_START
+[e2e] 281.3s  capture: ack received
+[e2e] 285.3s  heartbeat
+[e2e] 292.3s  #11  PASS  editor shortcuts history: Ctrl+Z/Y route to canvas, editables keep native ownership
+[e2e] 292.3s  cleanup enter
+[e2e] 292.3s  cleanup done
+[e2e] part 3/8: 11 passed, 0 failed
+
+[e2e] === part 4/8 === building test extension...
+[e2e] launching C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe (headless)...
+[e2e] DevTools on port 54192
+[e2e] extension loaded: kcikcpfdhddbamhccpodkcehjdjmoblf
+[e2e] 0.0s  START editor shortcuts backspace
+[e2e] 0.0s  fixture: opening
+[e2e] runner keepalive attached (background throttling disabled, active state re-asserted every 10s)
+[e2e] part 4/8: runner open; waiting for report (up to 7 min)...
+[e2e] 2.1s  fixture: opened
+[e2e] 2.1s  capture: sending CAPTURE_START
+[e2e] 2.2s  capture: ack received
+[e2e] 15.1s  heartbeat
+[e2e] 23.1s  #1  PASS  editor shortcuts backspace: canvas parity, editable and Crop safety, number stability
+[e2e] 23.2s  cleanup enter
+[e2e] 23.2s  cleanup done
+[e2e] 23.2s  START responsive chrome
+[e2e] 23.2s  fixture: opening
+[e2e] 24.1s  fixture: opened
+[e2e] 24.1s  capture: sending CAPTURE_START
+[e2e] 24.2s  capture: ack received
+[e2e] 30.1s  heartbeat
+[e2e] 45.1s  heartbeat
+[e2e] 49.1s  #2  PASS  preview: responsive editor chrome across desktop and narrow widths
+[e2e] 49.2s  cleanup enter
+[e2e] 49.2s  cleanup done
+[e2e] 49.2s  START workbench layout
+[e2e] 49.2s  fixture: opening
+[e2e] 50.1s  fixture: opened
+[e2e] 50.1s  capture: sending CAPTURE_START
+[e2e] 50.2s  capture: ack received
+[e2e] 60.1s  heartbeat
+[e2e] 75.1s  heartbeat
+[e2e] 83.1s  #3  PASS  preview: workbench layout keeps the capture still; rail at >=760px, dock below
+[e2e] 83.1s  cleanup enter
+[e2e] 83.2s  cleanup done
+[e2e] 83.2s  START workbench subtypes
+[e2e] 83.2s  fixture: opening
+[e2e] 85.1s  fixture: opened
+[e2e] 85.1s  capture: sending CAPTURE_START
+[e2e] 85.2s  capture: ack received
+[e2e] 90.1s  heartbeat
+[e2e] 105.1s  heartbeat
+[e2e] 117.1s  #4  PASS  preview: strip subtype control switches Shape/Privacy tools; S and P still open menus
+[e2e] 117.2s  cleanup enter
+[e2e] 117.2s  cleanup done
+[e2e] 117.2s  START editor overview
+[e2e] 117.2s  fixture: opening
+[e2e] 119.1s  fixture: opened
+[e2e] 119.1s  capture: sending CAPTURE_START
+[e2e] 119.2s  capture: ack received
+[e2e] 120.1s  heartbeat
+[e2e] 135.1s  heartbeat
+[e2e] 150.1s  heartbeat
+[e2e] 165.2s  heartbeat
+[e2e] 177.3s  #5  PASS  preview: whole-page overview navigates only, stays privacy-safe, follows zoom/crop
+[e2e] 177.3s  cleanup enter
+[e2e] 177.3s  cleanup done
+[e2e] 177.3s  START stage7 shapes
+[e2e] 177.3s  fixture: opening
+[e2e] 179.1s  fixture: opened
+[e2e] 179.1s  capture: sending CAPTURE_START
+[e2e] 179.2s  capture: ack received
+[e2e] 180.2s  heartbeat
+[e2e] 195.2s  heartbeat
+[e2e] 195.2s  #6  PASS  preview: Stage 7 Shapes menu, Line, Ellipse, crop, styles, history, and export
+[e2e] 195.2s  cleanup enter
+[e2e] 195.3s  cleanup done
+[e2e] 195.3s  START stage7 tall shapes
+[e2e] 195.3s  fixture: opening
+[e2e] 197.1s  fixture: opened
+[e2e] 197.1s  capture: sending CAPTURE_START
+[e2e] 197.2s  capture: ack received
+[e2e] 208.1s  #7  PASS  preview: Stage 7 Line and Ellipse remain source-aligned after tall-editor scrolling
+[e2e] 208.2s  cleanup enter
+[e2e] 208.2s  cleanup done
+[e2e] 208.2s  START stage8 privacy
+[e2e] 208.2s  fixture: opening
+[e2e] 210.1s  fixture: opened
+[e2e] 210.1s  heartbeat
+[e2e] 210.1s  capture: sending CAPTURE_START
+[e2e] 210.2s  capture: ack received
+[e2e] 224.2s  #8  PASS  preview: Stage 8 Privacy menu, local effects, styles, history, crop, and flattened export
+[e2e] 224.2s  cleanup enter
+[e2e] 224.2s  cleanup done
+[e2e] 224.2s  START stage8 tall privacy
+[e2e] 224.2s  fixture: opening
+[e2e] 225.1s  heartbeat
+[e2e] 226.1s  fixture: opened
+[e2e] 226.2s  capture: sending CAPTURE_START
+[e2e] 226.2s  capture: ack received
+[e2e] 234.2s  #9  PASS  preview: Stage 8 privacy regions remain source-aligned after tall-editor scrolling
+[e2e] 234.2s  cleanup enter
+[e2e] 234.2s  cleanup done
+[e2e] 234.2s  START stage11 focus zoom
+[e2e] 234.2s  fixture: opening
+[e2e] 236.1s  fixture: opened
+[e2e] 236.1s  capture: sending CAPTURE_START
+[e2e] 236.2s  capture: ack received
+[e2e] 240.2s  heartbeat
+[e2e] 255.2s  heartbeat
+[e2e] 262.1s  #10  PASS  preview: Stage 11 Focus Zoom create/move/resize, privacy-safe lens, and flattened export
+[e2e] 262.1s  cleanup enter
+[e2e] 262.2s  cleanup done
+[e2e] 262.2s  START stage11 focus magnification
+[e2e] 262.2s  fixture: opening
+[e2e] 264.1s  fixture: opened
+[e2e] 264.2s  capture: sending CAPTURE_START
+[e2e] 264.2s  capture: ack received
+[e2e] 270.2s  heartbeat
+[e2e] 276.1s  #11  PASS  preview: Stage 11 Focus Zoom live canvas shows genuinely magnified pixels (initial + after lens move)
+[e2e] 276.2s  cleanup enter
+[e2e] 276.2s  cleanup done
+[e2e] part 4/8: 11 passed, 0 failed
+
+[e2e] === part 5/8 === building test extension...
+[e2e] launching C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe (headless)...
+[e2e] DevTools on port 58500
+[e2e] extension loaded: kcikcpfdhddbamhccpodkcehjdjmoblf
+[e2e] 0.0s  START stage11 ring contrast
+[e2e] 0.0s  fixture: opening
+[e2e] 1.8s  fixture: opened
+[e2e] 1.9s  capture: sending CAPTURE_START
+[e2e] 1.9s  capture: ack received
+[e2e] runner keepalive attached (background throttling disabled, active state re-asserted every 10s)
+[e2e] part 5/8: runner open; waiting for report (up to 7 min)...
+[e2e] 6.8s  #1  FAIL  preview: Stage 11 source ring stays visible and subordinate on a white/light screenshot
+[e2e] 6.8s  cleanup enter
+[e2e] 6.8s  cleanup done
+[e2e] 6.8s  START stage5 text core
+[e2e] 6.8s  fixture: opening
+[e2e] 7.7s  fixture: opened
+[e2e] 7.7s  capture: sending CAPTURE_START
+[e2e] 7.7s  capture: ack received
+[e2e] 15.7s  heartbeat
+[e2e] 17.8s  #2  PASS  preview: Text create, click-outside/keyboard commit, edit, move, history, and export
+[e2e] 17.8s  cleanup enter
+[e2e] 17.8s  cleanup done
+[e2e] 17.8s  START stage5 text keyboard
+[e2e] 17.8s  fixture: opening
+[e2e] 19.7s  fixture: opened
+[e2e] 19.7s  capture: sending CAPTURE_START
+[e2e] 19.7s  capture: ack received
+[e2e] 28.7s  #3  PASS  preview: Text multiline keyboard isolation, empty behavior, and Crop
+[e2e] 28.7s  cleanup enter
+[e2e] 28.8s  cleanup done
+[e2e] 28.8s  START stage5 tall text
+[e2e] 28.8s  fixture: opening
+[e2e] 30.7s  heartbeat
+[e2e] 30.7s  fixture: opened
+[e2e] 30.7s  capture: sending CAPTURE_START
+[e2e] 30.7s  capture: ack received
+[e2e] 41.8s  #4  PASS  preview: Text remains source-aligned through tall-editor scrolling, zoom, edit, and export
+[e2e] 41.8s  cleanup enter
+[e2e] 41.9s  cleanup done
+[e2e] 41.9s  START stage5 text resize
+[e2e] 41.9s  fixture: opening
+[e2e] 43.7s  fixture: opened
+[e2e] 43.7s  capture: sending CAPTURE_START
+[e2e] 43.8s  capture: ack received
+[e2e] 45.7s  heartbeat
+[e2e] 57.8s  #5  PASS  preview: Text resize corners scale, sides rewrap, release keeps result, Escape/no-op add no history
+[e2e] 57.8s  cleanup enter
+[e2e] 57.8s  cleanup done
+[e2e] 57.8s  START stage5 text long word
+[e2e] 60.0s  heartbeat
+[e2e] 61.1s  #6  PASS  preview: long unbroken Text stays fully visible in the inline editor (exact 40xA reproduction)
+[e2e] 61.1s  START editor multi-select
+[e2e] 61.1s  fixture: opening
+[e2e] 62.7s  fixture: opened
+[e2e] 62.7s  capture: sending CAPTURE_START
+[e2e] 62.7s  capture: ack received
+[e2e] 75.7s  heartbeat
+[e2e] 78.7s  #7  PASS  preview: Select tool marquee, modifier toggles, group move/delete as one Undo step
+[e2e] 78.7s  cleanup enter
+[e2e] 78.8s  cleanup done
+[e2e] 78.8s  START editor style controls
+[e2e] 78.8s  fixture: opening
+[e2e] 79.7s  fixture: opened
+[e2e] 79.7s  capture: sending CAPTURE_START
+[e2e] 79.8s  capture: ack received
+[e2e] 90.7s  heartbeat
+[e2e] 91.7s  #8  PASS  preview: color palette + thickness slider (preview, one Undo step, cancel, focus)
+[e2e] 91.7s  cleanup enter
+[e2e] 91.8s  cleanup done
+[e2e] 91.8s  START preview stale id
+[e2e] 95.1s  #9  PASS  preview: unknown capture id shows bounded error (never infinite loading)
+[e2e] 95.1s  START service-worker restart
+[e2e] 95.1s  fixture: opening
+[e2e] 95.7s  fixture: opened
+[e2e] 95.7s  capture: sending CAPTURE_START
+[e2e] 95.7s  capture: ack received
+[e2e] 105.7s  heartbeat
+[e2e] service-worker kill: workerGone=true
+[e2e] 109.7s  #10  PASS  handoff survives service-worker termination (session mirror)
+[e2e] 109.7s  cleanup enter
+[e2e] 109.8s  cleanup done
+[e2e] 109.8s  START guide store idb
+[e2e] 111.9s  #11  PASS  guide creator: real IndexedDB persistence, revisions, cascades, privacy-safe thumbnail
+[e2e] part 5/8: 10 passed, 1 failed
+
+[e2e] === part 6/8 === building test extension...
+[e2e] launching C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe (headless)...
+[e2e] DevTools on port 64188
+[e2e] extension loaded: kcikcpfdhddbamhccpodkcehjdjmoblf
+[e2e] 0.0s  START guide-steps workspace
+[e2e] 2.1s  #1  PASS  guide-steps: real steps render privacy-safe, selection/URL canonical, covers, reconciliation
+[e2e] 2.1s  START guide-first save as step
+[e2e] runner keepalive attached (background throttling disabled, active state re-asserted every 10s)
+[e2e] part 6/8: runner open; waiting for report (up to 7 min)...
+[e2e] 2.9s  fixture: opening
+[e2e] 4.8s  fixture: opened
+[e2e] 4.8s  capture: sending CAPTURE_START
+[e2e] 4.8s  capture: ack received
+[e2e] 10.8s  fixture: opening
+[e2e] 12.8s  fixture: opened
+[e2e] 12.8s  capture: sending CAPTURE_START
+[e2e] 12.8s  capture: ack received
+[e2e] 14.8s  fixture: opening
+[e2e] 15.8s  heartbeat
+[e2e] 15.8s  fixture: opened
+[e2e] 15.8s  capture: sending CAPTURE_START
+[e2e] 15.8s  capture: ack received
+[e2e] 17.8s  cleanup enter
+[e2e] 17.8s  cleanup done
+[e2e] 17.8s  #2  PASS  guide-first: Capture Next Step, editor Save as Step, persistence, workspace return
+[e2e] 17.8s  START guide-first capture-first add to guide
+[e2e] 18.8s  fixture: opening
+[e2e] 20.8s  fixture: opened
+[e2e] 20.8s  capture: sending CAPTURE_START
+[e2e] 20.8s  capture: ack received
+[e2e] 27.8s  fixture: opening
+[e2e] 28.8s  fixture: opened
+[e2e] 28.8s  capture: sending CAPTURE_START
+[e2e] 28.8s  capture: ack received
+[e2e] 30.8s  heartbeat
+[e2e] 32.8s  fixture: opening
+[e2e] 34.8s  fixture: opened
+[e2e] 34.8s  capture: sending CAPTURE_START
+[e2e] 34.8s  capture: ack received
+[e2e] 38.8s  fixture: opening
+[e2e] 39.8s  fixture: opened
+[e2e] 39.8s  capture: sending CAPTURE_START
+[e2e] 39.9s  capture: ack received
+[e2e] 43.8s  fixture: opening
+[e2e] 45.8s  heartbeat
+[e2e] 45.8s  fixture: opened
+[e2e] 45.8s  capture: sending CAPTURE_START
+[e2e] 45.8s  capture: ack received
+[e2e] 47.8s  fixture: opening
+[e2e] 48.8s  fixture: opened
+[e2e] 48.8s  capture: sending CAPTURE_START
+[e2e] 48.8s  capture: ack received
+[e2e] 51.8s  cleanup enter
+[e2e] 51.9s  cleanup done
+[e2e] 51.9s  #3  PASS  guide-first: capture-first Add to Guide (existing, preservation, new, cancel, failure)
+[e2e] 51.9s  START guides-ui core
+[e2e] 60.8s  heartbeat
+[e2e] 61.8s  #4  PASS  guides-ui: My Guides shell, empty state, required title, create, duplicates, routing
+[e2e] 61.8s  START guides-ui autosave + conflict
+[e2e] 75.8s  heartbeat
+[e2e] 77.8s  #5  PASS  guides-ui: autosave persistence, rapid sequential edits, real two-context revision conflict
+[e2e] 77.8s  START guides-ui deletion + corrupt + stale
+[e2e] 89.8s  #6  PASS  guides-ui: delete flows, Delete All, malformed-record visibility, stale URL, session cleanup
+[e2e] 89.8s  START guides-ui layout + keyboard
+[e2e] 90.8s  heartbeat
+[e2e] 96.8s  #7  PASS  guides-ui: narrow-width sidebar collapse without overflow, keyboard create flow
+[e2e] 96.8s  START guides-ui visual alignment
+[e2e] 100.8s  #8  PASS  guides-ui: visual alignment tokens, rows, narrow My Guides
+[e2e] 100.8s  START popup guides entry
+[e2e] 110.9s  #9  PASS  popup: My Guides opens once, focuses the registered tab, falls back when stale, preserves the workspace
+[e2e] 110.9s  START popup stale active preserves registry
+[e2e] 112.8s  heartbeat
+[e2e] 115.8s  #10  PASS  popup: stale active guide clears the session block, preserves the tab registry
+[e2e] 115.8s  START guide-step-management text
+[e2e] 120.8s  heartbeat
+[e2e] 155.8s  heartbeat
+[e2e] 156.8s  #11  PASS  guide-step-management: step text autosave, switch flush, conflict
+[e2e] part 6/8: 11 passed, 0 failed
+
+[e2e] === part 7/8 === building test extension...
+[e2e] launching C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe (headless)...
+[e2e] DevTools on port 57753
+[e2e] extension loaded: kcikcpfdhddbamhccpodkcehjdjmoblf
+[e2e] 0.0s  START guide-step-management reorder delete
+[e2e] runner keepalive attached (background throttling disabled, active state re-asserted every 10s)
+[e2e] part 7/8: runner open; waiting for report (up to 7 min)...
+[e2e] 15.0s  heartbeat
+[e2e] 17.8s  #1  PASS  guide-step-management: reorder, delete, cover, responsive
+[e2e] 17.8s  START guide-step-management p3 presentation stability
+[e2e] 18.8s  #2  PASS  guide-step-management: A5.1P3 title focus modality, Steps rail stays put on bottom tall→short switch
+[e2e] 18.8s  START guide-step-edit roundtrip: workspace entry, save, cancel, isolation
+[e2e] 30.6s  heartbeat
+[e2e] 41.6s  fixture: opening
+[e2e] 43.6s  fixture: opened
+[e2e] 43.6s  capture: sending CAPTURE_START
+[e2e] 43.6s  capture: ack received
+[e2e] 45.0s  heartbeat
+[e2e] 45.2s  #3  PASS  guide-step-edit roundtrip: workspace entry, save, cancel, isolation
+[e2e] 45.2s  START guide-step-edit conflict: shared-revision race, banner, reload, return
+[e2e] 60.6s  heartbeat
+[e2e] 67.2s  #4  PASS  guide-step-edit conflict: shared-revision race, banner, reload, return
+[e2e] 67.2s  START guide-step-edit privacy: redact/blur/pixelate/focus survive the roundtrip
+[e2e] 73.2s  #5  PASS  guide-step-edit privacy: redact/blur/pixelate/focus survive the roundtrip
+[e2e] 73.2s  START guide-step-edit saved-fallback: embedded save shows Saved, retry never resaves
+[e2e] 75.0s  heartbeat
+[e2e] 81.2s  #6  PASS  guide-step-edit saved-fallback: embedded save shows Saved, retry never resaves
+[e2e] 81.2s  START guide-preview: route, read model, omission, missing-step, empty states
+[e2e] 89.5s  #7  PASS  guide-preview: route, read model, omission, missing-step, empty states
+[e2e] 89.5s  START guide-preview-entry: workspace button, flush, back, history, selection
+[e2e] 90.0s  heartbeat
+[e2e] 96.8s  #8  PASS  guide-preview-entry: workspace button, flush, back, history, selection
+[e2e] 96.8s  START guide-preview-blocked: conflict refusal preserves workspace, recovery opens
+[e2e] 99.6s  #9  PASS  guide-preview-blocked: conflict refusal preserves workspace, recovery opens
+[e2e] 99.6s  START guide-preview-state: disabled empty, delete-to-zero, active guide, same tab
+[e2e] 104.8s  #10  PASS  guide-preview-state: disabled empty, delete-to-zero, active guide, same tab
+[e2e] 104.8s  START guide-preview-print: readiness gate, seam invocation, gaps, zero-step, no-write
+[e2e] 105.0s  heartbeat
+[e2e] 109.9s  #11  PASS  guide-preview-print: readiness gate, seam invocation, gaps, zero-step, no-write
+[e2e] part 7/8: 11 passed, 0 failed
+
+[e2e] === part 8/8 === building test extension...
+[e2e] launching C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe (headless)...
+[e2e] DevTools on port 54966
+[e2e] extension loaded: kcikcpfdhddbamhccpodkcehjdjmoblf
+[e2e] 0.0s  START guide-preview-print-media: action chrome hidden, document visible
+[e2e] 0.5s  #1  PASS  guide-preview-print-media: action chrome hidden, document visible
+[e2e] 0.5s  START guide-preview-render: privacy-safe pixels, order, full resolution, settled
+[e2e] 1.0s  #2  PASS  guide-preview-render: privacy-safe pixels, order, full resolution, settled
+[e2e] 1.0s  START guide-preview-failures: bounded errors, settle-with-gaps, no raw fallback
+[e2e] 1.4s  #3  PASS  guide-preview-failures: bounded errors, settle-with-gaps, no raw fallback
+[e2e] 1.4s  START jpeg core
+[e2e] 1.4s  #4  PASS  jpeg core: pristine/MIME/dims/white/crop/redact/presets
+[e2e] 1.4s  START export menu ui
+[e2e] 1.4s  fixture: opening
+[e2e] runner keepalive attached (background throttling disabled, active state re-asserted every 10s)
+[e2e] part 8/8: runner open; waiting for report (up to 7 min)...
+[e2e] 2.7s  fixture: opened
+[e2e] 2.7s  capture: sending CAPTURE_START
+[e2e] 2.7s  capture: ack received
+[e2e] 15.7s  heartbeat
+[e2e] 30.7s  heartbeat
+[e2e] 35.7s  #5  PASS  export menu: trigger/actions/PNG/JPEG/keyboard/panel/D051
+[e2e] 35.7s  cleanup enter
+[e2e] 35.8s  cleanup done
+[e2e] 35.8s  START export menu saved step
+[e2e] 36.4s  #6  PASS  export menu: saved-Step JPEG export changes no Guide state
+[e2e] part 8/8: 6 passed, 0 failed
+
+=== E2E RESULTS ===
+PASS  visible: short page
+PASS  area: draw, adjust, Enter-confirm uses final pixels with no overlay leak
+PASS  area: reverse drag normalizes to the same source region
+PASS  area: Escape cleans overlay and creates no capture
+PASS  visible: root-scrollbar gutter is excluded without losing the right content edge
+PASS  fullpage: short page (single segment)
+PASS  fullpage: exactly one viewport tall
+PASS  fullpage: scrollbar crop survives final partial segment
+PASS  fullpage: medium 4000px
+PASS  fullpage: tall 10500px (acceptance)
+PASS  fullpage: page grows mid-capture
+PASS  fullpage: CSS smooth scrolling overridden
+PASS  fullpage: sticky header (repetition tolerated)
+PASS  fullpage: fixed footer + floating button
+PASS  fullpage: horizontal overflow (partial support)
+PASS  fullpage: lazy-loaded slots turn green when scrolled
+PASS  restricted page rejected with UNSUPPORTED_PAGE — code=UNSUPPORTED_PAGE
+PASS  second capture while busy is rejected — second.code=CAPTURE_IN_PROGRESS
+PASS  window resize mid-capture aborts with WINDOW_RESIZED — code=WINDOW_RESIZED
+PASS  tab switch mid-capture aborts with TAB_NOT_ACTIVE instead of foreign pixels — code=TAB_NOT_ACTIVE
+PASS  preview: real preview.html renders capture and dismisses loading overlay
+PASS  preview: crop apply, export, undo, redo, and zoom independence
+PASS  preview: Rectangle create/select/move/resize/delete/history/crop/export
+PASS  preview: Rectangle creation remains source-aligned after tall-editor scrolling
+PASS  preview: Arrow/Highlight/Marker mixed interaction, crop, history, and export
+PASS  preview: compact tool popovers stay anchored, contained, and history-free
+PASS  preview: menus anchor to their own triggers; keyboard menu contract works
+PASS  preview: bottom tool dock order, labels, active states, and menus
+PASS  preview: context bar keyboard and aria contract
+PASS  preview: continuous Numbers placement, exits, and stable numbering
+PASS  editor shortcuts: letters switch tools, S/P open menus, unknown keys ignored
+PASS  editor shortcuts: Numbers flow, one-shot exits, text and transient suppression
+PASS  editor shortcuts history: Ctrl+Z/Y route to canvas, editables keep native ownership
+PASS  editor shortcuts backspace: canvas parity, editable and Crop safety, number stability
+PASS  preview: responsive editor chrome across desktop and narrow widths
+PASS  preview: workbench layout keeps the capture still; rail at >=760px, dock below
+PASS  preview: strip subtype control switches Shape/Privacy tools; S and P still open menus
+PASS  preview: whole-page overview navigates only, stays privacy-safe, follows zoom/crop
+PASS  preview: Stage 7 Shapes menu, Line, Ellipse, crop, styles, history, and export
+PASS  preview: Stage 7 Line and Ellipse remain source-aligned after tall-editor scrolling
+PASS  preview: Stage 8 Privacy menu, local effects, styles, history, crop, and flattened export
+PASS  preview: Stage 8 privacy regions remain source-aligned after tall-editor scrolling
+PASS  preview: Stage 11 Focus Zoom create/move/resize, privacy-safe lens, and flattened export
+PASS  preview: Stage 11 Focus Zoom live canvas shows genuinely magnified pixels (initial + after lens move)
+FAIL  preview: Stage 11 source ring stays visible and subordinate on a white/light screenshot — exported source ring is effectively invisible on white: only 7% of boundary-band samples differ from pure white
+PASS  preview: Text create, click-outside/keyboard commit, edit, move, history, and export
+PASS  preview: Text multiline keyboard isolation, empty behavior, and Crop
+PASS  preview: Text remains source-aligned through tall-editor scrolling, zoom, edit, and export
+PASS  preview: Text resize corners scale, sides rewrap, release keeps result, Escape/no-op add no history
+PASS  preview: long unbroken Text stays fully visible in the inline editor (exact 40xA reproduction)
+PASS  preview: Select tool marquee, modifier toggles, group move/delete as one Undo step
+PASS  preview: color palette + thickness slider (preview, one Undo step, cancel, focus)
+PASS  preview: unknown capture id shows bounded error (never infinite loading) — "The captured image is no longer available (the extension worker restarted). Please capture again."
+PASS  handoff survives service-worker termination (session mirror)
+PASS  guide creator: real IndexedDB persistence, revisions, cascades, privacy-safe thumbnail
+PASS  guide-steps: real steps render privacy-safe, selection/URL canonical, covers, reconciliation
+PASS  guide-first: Capture Next Step, editor Save as Step, persistence, workspace return
+PASS  guide-first: capture-first Add to Guide (existing, preservation, new, cancel, failure)
+PASS  guides-ui: My Guides shell, empty state, required title, create, duplicates, routing
+PASS  guides-ui: autosave persistence, rapid sequential edits, real two-context revision conflict
+PASS  guides-ui: delete flows, Delete All, malformed-record visibility, stale URL, session cleanup
+PASS  guides-ui: narrow-width sidebar collapse without overflow, keyboard create flow
+PASS  guides-ui: visual alignment tokens, rows, narrow My Guides
+PASS  popup: My Guides opens once, focuses the registered tab, falls back when stale, preserves the workspace
+PASS  popup: stale active guide clears the session block, preserves the tab registry
+PASS  guide-step-management: step text autosave, switch flush, conflict
+PASS  guide-step-management: reorder, delete, cover, responsive
+PASS  guide-step-management: A5.1P3 title focus modality, Steps rail stays put on bottom tall→short switch
+PASS  guide-step-edit roundtrip: workspace entry, save, cancel, isolation
+PASS  guide-step-edit conflict: shared-revision race, banner, reload, return
+PASS  guide-step-edit privacy: redact/blur/pixelate/focus survive the roundtrip
+PASS  guide-step-edit saved-fallback: embedded save shows Saved, retry never resaves
+PASS  guide-preview: route, read model, omission, missing-step, empty states
+PASS  guide-preview-entry: workspace button, flush, back, history, selection
+PASS  guide-preview-blocked: conflict refusal preserves workspace, recovery opens
+PASS  guide-preview-state: disabled empty, delete-to-zero, active guide, same tab
+PASS  guide-preview-print: readiness gate, seam invocation, gaps, zero-step, no-write
+PASS  guide-preview-print-media: action chrome hidden, document visible
+PASS  guide-preview-render: privacy-safe pixels, order, full resolution, settled
+PASS  guide-preview-failures: bounded errors, settle-with-gaps, no raw fallback
+PASS  jpeg core: pristine/MIME/dims/white/crop/redact/presets
+PASS  export menu: trigger/actions/PNG/JPEG/keyboard/panel/D051
+PASS  export menu: saved-Step JPEG export changes no Guide state
+
+82 passed, 1 failed in 8 part(s) (Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36 Edg/157.0.0.0)
+
+--- runner log ---
+runner starting; base = http://127.0.0.1:59533/fixture/ focus = all part = 1/8
+part 1/8: scenarios visible, area core, area reverse, area escape, scrollbar cleanup, fullpage: short page (single segment), fullpage: exactly one viewport tall, fullpage: scrollbar crop survives final partial segment, fullpage: medium 4000px, fullpage: tall 10500px (acceptance), fullpage: page grows mid-capture
+tabs: 153968797  | 153968799 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 153968801*
+PASS visible: short page
+tabs: 153968797  | 153968799 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 153968805*
+PASS area: draw, adjust, Enter-confirm uses final pixels with no overlay leak
+tabs: 153968797  | 153968799 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 153968809*http://127.0.0.1:59533/fixture/short.html
+PASS area: reverse drag normalizes to the same source region
+tabs: 153968797  | 153968799 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 153968813*http://127.0.0.1:59533/fixture/short.html
+PASS area: Escape cleans overlay and creates no capture
+tabs: 153968797  | 153968799 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 153968815*
+PASS visible: root-scrollbar gutter is excluded without losing the right content edge
+tabs: 153968797  | 153968799 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 153968819*http://127.0.0.1:59533/fixture/short.html
+PASS fullpage: short page (single segment)
+tabs: 153968797  | 153968799 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 153968823*
+PASS fullpage: exactly one viewport tall
+tabs: 153968797  | 153968799 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 153968827*
+PASS fullpage: scrollbar crop survives final partial segment
+tabs: 153968797  | 153968799 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 153968831*http://127.0.0.1:59533/fixture/medium.html
+PASS fullpage: medium 4000px
+tabs: 153968797  | 153968799 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 153968835*
+PASS fullpage: tall 10500px (acceptance)
+tabs: 153968797  | 153968799 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 153968839*
+PASS fullpage: page grows mid-capture
+SUMMARY 11 passed, 0 failed
+runner starting; base = http://127.0.0.1:59533/fixture/ focus = all part = 2/8
+part 2/8: scenarios fullpage: CSS smooth scrolling overridden, fullpage: sticky header (repetition tolerated), fullpage: fixed footer + floating button, fullpage: horizontal overflow (partial support), lazy content, restricted page, concurrent rejected, window resize abort, tab switch abort, preview handoff, crop editor
+tabs: 1256793774  | 1256793776 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1256793778*http://127.0.0.1:59533/fixture/smooth-scroll.htm
+PASS fullpage: CSS smooth scrolling overridden
+tabs: 1256793774  | 1256793776 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1256793782*http://127.0.0.1:59533/fixture/sticky-header.htm
+PASS fullpage: sticky header (repetition tolerated)
+tabs: 1256793774  | 1256793776 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1256793786*http://127.0.0.1:59533/fixture/fixed-overlay.htm
+PASS fullpage: fixed footer + floating button
+tabs: 1256793774  | 1256793776 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1256793790*http://127.0.0.1:59533/fixture/horizontal-overfl
+PASS fullpage: horizontal overflow (partial support)
+tabs: 1256793774  | 1256793776 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1256793794*
+PASS fullpage: lazy-loaded slots turn green when scrolled
+PASS restricted page rejected with UNSUPPORTED_PAGE — code=UNSUPPORTED_PAGE
+tabs: 1256793774  | 1256793776 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1256793802*http://127.0.0.1:59533/fixture/medium.html
+PASS second capture while busy is rejected — second.code=CAPTURE_IN_PROGRESS
+tabs: 1256793774  | 1256793776 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1256793803 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1256793805*http://127.0.0.1:59533/fixture/medium.html
+PASS window resize mid-capture aborts with WINDOW_RESIZED — code=WINDOW_RESIZED
+tabs: 1256793774  | 1256793776 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1256793806 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1256793809*http://127.0.0.1:59533/fixture/medium.html
+PASS tab switch mid-capture aborts with TAB_NOT_ACTIVE instead of foreign pixels — code=TAB_NOT_ACTIVE
+tabs: 1256793774  | 1256793776 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1256793816*http://127.0.0.1:59533/fixture/short.html
+PASS preview: real preview.html renders capture and dismisses loading overlay
+tabs: 1256793774  | 1256793776 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1256793820*http://127.0.0.1:59533/fixture/slightly-taller.h
+PASS preview: crop apply, export, undo, redo, and zoom independence
+SUMMARY 11 passed, 0 failed
+runner starting; base = http://127.0.0.1:59533/fixture/ focus = all part = 3/8
+part 3/8: scenarios rectangle editor, tall rectangle scroll, stage4 mixed, stage6 popovers, stage6 menu anchoring, editor dock shell, context bar a11y, continuous numbers, editor shortcuts switching, editor shortcuts placement, editor shortcuts history
+tabs: 1455798111  | 1455798113 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1455798115*http://127.0.0.1:59533/fixture/short.html
+PASS preview: Rectangle create/select/move/resize/delete/history/crop/export
+tabs: 1455798111  | 1455798113 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1455798119*http://127.0.0.1:59533/fixture/medium.html
+PASS preview: Rectangle creation remains source-aligned after tall-editor scrolling
+tabs: 1455798111  | 1455798113 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1455798123*http://127.0.0.1:59533/fixture/short.html
+PASS preview: Arrow/Highlight/Marker mixed interaction, crop, history, and export
+tabs: 1455798111  | 1455798113 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1455798127*http://127.0.0.1:59533/fixture/short.html
+PASS preview: compact tool popovers stay anchored, contained, and history-free
+tabs: 1455798111  | 1455798113 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1455798131*http://127.0.0.1:59533/fixture/short.html
+PASS preview: menus anchor to their own triggers; keyboard menu contract works
+tabs: 1455798111  | 1455798113 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1455798135*
+PASS preview: bottom tool dock order, labels, active states, and menus
+tabs: 1455798111  | 1455798113 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1455798139*
+PASS preview: context bar keyboard and aria contract
+tabs: 1455798111  | 1455798113 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1455798143*
+PASS preview: continuous Numbers placement, exits, and stable numbering
+tabs: 1455798111  | 1455798113 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1455798147*http://127.0.0.1:59533/fixture/short.html
+PASS editor shortcuts: letters switch tools, S/P open menus, unknown keys ignored
+tabs: 1455798111  | 1455798113 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1455798151*http://127.0.0.1:59533/fixture/short.html
+PASS editor shortcuts: Numbers flow, one-shot exits, text and transient suppression
+tabs: 1455798111  | 1455798113 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1455798155*
+PASS editor shortcuts history: Ctrl+Z/Y route to canvas, editables keep native ownership
+SUMMARY 11 passed, 0 failed
+runner starting; base = http://127.0.0.1:59533/fixture/ focus = all part = 4/8
+part 4/8: scenarios editor shortcuts backspace, responsive chrome, workbench layout, workbench subtypes, editor overview, stage7 shapes, stage7 tall shapes, stage8 privacy, stage8 tall privacy, stage11 focus zoom, stage11 focus magnification
+tabs: 1322692812  | 1322692814 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1322692816*
+PASS editor shortcuts backspace: canvas parity, editable and Crop safety, number stability
+tabs: 1322692812  | 1322692814 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1322692820*http://127.0.0.1:59533/fixture/short.html
+PASS preview: responsive editor chrome across desktop and narrow widths
+tabs: 1322692812  | 1322692814 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1322692824*http://127.0.0.1:59533/fixture/short.html
+PASS preview: workbench layout keeps the capture still; rail at >=760px, dock below
+tabs: 1322692812  | 1322692814 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1322692828*
+PASS preview: strip subtype control switches Shape/Privacy tools; S and P still open menus
+tabs: 1322692812  | 1322692814 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1322692832*
+PASS preview: whole-page overview navigates only, stays privacy-safe, follows zoom/crop
+tabs: 1322692812  | 1322692814 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1322692836*
+PASS preview: Stage 7 Shapes menu, Line, Ellipse, crop, styles, history, and export
+tabs: 1322692812  | 1322692814 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1322692840*http://127.0.0.1:59533/fixture/medium.html
+PASS preview: Stage 7 Line and Ellipse remain source-aligned after tall-editor scrolling
+tabs: 1322692812  | 1322692814 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1322692844*http://127.0.0.1:59533/fixture/short.html
+PASS preview: Stage 8 Privacy menu, local effects, styles, history, crop, and flattened export
+tabs: 1322692812  | 1322692814 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1322692848*http://127.0.0.1:59533/fixture/medium.html
+PASS preview: Stage 8 privacy regions remain source-aligned after tall-editor scrolling
+tabs: 1322692812  | 1322692814 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1322692852*http://127.0.0.1:59533/fixture/short.html
+PASS preview: Stage 11 Focus Zoom create/move/resize, privacy-safe lens, and flattened export
+tabs: 1322692812  | 1322692814 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1322692856*
+PASS preview: Stage 11 Focus Zoom live canvas shows genuinely magnified pixels (initial + after lens move)
+SUMMARY 11 passed, 0 failed
+runner starting; base = http://127.0.0.1:59533/fixture/ focus = all part = 5/8
+part 5/8: scenarios stage11 ring contrast, stage5 text core, stage5 text keyboard, stage5 tall text, stage5 text resize, stage5 text long word, editor multi-select, editor style controls, preview stale id, service-worker restart, guide store idb
+tabs: 599990635  | 599990637 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 599990639*http://127.0.0.1:59533/fixture/white.html
+FAIL preview: Stage 11 source ring stays visible and subordinate on a white/light screenshot — exported source ring is effectively invisible on white: only 7% of boundary-band samples differ from pure white
+tabs: 599990635  | 599990637 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 599990643*http://127.0.0.1:59533/fixture/short.html
+PASS preview: Text create, click-outside/keyboard commit, edit, move, history, and export
+tabs: 599990635  | 599990637 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 599990647*http://127.0.0.1:59533/fixture/short.html
+PASS preview: Text multiline keyboard isolation, empty behavior, and Crop
+tabs: 599990635  | 599990637 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 599990651*http://127.0.0.1:59533/fixture/medium.html
+PASS preview: Text remains source-aligned through tall-editor scrolling, zoom, edit, and export
+tabs: 599990635  | 599990637 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 599990655*http://127.0.0.1:59533/fixture/short.html
+PASS preview: Text resize corners scale, sides rewrap, release keeps result, Escape/no-op add no history
+PASS preview: long unbroken Text stays fully visible in the inline editor (exact 40xA reproduction)
+tabs: 599990635  | 599990637 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 599990659*
+PASS preview: Select tool marquee, modifier toggles, group move/delete as one Undo step
+tabs: 599990635  | 599990637 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 599990663*http://127.0.0.1:59533/fixture/short.html
+PASS preview: color palette + thickness slider (preview, one Undo step, cancel, focus)
+PASS preview: unknown capture id shows bounded error (never infinite loading) — "The captured image is no longer available (the extension worker restarted). Please capture again."
+tabs: 599990635  | 599990637 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 599990667*http://127.0.0.1:59533/fixture/short.html
+PASS handoff survives service-worker termination (session mirror)
+PASS guide creator: real IndexedDB persistence, revisions, cascades, privacy-safe thumbnail
+SUMMARY 10 passed, 1 failed
+runner starting; base = http://127.0.0.1:59533/fixture/ focus = all part = 6/8
+part 6/8: scenarios guide-steps workspace, guide-first save as step, guide-first capture-first add to guide, guides-ui core, guides-ui autosave + conflict, guides-ui deletion + corrupt + stale, guides-ui layout + keyboard, guides-ui visual alignment, popup guides entry, popup stale active preserves registry, guide-step-management text
+PASS guide-steps: real steps render privacy-safe, selection/URL canonical, covers, reconciliation
+tabs: 634735229  | 634735231 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 634735233*
+tabs: 634735229  | 634735231 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 634735233 http://127.0.0.1:59533/fixture/short.html | 634735234 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 634735235 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 634735236*
+tabs: 634735229  | 634735231 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 634735233 http://127.0.0.1:59533/fixture/short.html | 634735236 http://127.0.0.1:59533/fixture/short.html | 634735239 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 634735240 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 634735241*http://127.0.0.1:59533/fixture/short.html
+PASS guide-first: Capture Next Step, editor Save as Step, persistence, workspace return
+tabs: 634735229  | 634735231 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 634735233 http://127.0.0.1:59533/fixture/short.html | 634735236 http://127.0.0.1:59533/fixture/short.html | 634735247*
+tabs: 634735229  | 634735231 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 634735233 http://127.0.0.1:59533/fixture/short.html | 634735236 http://127.0.0.1:59533/fixture/short.html | 634735247 http://127.0.0.1:59533/fixture/short.html | 634735248 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 634735249 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 634735250*http://127.0.0.1:59533/fixture/short.html
+tabs: 634735229  | 634735231 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 634735233 http://127.0.0.1:59533/fixture/short.html | 634735236 http://127.0.0.1:59533/fixture/short.html | 634735247 http://127.0.0.1:59533/fixture/short.html | 634735250 http://127.0.0.1:59533/fixture/short.html | 634735253 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 634735254 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 634735255*
+tabs: 634735229  | 634735231 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 634735233 http://127.0.0.1:59533/fixture/short.html | 634735236 http://127.0.0.1:59533/fixture/short.html | 634735247 http://127.0.0.1:59533/fixture/short.html | 634735250 http://127.0.0.1:59533/fixture/short.html | 634735255 http://127.0.0.1:59533/fixture/short.html | 634735258 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 634735259 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 634735260*http://127.0.0.1:59533/fixture/short.html
+tabs: 634735229  | 634735231 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 634735233 http://127.0.0.1:59533/fixture/short.html | 634735236 http://127.0.0.1:59533/fixture/short.html | 634735247 http://127.0.0.1:59533/fixture/short.html | 634735250 http://127.0.0.1:59533/fixture/short.html | 634735255 http://127.0.0.1:59533/fixture/short.html | 634735260 http://127.0.0.1:59533/fixture/short.html | 634735263 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 634735264 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 634735265*http://127.0.0.1:59533/fixture/short.html
+tabs: 634735229  | 634735231 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 634735233 http://127.0.0.1:59533/fixture/short.html | 634735236 http://127.0.0.1:59533/fixture/short.html | 634735247 http://127.0.0.1:59533/fixture/short.html | 634735250 http://127.0.0.1:59533/fixture/short.html | 634735255 http://127.0.0.1:59533/fixture/short.html | 634735260 http://127.0.0.1:59533/fixture/short.html | 634735265 http://127.0.0.1:59533/fixture/short.html | 634735268 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 634735269*http://127.0.0.1:59533/fixture/short.html
+PASS guide-first: capture-first Add to Guide (existing, preservation, new, cancel, failure)
+PASS guides-ui: My Guides shell, empty state, required title, create, duplicates, routing
+PASS guides-ui: autosave persistence, rapid sequential edits, real two-context revision conflict
+PASS guides-ui: delete flows, Delete All, malformed-record visibility, stale URL, session cleanup
+PASS guides-ui: narrow-width sidebar collapse without overflow, keyboard create flow
+PASS guides-ui: visual alignment tokens, rows, narrow My Guides
+PASS popup: My Guides opens once, focuses the registered tab, falls back when stale, preserves the workspace
+PASS popup: stale active guide clears the session block, preserves the tab registry
+PASS guide-step-management: step text autosave, switch flush, conflict
+SUMMARY 11 passed, 0 failed
+runner starting; base = http://127.0.0.1:59533/fixture/ focus = all part = 7/8
+part 7/8: scenarios guide-step-management reorder delete, guide-step-management p3 presentation stability, guide-step-edit roundtrip: workspace entry, save, cancel, isolation, guide-step-edit conflict: shared-revision race, banner, reload, return, guide-step-edit privacy: redact/blur/pixelate/focus survive the roundtrip, guide-step-edit saved-fallback: embedded save shows Saved, retry never resaves, guide-preview: route, read model, omission, missing-step, empty states, guide-preview-entry: workspace button, flush, back, history, selection, guide-preview-blocked: conflict refusal preserves workspace, recovery opens, guide-preview-state: disabled empty, delete-to-zero, active guide, same tab, guide-preview-print: readiness gate, seam invocation, gaps, zero-step, no-write
+PASS guide-step-management: reorder, delete, cover, responsive
+PASS guide-step-management: A5.1P3 title focus modality, Steps rail stays put on bottom tall→short switch
+tabs: 580544364  | 580544366 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 580544369 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 580544375*http://127.0.0.1:59533/fixture/short.html
+PASS guide-step-edit roundtrip: workspace entry, save, cancel, isolation
+PASS guide-step-edit conflict: shared-revision race, banner, reload, return
+PASS guide-step-edit privacy: redact/blur/pixelate/focus survive the roundtrip
+PASS guide-step-edit saved-fallback: embedded save shows Saved, retry never resaves
+PASS guide-preview: route, read model, omission, missing-step, empty states
+PASS guide-preview-entry: workspace button, flush, back, history, selection
+PASS guide-preview-blocked: conflict refusal preserves workspace, recovery opens
+PASS guide-preview-state: disabled empty, delete-to-zero, active guide, same tab
+PASS guide-preview-print: readiness gate, seam invocation, gaps, zero-step, no-write
+SUMMARY 11 passed, 0 failed
+runner starting; base = http://127.0.0.1:59533/fixture/ focus = all part = 8/8
+part 8/8: scenarios guide-preview-print-media: action chrome hidden, document visible, guide-preview-render: privacy-safe pixels, order, full resolution, settled, guide-preview-failures: bounded errors, settle-with-gaps, no raw fallback, jpeg core, export menu ui, export menu saved step
+PASS guide-preview-print-media: action chrome hidden, document visible
+PASS guide-preview-render: privacy-safe pixels, order, full resolution, settled
+PASS guide-preview-failures: bounded errors, settle-with-gaps, no raw fallback
+PASS jpeg core: pristine/MIME/dims/white/crop/redact/presets
+tabs: 1833056215  | 1833056217 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1833056219*http://127.0.0.1:59533/fixture/short.html
+PASS export menu: trigger/actions/PNG/JPEG/keyboard/panel/D051
+PASS export menu: saved-Step JPEG export changes no Guide state
+SUMMARY 6 passed, 0 failed
+exit=1

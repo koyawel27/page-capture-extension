@@ -1,0 +1,203 @@
+/* Whole-page overview panel. Everything here is scoped to .overview-*.
+   preview.css only places the slot (#overview-panel) in the layout; the
+   inside of the panel is styled here. Colors come from the --tall-wb-* tokens
+   in src/shared/tokens.css (charcoal chrome, brass frame, ivory focus). */
+
+.overview-panel {
+  --overview-width: 132px;
+  --overview-brass-tint: rgb(201 162 77 / 0.2);
+
+  box-sizing: border-box;
+  flex: none;
+  width: var(--overview-width);
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 10px 12px;
+  overflow: hidden;
+  background: var(--tall-wb-ink-900);
+  color: var(--tall-wb-on-ink);
+  border-left: 1px solid var(--tall-wb-ink-950);
+  font: 12px/1.3 system-ui, "Segoe UI", sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+  /* Per-scroll-frame indicator/cue updates must not invalidate the editor layout. */
+  contain: layout paint style;
+}
+
+.overview-panel[hidden] { display: none !important; }
+
+/* Navigation by pointer needs a desktop-width layout; below 760px the editor
+   uses its compact arrangement and the panel never shows, even if the module
+   un-hides it. */
+@media (max-width: 759.98px) {
+  .overview-panel { display: none !important; }
+}
+
+@media print {
+  .overview-panel { display: none !important; }
+}
+
+.overview-head {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: none;
+}
+
+.overview-title {
+  font-weight: 600;
+  color: var(--tall-wb-on-ink-muted);
+  white-space: nowrap;
+}
+
+.overview-size {
+  font-variant-numeric: tabular-nums;
+  color: var(--tall-wb-on-ink);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+/* The visible window onto the (possibly taller) map. */
+.overview-track {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 120px;
+  overflow: hidden;
+  touch-action: none;
+  cursor: pointer;
+}
+
+.overview-map {
+  position: absolute;
+  top: 0;
+  left: 0;
+  will-change: transform;
+}
+
+.overview-thumb {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  border-radius: 2px;
+  background: var(--tall-wb-ink-700);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.5);
+  pointer-events: none;
+  /* No transition or fade: outdated pixels must disappear in the same frame. */
+}
+
+.overview-thumb[hidden] { display: none !important; }
+
+/* Neutral placeholder: never any document pixels. */
+.overview-placeholder {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 2px;
+  background:
+    repeating-linear-gradient(135deg, transparent 0 7px, rgb(242 237 228 / 0.05) 7px 8px),
+    var(--tall-wb-ink-700);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.5);
+  color: var(--tall-wb-on-ink-muted);
+  font-size: 10px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.overview-placeholder[hidden] { display: none !important; }
+
+.overview-placeholder-text {
+  padding: 0 4px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+/* Pixel ruler, to the right of the thumbnail. Majors are labelled spans;
+   minors are a repeating gradient sized from JS (--overview-minor). */
+.overview-ruler {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  color: var(--tall-wb-on-ink-muted);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.overview-ruler[data-minor] {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    var(--tall-wb-ink-600) 0 1px,
+    transparent 1px var(--overview-minor, 10px)
+  );
+  background-size: 3px 100%;
+  background-repeat: no-repeat;
+}
+
+.overview-tick {
+  position: absolute;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  transform: translateY(-50%);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.overview-tick::before {
+  content: "";
+  width: 4px;
+  height: 1px;
+  background: var(--tall-wb-on-ink-muted);
+}
+
+/* The viewport frame: brass, draggable, one focusable control. */
+.overview-indicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  border: 2px solid var(--tall-wb-brass);
+  border-radius: 3px;
+  background: var(--overview-brass-tint);
+  cursor: grab;
+  touch-action: none;
+  outline: none;
+}
+
+.overview-panel.is-dragging .overview-indicator,
+.overview-panel.is-dragging .overview-track { cursor: grabbing; }
+
+.overview-indicator:hover { border-color: var(--tall-wb-brass-press); }
+
+.overview-indicator:focus-visible {
+  /* Inside the brass border: the track clips anything drawn outside it. */
+  outline: 2px solid var(--tall-wb-focus-on-ink);
+  outline-offset: -4px;
+  box-shadow: 0 0 0 1px var(--tall-wb-ink-950) inset;
+}
+
+.overview-cues {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: none;
+  color: var(--tall-wb-on-ink-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  min-height: 3.6em;
+}
+
+.overview-cue-range { color: var(--tall-wb-on-ink); }
+.overview-cue[hidden] { display: none !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .overview-map { scroll-behavior: auto; }
+}

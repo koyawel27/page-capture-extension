@@ -1,0 +1,67 @@
+# stage rect [left, top, width, height] at 1366x768, before; baseline idle: [526, 69.5, 299, 607]
+Highlight options open               stage [550.5, 69.5, 250, 507]  max delta 100.00 px
+Text options                         stage [550.5, 69.5, 250, 507]  max delta 100.00 px
+Numbers options                      stage [550.5, 69.5, 250, 507]  max delta 100.00 px
+Focus options                        stage [550.5, 69.5, 250, 507]  max delta 100.00 px
+Shapes menu open                     stage [526, 69.5, 299, 607]  max delta 0.00 px
+Rectangle chosen (strip options)     stage [550.5, 69.5, 250, 507]  max delta 100.00 px
+color palette open                   stage [550.5, 69.5, 250, 507]  max delta 100.00 px
+palette closed (Escape)              stage [550.5, 69.5, 250, 507]  max delta 100.00 px
+Privacy menu open                    stage [526, 69.5, 299, 607]  max delta 0.00 px
+Blur chosen                          stage [550.5, 69.5, 250, 507]  max delta 100.00 px
+Escape                               stage [526, 69.5, 299, 607]  max delta 0.00 px
+Move                                 stage [526, 69.5, 299, 607]  max delta 0.00 px
+place two markers (Numbers)          stage [550.5, 69.5, 250, 507]  max delta 100.00 px
+Move again                           stage [526, 69.5, 299, 607]  max delta 0.00 px
+select a marker                      stage [550.5, 69.5, 250, 507]  max delta 100.00 px
+deselect (tap empty)                 stage [526, 69.5, 299, 607]  max delta 0.00 px
+Select tool + marquee both markers   stage [544, 69.5, 263, 535]  max delta 72.00 px
+Delete both                          stage [526, 69.5, 299, 607]  max delta 0.00 px
+Crop enter                           stage [526, 69.5, 299, 607]  max delta 0.00 px
+Crop leave (Escape)                  stage [526, 69.5, 299, 607]  max delta 0.00 px
+WORST max delta across steps (before): 100.00 px
+# Fit zoom at 1366x768 (before)
+tall 1280x2600         zoom 23%  viewport 1366x638.5  stage 299x607
+short 1280x720         zoom 84%  viewport 1366x638.5  stage 1079x607
+very tall 1280x9000    zoom 7%  viewport 1366x638.5  stage 86x607
+# Export menu anchoring (before); gap = menu.top - button.bottom; align = menu.right - button.right
+1366  btn.right 1237.3 menu 1060.3..1237.3 gap 5.0 align 0.0 in-view true
+560   btn.right 431.3 menu 254.3..431.3 gap 5.0 align 0.0 in-view true
+420   btn.right 291.3 menu 114.3..291.3 gap 5.0 align 0.0 in-view true
+# overflow/overlap scan (before); problems listed, empty = none
+1366  ordinary      problems: none
+1366  shape         problems: none
+1366  textselected  problems: none
+1366  crop          problems: none
+1366  guide         problems: none
+1366  savedstep     problems: none
+1024  ordinary      problems: none
+1024  shape         problems: none
+1024  textselected  problems: none
+1024  crop          problems: none
+1024  guide         problems: none
+1024  savedstep     problems: none
+760   ordinary      problems: none
+760   shape         problems: none
+760   textselected  problems: none
+760   crop          problems: none
+760   guide         problems: none
+760   savedstep     problems: none
+759   ordinary      problems: none
+759   shape         problems: none
+759   textselected  problems: none
+759   crop          problems: none
+759   guide         problems: none
+759   savedstep     problems: none
+560   ordinary      problems: none   [dock-scroll scrolls inside (scrollWidth 671 > 536)]
+560   shape         problems: none   [dock-scroll scrolls inside (scrollWidth 671 > 536)]
+560   textselected  problems: none   [dock-scroll scrolls inside (scrollWidth 671 > 536)]
+560   crop          problems: none
+560   guide         problems: none   [dock-scroll scrolls inside (scrollWidth 671 > 536)]
+560   savedstep     problems: none   [dock-scroll scrolls inside (scrollWidth 671 > 536)]
+420   ordinary      problems: none   [dock-scroll scrolls inside (scrollWidth 671 > 396)]
+420   shape         problems: none   [dock-scroll scrolls inside (scrollWidth 671 > 396)]
+420   textselected  problems: none   [dock-scroll scrolls inside (scrollWidth 671 > 396)]
+420   crop          problems: none
+420   guide         problems: none   [dock-scroll scrolls inside (scrollWidth 671 > 396)]
+420   savedstep     problems: none   [dock-scroll scrolls inside (scrollWidth 671 > 396)]

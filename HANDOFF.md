@@ -1,6 +1,174 @@
 # HANDOFF
 
-## Current status (2026-11-12): Slice 2B popup visual integration owner-accepted for checkpoint
+## Current status (2026-11-13): Workbench functionality accepted; visual polish requested
+
+Built on the uncommitted Workbench integration below (base `3fa5ef3`).
+Owner accepted working functionality and authorized a local Git checkpoint
+on 2026-11-13. Release readiness is not established; no push is authorized.
+Decisions: DECISIONS.md D064.
+Evidence: `design/workbench-integration/corrections/`. The 2026-11-12 results
+in the next section are historical and were NOT repeated, except where listed
+here.
+
+**(a) Source changed in this round.** `src/preview/editor-overview.js`,
+`editor-overview.css`, new `editor-overview-state.js`; `preview.js` (hold
+wiring, ARIA writes removed); `preview.html` (ARIA attributes only);
+`tools/e2e/runner.js`; new `tests/unit/editor-overview-state.test.js`.
+- Overview privacy concealment: every document change now clears the
+  thumbnail canvas and shows the neutral placeholder synchronously, in the
+  same task as the change. The dimmed-stale path and its 1.5 s timer are
+  deleted. Privacy-changing gestures (creating, moving or resizing Blur,
+  Pixelate or Redact; a group move containing one; a style adjustment
+  targeting one) hold the thumbnail hidden from pointerdown until the gesture
+  ends and a render of the committed document completes. A render reveals
+  only if its generation is still current and no hold is active, checked
+  after every await and again at the reveal. Cancel paths re-render the
+  committed document. The hold is derived from live editor state at each
+  pointer event, keydown and UI update, so a missed end path self-heals.
+- Strip accessibility: Highlight, Text, Numbers, Focus and Crop no longer
+  carry `aria-haspopup`, `aria-expanded` or `aria-controls`; their state is
+  `aria-pressed` only. Shapes, Privacy, Export, the colour palette trigger
+  and the Guide chooser keep their popup semantics. Titles, accessible
+  names, `aria-keyshortcuts`, shortcuts and focus recovery are unchanged.
+
+**(b) Agent verification after these corrections (headless Edge
+157.0.4341.46, Windows 11, DPR 1, software canvas; worker
+`claude-sonnet-5-5`; lead reviewed the diff and evidence, did not re-run).**
+- E2E, scenario names confirmed first: `--focus=overview --parts=3` 3/3
+  (`editor overview`, `editor overview privacy`, `editor overview rapid`);
+  `privacy` 3/3; `workbench` 2/2; `menus` 4/4; `multi-select` 1/1.
+- Unit (three files only): overview geometry, overview state and editor
+  keyboard, 62/62.
+- New scenarios assert, from synchronous DOM state in the same task as the
+  event: placeholder up and canvas cleared at pointerdown, through the drag
+  and at pointerup for Redact, Blur and Pixelate creation; the same for
+  move, resize and group move; Escape and pointercancel recover the
+  committed render; Undo and Redo each hide at once and then show correct
+  pixels; three commits inside the debounce plus one injected while a render
+  is in flight never expose outdated pixels at any 8 ms sample and end on
+  the final document; an obsolete render is discarded; 0 flatten and 0
+  canvas calls on the pointer path; the ARIA attributes above.
+- Visible-page timeline (non-hidden headless tab, real mouse, stubbed
+  capture): placeholder up in the pointerdown task (about +1.3 to +2.7 ms)
+  and still up at the next animation frame; thumbnail back about 330 to
+  340 ms after pointerup at 1280x10,500 and about 450 ms at 1280x30,000.
+
+**Not run in this round:** the full unit suite, the full E2E inventory, the
+`focus` filter, Guide filters and the export-hash matrix. No export, flatten,
+document, geometry, history or Guide file changed in this round.
+
+**Remaining limitations.** The E2E page is hidden, so "before the next
+paint" is proven there by same-task DOM state; the frame-time check comes
+only from the visible-page script on a stubbed capture. A plain click on a
+privacy annotation also blanks and refreshes the thumbnail once. Every
+privacy gesture, including a cancelled one, costs one re-render. The
+`overview` filter must be run with `--parts=3`: in one session the hidden
+page throttles timers after about two minutes and the run stalls (a single-
+session attempt timed out and was discarded). Not verified: real headed
+Chrome, GPU canvas, DPR above 1, a screen reader. All "Not verified" items in
+the section below still apply.
+
+**(c) Owner acceptance: working functionality accepted (2026-11-13).**
+The owner reported that the integrated features are working fine. This is
+owner feedback, not confirmation that every checklist case or unverified
+environment above was exercised.
+
+**Requested next pass (not implemented): Workbench finish polish.**
+- Soften and coordinate corners and borders on UI containers and buttons
+  across Guides, the editor and popup, including the hard rectangular Guide
+  title focus treatment. Preserve clear keyboard focus and the accepted palette.
+- Remove the brass left stripe on selected Step rows; retain a clear selected
+  state through the surface, border and title weight.
+- Smooth Edit / Preview switching and loading while preserving autosave,
+  conflict guards, focus recovery and print readiness. Respect reduced motion.
+- Keep screenshot pixels, annotation geometry, exported output, storage and
+  the overview privacy concealment contract unchanged.
+
+**Checkpoint scope (2026-11-13).** Accepted Workbench integration and review
+corrections, associated unit/E2E changes, project records and text evidence.
+No tests were re-run for this checkpoint. Prototype files, image/PDF/JSON
+evidence and both owner prompt files remain outside the commit and preserved
+on disk. The requested finish polish is recorded above, not implemented.
+
+## Historical record (2026-11-12): Workbench integration as first delivered; superseded in part by the corrections above
+
+Built on checkpoint `3fa5ef3`. Uncommitted. Not accepted, not release-ready.
+Three evidence classes, kept separate. Decisions: DECISIONS.md D063. Evidence
+index and the owner checklist: `design/workbench-integration/README.md`.
+
+**(a) Source implemented (working tree only).**
+Editor: `src/preview/preview.html`, `preview.css`, `preview.js`; new
+`editor-overview.js`, `editor-overview-geometry.js`, `editor-overview.css`.
+Guides: `src/guide/guide.css`, `views/my-guides.js`, `views/workspace.js`,
+`views/preview.js`; new `guide-chrome.js`. Tests: `tools/e2e/runner.js`, new
+`tests/unit/editor-overview-geometry.test.js`. Not touched: flatten, export,
+privacy renderer, document, geometry, history, manifest, permissions, storage,
+tokens, popup, background, content.
+- Editor: permanent fixed-height options strip under the top bar (capture
+  moves 0 px when options change); left tool rail at 760 px and wider, bottom
+  dock below; Shape and Privacy subtypes as segmented controls in the strip
+  (S and P still open their menus; no shortcut added); whole-page overview at
+  the right when the capture at the current zoom is taller than two viewport
+  heights (so not at Fit) and never below 760 px.
+- Guides: Charcoal chrome, Ivory / warm-dark reading surfaces, one brass
+  primary per screen, local SVG icons, Edit / Preview switch over the existing
+  routes and guards, visible Edit Screenshot button, Delete All Local Guides
+  in a quiet library footer row.
+- Behaviour changes to confirm with the owner: Escape is one press instead of
+  two (the strip can no longer be dismissed); the Preview back button reads
+  "Edit"; Fit zoom values shift slightly because the viewport box changed
+  (1280x2600 at 1366x768: 23% to 24%).
+
+**(b) Agent verification (headless Edge 157, Windows 11, DPR 1; workers were
+`claude-sonnet-5-5`).**
+- Unit: 461/461 (full suite, run after integration and again at the end).
+- E2E, one full run `--parts=8`: 82 passed, 1 failed of 83. The failure
+  (`stage11 ring contrast`) was a real layout defect, not an export
+  regression: a baseline gap under the inline-block stage toggled viewport
+  scrollbars at an exact Fit, so one `applyZoom()` pass used two Fit scales
+  and annotations were laid out at the stale one. Fixed with
+  `vertical-align: top` on `.editor-stage`. After the fix: focus 3/3,
+  workbench 2/2, responsive 1/1, text 5/5, multi-select 1/1, privacy 3/3,
+  rect 2/2, menus 4/4, overview 1/1. The full suite was NOT re-run after
+  the fix; the other 61 scenarios have only their pre-fix pass.
+- Export: 40/40 SHA-256 pairs identical, checkpoint against working tree
+  (10 documents built from identical data: plain, annotated, privacy, Focus
+  Zoom, cropped; light and dark; PNG and JPEG 92/80/60). PNG with the
+  overview shown equals PNG with it hidden.
+- Editor layout: stage rect delta 0.00 px across 20 option, selection,
+  multi-select and Crop steps (up to 100 px before); Export anchoring
+  unchanged at 1366/560/420; no overflow or clipped control at
+  1366/1024/760/759/560/420.
+- Overview: thumbnail equals a downscale of the real PNG export, Redact
+  interior solid; indicator within 0.25 thumbnail px; 0 canvas calls during
+  200-event drag and wheel; refresh after a Redact 0.34 s at 1280x10,500 and
+  0.55 s at 1280x30,000 in the editor; frame times unaffected (max 16.8 ms).
+  Above 50 MP the overview is paused by design (see KNOWN_ISSUES).
+- Guides: print PDFs 6 pages and identical size before and after in light
+  and dark; Steps rail delta 0 px on tall-to-short step switch; no overflow
+  in 116 scenes; lowest used text contrast 5.67:1.
+- Script-forced or stubbed: guide-mode and saved-Step chrome in the editor
+  screenshots, some focus-ring states, the stubbed capture in screenshot and
+  measurement scripts, the 30,000 px capture, and the Guides "save failed"
+  screenshot (it shows the conflict notice; a true save failure was not
+  reproduced). The E2E scenarios use the real capture handoff.
+
+**Not verified:** real headed Chrome, the loaded toolbar popup, DPR above 1,
+GPU canvas, touch, screen readers, high-contrast mode, reduced-motion
+emulation on the new Guide styles, a 65,000 px capture inside the editor,
+native scroll-event delivery to the overview (the hidden E2E page dispatches
+it by hand), drag-reorder visuals. No interaction recording exists.
+
+**(c) Owner acceptance: PENDING.** Nothing here has been reviewed by the owner.
+
+Housekeeping: no commit, push or version bump. Both owner prompt files and
+the untracked prototype are unchanged. `TEST_MATRIX.md` was not updated for
+the three new scenarios (`workbench layout`, `workbench subtypes`, `editor
+overview`; filters `workbench`, `overview`). An unknown `--focus` value runs
+the whole inventory: confirm scenario names before any run. Some `tall-ev-*`
+throwaway browser profile folders may remain in the temp directory.
+
+## Historical Slice 2B checkpoint (2026-11-12): popup visual integration owner-accepted
 
 Built on checkpoint `43627da`. The owner approved continuing and explicitly
 requested this checkpoint on 2026-11-12. This is scoped acceptance of the

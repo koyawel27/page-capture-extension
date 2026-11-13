@@ -5,6 +5,7 @@
 
 import { createAutosaveCoordinator } from '../autosave.js';
 import { buildMyGuidesUrl, buildPreviewUrl, buildStepEditorUrl, buildWorkspaceUrl } from '../guide-nav.js';
+import { brandMark, currentViewItem, icon, setButtonContent, viewSwitch } from '../guide-chrome.js';
 import { flattenEditorDocument } from '../../preview/editor-flatten.js';
 import { parseEditorDocument } from '../../preview/editor-document-io.js';
 import {
@@ -64,11 +65,12 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
   // ---- Header controls ----------------------------------------------------
 
   const backButton = el('button', {
-    class: 'btn',
+    class: 'btn btn-quiet',
     type: 'button',
     text: 'Back to My Guides',
     onclick: () => navigate(buildMyGuidesUrl()),
   });
+  backButton.prepend(icon('arrow-left'));
   const titleInput = el('input', {
     type: 'text',
     id: 'workspace-guide-title',
@@ -104,13 +106,14 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
 
   const autosaveStatus = el('p', { class: 'autosave-status', role: 'status', hidden: true });
   const previewButton = el('button', {
-    class: 'btn',
+    class: 'btn view-switch-item',
     type: 'button',
     text: 'Preview',
     disabled: true,
     'aria-label': 'Preview becomes available once the guide has steps',
     title: 'Preview becomes available once the guide has steps',
   });
+  previewButton.prepend(icon('eye'));
   previewButton.addEventListener('click', () => {
     // Navigation only: the router's navigate() awaits this view's dispose(),
     // whose flush-first contract persists pending text or refuses (leaving
@@ -554,6 +557,7 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
     activeStepEdit.moveDown.disabled = disabled || activeStepEdit.moveDown.disabled;
     activeStepEdit.deleteButton.disabled = disabled;
     activeStepEdit.menuButton.disabled = disabled;
+    activeStepEdit.editShotButton.disabled = disabled;
   }
 
   /** (Re)bind the selected step's editor inputs to a record. Rebuilds the
@@ -692,19 +696,28 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
     const menuButton = el('button', {
       class: 'btn step-menu-button',
       type: 'button',
-      text: '⋮',
       'aria-label': 'Step actions',
       'aria-haspopup': 'menu',
       'aria-expanded': 'false',
     });
+    menuButton.append(icon('dots'));
     menuButton.addEventListener('click', () => {
       if (openStepMenu) closeStepMenu(false);
       else openStepMenuFor(menuWrap, menuButton, menu);
     });
     const menuWrap = el('div', { class: 'step-menu-wrap' }, [menuButton, menu]);
+    // Workbench direction: Edit Screenshot is promoted to a visible secondary
+    // button on the step; the menu item above stays (same handler) so the
+    // keyboard menu path and existing hooks keep working.
+    const editShotButton = el('button', {
+      class: 'btn step-edit-shot',
+      type: 'button',
+      onclick: () => { void openStepScreenshotEditor(); },
+    });
+    setButtonContent(editShotButton, 'pencil', 'Edit Screenshot');
     const headRow = el('div', { class: 'step-main-head' }, [
       el('h2', { class: 'step-main-title', text: stepNumberCue(number) }),
-      menuWrap,
+      el('div', { class: 'step-head-actions' }, [editShotButton, menuWrap]),
     ]);
     // The screenshot slot: a bounded loading state with the previous canvas
     // height reserved (min-height only — tall/short captures size naturally
@@ -748,6 +761,7 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
       moveUp,
       moveDown,
       deleteButton: deleteStepButton,
+      editShotButton,
       menuButton,
       menu,
       menuWrap,
@@ -979,6 +993,7 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
   let confirmingSwitch = false;
 
   const captureNextButton = el('button', { class: 'btn btn-primary capture-next', type: 'button', text: 'Capture Next Step' });
+  captureNextButton.prepend(icon('camera'));
   const activeChip = el('div', { class: 'active-guide-chip', hidden: true }, [
     el('strong', { text: 'Guide mode active' }),
     el('span', { class: 'muted', text: 'Capture any page with the Tall popup, then save it as a step.' }),
@@ -1485,6 +1500,7 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
     'aria-expanded': 'false',
     'aria-controls': 'steps-sidebar',
   });
+  sidebarToggle.prepend(icon('list'));
   sidebarToggle.addEventListener('click', () => {
     const open = sidebar.classList.toggle('sidebar-open');
     sidebarToggle.setAttribute('aria-expanded', String(open));
@@ -1529,11 +1545,15 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
   ]);
 
   section.append(
-    el('div', { class: 'workspace-header' }, [
-      backButton,
-      el('div', { class: 'workspace-chrome-actions' }, [
+    // Shared Workbench chrome bar (replaces the hidden top bar in this
+    // view): brand + Back at the start, the Edit / Preview switch centered,
+    // Steps toggle + Delete guide at the end. Same live nodes and listeners;
+    // the Preview entry is the existing button (flush/conflict guard intact).
+    el('div', { class: 'workspace-header chrome-bar' }, [
+      el('div', { class: 'chrome-start' }, [brandMark(), backButton]),
+      el('div', { class: 'chrome-center' }, [viewSwitch([currentViewItem('Edit', 'pencil'), previewButton])]),
+      el('div', { class: 'workspace-chrome-actions chrome-end' }, [
         sidebarToggle,
-        previewButton,
         headerActions,
       ]),
     ]),

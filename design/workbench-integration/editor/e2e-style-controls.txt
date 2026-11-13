@@ -1,0 +1,29 @@
+[e2e] starting fixture server...
+[e2e] fixtures at http://127.0.0.1:60489/fixture/
+
+[e2e] === suite === building test extension...
+[e2e] launching C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe (headless)...
+[e2e] DevTools on port 60490
+[e2e] extension loaded: kcikcpfdhddbamhccpodkcehjdjmoblf
+[e2e] 0.0s  START editor style controls
+[e2e] 0.0s  fixture: opening
+[e2e] 0.8s  fixture: opened
+[e2e] 1.7s  capture: sending CAPTURE_START
+[e2e] 1.8s  capture: ack received
+[e2e] runner keepalive attached (background throttling disabled, active state re-asserted every 10s)
+[e2e] suite: runner open; waiting for report (up to 7 min)...
+[e2e] 13.7s  #1  PASS  preview: color palette + thickness slider (preview, one Undo step, cancel, focus)
+[e2e] 13.7s  cleanup enter
+[e2e] 13.7s  cleanup done
+[e2e] suite: 1 passed, 0 failed
+
+=== E2E RESULTS ===
+PASS  preview: color palette + thickness slider (preview, one Undo step, cancel, focus)
+
+1 passed, 0 failed in 1 part(s) (Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36 Edg/157.0.0.0)
+
+--- runner log ---
+runner starting; base = http://127.0.0.1:60489/fixture/ focus = style-controls part = -
+tabs: 735898316  | 735898318 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 735898320*
+PASS preview: color palette + thickness slider (preview, one Undo step, cancel, focus)
+SUMMARY 1 passed, 0 failed

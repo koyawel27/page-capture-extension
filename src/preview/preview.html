@@ -6,6 +6,7 @@
     <title>Tall — Editor</title>
     <link rel="stylesheet" href="../shared/tokens.css" />
     <link rel="stylesheet" href="preview.css" />
+    <link rel="stylesheet" href="editor-overview.css" />
   </head>
   <body>
     <header class="toolbar">
@@ -58,12 +59,74 @@
       </div>
     </header>
 
+    <section id="options-popover" class="context-bar options-strip" aria-label="Tool options and crop actions" data-mode="hint" hidden>
+      <div class="options-scroll">
+        <span id="options-context" class="properties-context" aria-live="polite" aria-atomic="true"></span>
+        <div id="shape-subtypes" class="subtype-switch" role="radiogroup" aria-label="Shape type" hidden>
+          <button id="seg-rectangle" class="subtype-option" type="button" role="radio" aria-checked="false" tabindex="-1" data-subtype-tool="rectangle"><svg class="menu-icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="9" rx="1.2" /></svg>Rectangle</button>
+          <button id="seg-ellipse" class="subtype-option" type="button" role="radio" aria-checked="false" tabindex="-1" data-subtype-tool="ellipse"><svg class="menu-icon" viewBox="0 0 16 16" aria-hidden="true"><ellipse cx="8" cy="8" rx="5.8" ry="4.4" /></svg>Ellipse</button>
+          <button id="seg-line" class="subtype-option" type="button" role="radio" aria-checked="false" tabindex="-1" data-subtype-tool="line"><svg class="menu-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 12.5l9-9" /></svg>Line</button>
+          <button id="seg-arrow" class="subtype-option" type="button" role="radio" aria-checked="false" tabindex="-1" data-subtype-tool="arrow"><svg class="menu-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 12.5l9-9M6.8 3.5h5.7v5.7" /></svg>Arrow</button>
+        </div>
+        <div id="privacy-subtypes" class="subtype-switch" role="radiogroup" aria-label="Privacy type" hidden>
+          <button id="seg-blur" class="subtype-option" type="button" role="radio" aria-checked="false" tabindex="-1" data-subtype-tool="blur"><svg class="menu-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.4" /><circle cx="8" cy="8" r="5.6" stroke-dasharray="1.6 2.2" /></svg>Blur</button>
+          <button id="seg-pixelate" class="subtype-option" type="button" role="radio" aria-checked="false" tabindex="-1" data-subtype-tool="pixelate"><svg class="menu-icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="4.5" height="4.5" /><rect x="9" y="9" width="4.5" height="4.5" /><rect x="9" y="2.5" width="4.5" height="4.5" fill="currentColor" stroke="none" /><rect x="2.5" y="9" width="4.5" height="4.5" fill="currentColor" stroke="none" /></svg>Pixelate</button>
+          <button id="seg-redact" class="subtype-option" type="button" role="radio" aria-checked="false" tabindex="-1" data-subtype-tool="redact"><svg class="menu-icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="5" width="11" height="6" rx="1" fill="currentColor" /></svg>Redact</button>
+        </div>
+        <div id="property-controls" class="property-controls"></div>
+        <span id="options-hint" class="options-hint"></span>
+      </div>
+      <div class="options-actions">
+        <button id="btn-apply-crop" class="btn btn-primary" hidden>Apply Crop</button>
+        <button id="btn-cancel-crop" class="btn" hidden>Cancel</button>
+        <button id="btn-reset-crop" class="btn" hidden>Reset Crop</button>
+        <button id="btn-delete-annotation" class="btn context-delete" title="Delete selected annotation (Delete / Backspace)" hidden>Delete</button>
+      </div>
+    </section>
+
     <div id="truncated-note" class="notice" hidden></div>
 
     <div id="step-edit-notice" class="step-edit-notice" hidden>
       <p id="step-edit-notice-text" class="step-edit-notice-text" role="status"></p>
       <div id="step-edit-notice-actions" class="step-edit-notice-actions"></div>
     </div>
+
+    <div class="workbench">
+    <footer class="tool-dock" aria-label="Annotation tools">
+      <div class="dock-scroll" id="dock-scroll">
+      <div class="dock-row">
+        <button id="btn-select" class="btn dock-btn" data-shortcut="V" title="Move and select annotations (V)" aria-label="Move and select annotations" aria-keyshortcuts="V"><svg class="dock-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5 4 13.2 7.3 10.4 9.2 14 10.9 13.1 9 9.5 12.4 9.5Z" fill="currentColor" stroke="none" /></svg><span class="dock-label">Move</span></button>
+        <button id="btn-marquee" class="btn dock-btn" title="Select several annotations: drag a box, or Shift/Ctrl-click to add or remove" aria-label="Select several annotations"><svg class="dock-icon" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2.5 2.5h2.2M7 2.5h2M11.3 2.5h2.2v2.2M13.5 7v2M2.5 4.7v2.2M2.5 9.1v2.2 2.2h2.2M7 13.5h1.5" /></g><path d="M9.5 8.5 9.5 15 11.4 13.3 12.6 15.6 13.7 15 12.5 12.8 14.8 12.8Z" fill="currentColor" stroke="none" /></svg><span class="dock-label">Select</span></button>
+        <div class="shapes-anchor-wrap">
+          <button id="btn-shapes" class="btn dock-btn" data-shortcut="S" title="Choose a shape tool (S)" aria-keyshortcuts="S" aria-haspopup="menu" aria-expanded="false" aria-controls="shapes-menu" aria-label="Shapes menu"><svg class="dock-icon" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.8" y="4.5" width="7" height="7" rx="1" /><circle cx="10.8" cy="10.8" r="3.4" /></g></svg><span class="dock-label">Shapes</span></button>
+          <div class="shapes-menu-wrap">
+            <div id="shapes-menu" class="shapes-menu" role="menu" aria-label="Shapes" hidden>
+              <button id="btn-rectangle" class="btn" role="menuitemradio" aria-checked="true" title="Draw a rectangle (R)" aria-keyshortcuts="R"><svg class="menu-icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="9" rx="1.2" /></svg>Rectangle</button>
+              <button id="btn-ellipse" class="btn" role="menuitemradio" aria-checked="false" title="Draw an ellipse"><svg class="menu-icon" viewBox="0 0 16 16" aria-hidden="true"><ellipse cx="8" cy="8" rx="5.8" ry="4.4" /></svg>Ellipse</button>
+              <button id="btn-line" class="btn" role="menuitemradio" aria-checked="false" title="Draw a straight line"><svg class="menu-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 12.5l9-9" /></svg>Line</button>
+              <button id="btn-arrow" class="btn" role="menuitemradio" aria-checked="false" title="Draw an arrow"><svg class="menu-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 12.5l9-9M6.8 3.5h5.7v5.7" /></svg>Arrow</button>
+            </div>
+          </div>
+        </div>
+        <button id="btn-highlight" class="btn dock-btn" data-shortcut="H" title="Highlight options (H)" aria-keyshortcuts="H"><svg class="dock-icon" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9.8 2.6 13.4 6.2 7.2 12.4 4.9 13.1 3.6 11.8 4.3 9.5Z" /><path d="M2.5 14.5 13.5 14.5" /></g></svg><span class="dock-label">Highlight</span></button>
+        <button id="btn-text" class="btn dock-btn" data-shortcut="T" title="Text options (T)" aria-keyshortcuts="T"><svg class="dock-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 4.5 12.5 4.5M8 4.5 8 13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg><span class="dock-label">Text</span></button>
+        <button id="btn-marker" class="btn dock-btn" data-shortcut="N" title="Add numbered markers (N)" aria-keyshortcuts="N"><svg class="dock-icon" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6" /><path d="M6.6 7 8.4 5.8v4.6M6.9 10.4h3" stroke-linecap="round" stroke-linejoin="round" /></g></svg><span class="dock-label">Numbers</span></button>
+        <div class="privacy-anchor-wrap">
+          <button id="btn-privacy" class="btn dock-btn" data-shortcut="P" title="Choose a privacy tool (P)" aria-keyshortcuts="P" aria-haspopup="menu" aria-expanded="false" aria-controls="privacy-menu" aria-label="Privacy menu"><svg class="dock-icon" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 8S4.4 4.3 8 4.3 13.8 8 13.8 8 11.6 11.7 8 11.7 4.4 11.7 2.2 8Z" /><path d="M3.2 13.2 12.8 2.8" /></g></svg><span class="dock-label">Privacy</span></button>
+          <div class="privacy-menu-wrap">
+            <div id="privacy-menu" class="privacy-menu" role="menu" aria-label="Privacy" hidden>
+              <button id="btn-blur" class="btn" role="menuitemradio" aria-checked="true" title="Visually blur an area (B)" aria-keyshortcuts="B"><svg class="menu-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.4" /><circle cx="8" cy="8" r="5.6" stroke-dasharray="1.6 2.2" /></svg>Blur</button>
+              <button id="btn-pixelate" class="btn" role="menuitemradio" aria-checked="false" title="Visually pixelate an area"><svg class="menu-icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="4.5" height="4.5" /><rect x="9" y="9" width="4.5" height="4.5" /><rect x="9" y="2.5" width="4.5" height="4.5" fill="currentColor" stroke="none" /><rect x="2.5" y="9" width="4.5" height="4.5" fill="currentColor" stroke="none" /></svg>Pixelate</button>
+              <button id="btn-redact" class="btn" role="menuitemradio" aria-checked="false" title="Cover an area with an opaque color in the exported image"><svg class="menu-icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="5" width="11" height="6" rx="1" fill="currentColor" /></svg>Redact</button>
+            </div>
+          </div>
+        </div>
+        <button id="btn-focus" class="btn dock-btn" data-shortcut="F" title="Focus Zoom (F)" aria-keyshortcuts="F"><svg class="dock-icon" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="7" cy="7" r="4.2" /><path d="M10.2 10.2 13.8 13.8" /></g></svg><span class="dock-label">Focus</span></button>
+        <span class="dock-separator" aria-hidden="true"></span>
+        <button id="btn-crop" class="btn dock-btn" data-shortcut="C" title="Crop (C)" aria-keyshortcuts="C"><svg class="dock-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6.2 2.5 2.5 6.2 2.5M9.8 2.5 13.5 2.5 13.5 6.2M13.5 9.8 13.5 13.5 9.8 13.5M6.2 13.5 2.5 13.5 2.5 9.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg><span class="dock-label">Crop</span></button>
+      </div>
+      </div>
+    </footer>
 
     <main id="viewport" class="viewport" tabindex="0">
       <div id="canvas-wrap" class="canvas-wrap">
@@ -86,50 +149,9 @@
         </div>
       </div>
     </main>
+    <aside id="overview-panel" class="overview-panel" aria-label="Whole page overview" hidden></aside>
+    </div>
 
-    <footer class="tool-dock" aria-label="Annotation tools">
-      <section id="options-popover" class="context-bar" aria-label="Tool options and crop actions" hidden>
-        <span id="options-context" class="properties-context" aria-live="polite" aria-atomic="true"></span>
-        <div id="property-controls" class="property-controls"></div>
-        <button id="btn-apply-crop" class="btn btn-primary" hidden>Apply Crop</button>
-        <button id="btn-cancel-crop" class="btn" hidden>Cancel</button>
-        <button id="btn-reset-crop" class="btn" hidden>Reset Crop</button>
-        <button id="btn-delete-annotation" class="btn context-delete" title="Delete selected annotation (Delete / Backspace)" hidden>Delete</button>
-      </section>
-      <div class="dock-scroll" id="dock-scroll">
-      <div class="dock-row">
-        <button id="btn-select" class="btn dock-btn" title="Move and select annotations (V)" aria-label="Move and select annotations" aria-keyshortcuts="V"><svg class="dock-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5 4 13.2 7.3 10.4 9.2 14 10.9 13.1 9 9.5 12.4 9.5Z" fill="currentColor" stroke="none" /></svg><span class="dock-label">Move</span></button>
-        <button id="btn-marquee" class="btn dock-btn" title="Select several annotations: drag a box, or Shift/Ctrl-click to add or remove" aria-label="Select several annotations"><svg class="dock-icon" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2.5 2.5h2.2M7 2.5h2M11.3 2.5h2.2v2.2M13.5 7v2M2.5 4.7v2.2M2.5 9.1v2.2 2.2h2.2M7 13.5h1.5" /></g><path d="M9.5 8.5 9.5 15 11.4 13.3 12.6 15.6 13.7 15 12.5 12.8 14.8 12.8Z" fill="currentColor" stroke="none" /></svg><span class="dock-label">Select</span></button>
-        <div class="shapes-anchor-wrap">
-          <button id="btn-shapes" class="btn dock-btn" title="Choose a shape tool (S)" aria-keyshortcuts="S" aria-haspopup="menu" aria-expanded="false" aria-controls="shapes-menu" aria-label="Shapes menu"><svg class="dock-icon" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.8" y="4.5" width="7" height="7" rx="1" /><circle cx="10.8" cy="10.8" r="3.4" /></g></svg><span class="dock-label">Shapes</span></button>
-          <div class="shapes-menu-wrap">
-            <div id="shapes-menu" class="shapes-menu" role="menu" aria-label="Shapes" hidden>
-              <button id="btn-rectangle" class="btn" role="menuitemradio" aria-checked="true" title="Draw a rectangle (R)" aria-keyshortcuts="R"><svg class="menu-icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="9" rx="1.2" /></svg>Rectangle</button>
-              <button id="btn-ellipse" class="btn" role="menuitemradio" aria-checked="false" title="Draw an ellipse"><svg class="menu-icon" viewBox="0 0 16 16" aria-hidden="true"><ellipse cx="8" cy="8" rx="5.8" ry="4.4" /></svg>Ellipse</button>
-              <button id="btn-line" class="btn" role="menuitemradio" aria-checked="false" title="Draw a straight line"><svg class="menu-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 12.5l9-9" /></svg>Line</button>
-              <button id="btn-arrow" class="btn" role="menuitemradio" aria-checked="false" title="Draw an arrow"><svg class="menu-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 12.5l9-9M6.8 3.5h5.7v5.7" /></svg>Arrow</button>
-            </div>
-          </div>
-        </div>
-        <button id="btn-highlight" class="btn dock-btn" title="Highlight options (H)" aria-keyshortcuts="H" aria-haspopup="dialog" aria-expanded="false" aria-controls="options-popover"><svg class="dock-icon" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9.8 2.6 13.4 6.2 7.2 12.4 4.9 13.1 3.6 11.8 4.3 9.5Z" /><path d="M2.5 14.5 13.5 14.5" /></g></svg><span class="dock-label">Highlight</span></button>
-        <button id="btn-text" class="btn dock-btn" title="Text options (T)" aria-keyshortcuts="T" aria-haspopup="dialog" aria-expanded="false" aria-controls="options-popover"><svg class="dock-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 4.5 12.5 4.5M8 4.5 8 13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg><span class="dock-label">Text</span></button>
-        <button id="btn-marker" class="btn dock-btn" title="Add numbered markers (N)" aria-keyshortcuts="N" aria-haspopup="dialog" aria-expanded="false" aria-controls="options-popover"><svg class="dock-icon" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6" /><path d="M6.6 7 8.4 5.8v4.6M6.9 10.4h3" stroke-linecap="round" stroke-linejoin="round" /></g></svg><span class="dock-label">Numbers</span></button>
-        <div class="privacy-anchor-wrap">
-          <button id="btn-privacy" class="btn dock-btn" title="Choose a privacy tool (P)" aria-keyshortcuts="P" aria-haspopup="menu" aria-expanded="false" aria-controls="privacy-menu" aria-label="Privacy menu"><svg class="dock-icon" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 8S4.4 4.3 8 4.3 13.8 8 13.8 8 11.6 11.7 8 11.7 4.4 11.7 2.2 8Z" /><path d="M3.2 13.2 12.8 2.8" /></g></svg><span class="dock-label">Privacy</span></button>
-          <div class="privacy-menu-wrap">
-            <div id="privacy-menu" class="privacy-menu" role="menu" aria-label="Privacy" hidden>
-              <button id="btn-blur" class="btn" role="menuitemradio" aria-checked="true" title="Visually blur an area (B)" aria-keyshortcuts="B"><svg class="menu-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.4" /><circle cx="8" cy="8" r="5.6" stroke-dasharray="1.6 2.2" /></svg>Blur</button>
-              <button id="btn-pixelate" class="btn" role="menuitemradio" aria-checked="false" title="Visually pixelate an area"><svg class="menu-icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="4.5" height="4.5" /><rect x="9" y="9" width="4.5" height="4.5" /><rect x="9" y="2.5" width="4.5" height="4.5" fill="currentColor" stroke="none" /><rect x="2.5" y="9" width="4.5" height="4.5" fill="currentColor" stroke="none" /></svg>Pixelate</button>
-              <button id="btn-redact" class="btn" role="menuitemradio" aria-checked="false" title="Cover an area with an opaque color in the exported image"><svg class="menu-icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="5" width="11" height="6" rx="1" fill="currentColor" /></svg>Redact</button>
-            </div>
-          </div>
-        </div>
-        <button id="btn-focus" class="btn dock-btn" title="Focus Zoom (F)" aria-keyshortcuts="F" aria-haspopup="dialog" aria-expanded="false" aria-controls="options-popover"><svg class="dock-icon" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="7" cy="7" r="4.2" /><path d="M10.2 10.2 13.8 13.8" /></g></svg><span class="dock-label">Focus</span></button>
-        <span class="dock-separator" aria-hidden="true"></span>
-        <button id="btn-crop" class="btn dock-btn" title="Crop (C)" aria-keyshortcuts="C" aria-controls="options-popover" aria-expanded="false"><svg class="dock-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6.2 2.5 2.5 6.2 2.5M9.8 2.5 13.5 2.5 13.5 6.2M13.5 9.8 13.5 13.5 9.8 13.5M6.2 13.5 2.5 13.5 2.5 9.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg><span class="dock-label">Crop</span></button>
-      </div>
-      </div>
-    </footer>
 
     <div id="message-view" class="message-view" hidden>
       <div class="message-card">

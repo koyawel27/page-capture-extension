@@ -844,3 +844,80 @@ Append-only; never edit or delete an entry (supersede with a new entry instead).
   automatically authorized. Screenshot pixels, annotation colors, data
   contracts, and export behavior stay intact. Proposal selection is not
   implementation acceptance, runtime verification, or release readiness.
+
+- **D063 — Workbench Layout Integrated: Permanent Options Strip, Tool Rail,
+  Visible Subtypes, Whole-Page Overview, Guides Shell.** Implemented
+  2026-11-12 on `3fa5ef3` (uncommitted; owner acceptance pending). Decisions
+  taken by the lead for this milestone, each open to owner reversal:
+  (1) The options strip (`#options-popover`, id kept) is a permanent
+  fixed-height region under the top bar. It has no open/dismissed state: it
+  shows the selection's or active tool's options, the Crop actions, or the
+  tool name with a one-line hint. This RETIRES the M-UX1 "a dismissed bar
+  stays dismissed" rule and click-outside dismissal. Consequence: Escape is
+  one press (leave a drawing tool for Move, or clear a selection) where it
+  used to close the bar first.
+  (2) Tools are a left rail at window widths of 760 px and above and the
+  bottom dock below. Same buttons, ids, labels, order and shortcuts.
+  (3) D052 is unchanged: S and P open the Shapes and Privacy menus. Subtypes
+  are additionally visible as radiogroup segmented controls in the strip
+  while a Shape or Privacy drawing tool is active; a segment activates the
+  matching menu item (same code path, no history entry). A selected
+  annotation is never offered type conversion. No shortcut was added.
+  (4) The whole-page overview (`editor-overview.js`,
+  `editor-overview-geometry.js`, `editor-overview.css`) is navigation only:
+  its sole writes are `#viewport.scrollLeft/scrollTop` and its own DOM. Its
+  only pixel source is `flattenEditorDocument` on the committed document
+  (crop removed while Crop mode is active), downsampled once into a bounded
+  thumbnail (4,000,000 px cap, DPR ceiling 2) on document change, never on
+  pointer move or scroll. It shows when the presented document at the
+  current zoom is taller than 2.0 viewport heights (hides below 1.5), so it
+  is hidden at Fit, and never below 760 px. Above 50 megapixels it shows a
+  neutral "paused" state and does not render, because the synchronous
+  flatten blocks the page (measured 0.8 s at 38 MP, 2.5 s at 83 MP). Lifting
+  that limit needs a scaled flatten, i.e. a change to the export module,
+  which this milestone did not make. The indicator takes Arrow, PageUp,
+  PageDown, Home and End only while focused; these are widget keys, not
+  editor shortcuts.
+  (5) Guides: Charcoal chrome in both themes, Ivory or warm-dark reading
+  surfaces, one brass primary per screen (New Guide, Capture Next Step,
+  Print). Edit and Preview are a two-item switch in a view-owned bar that
+  reuses the existing Preview entry and Back-to-Guide paths and guards; the
+  Preview back button's visible text is now "Edit" (`title` "Back to
+  Guide"). "Edit Screenshot" is also a visible button (the menu item stays).
+  "Delete All Local Guides" moved from the top bar to a quiet footer row in
+  the library with the same confirmation. No previous/next step control.
+  (6) Not changed: flatten/export/privacy/document/geometry/history modules,
+  manifest, permissions, storage, schema, tokens. Exports of identical
+  documents are byte-identical to the checkpoint.
+
+- **D064 — Overview Hides Outdated Pixels Immediately; Permanent Strip Is Not
+  A Popup.** Owner review corrections, implemented 2026-11-13 on the
+  uncommitted D063 work (owner acceptance pending). (1) This supersedes the
+  D063-era behaviour in which the overview kept a dimmed old thumbnail until
+  refresh or a 1.5 s timeout. Rule: thumbnail pixels are shown only when a
+  render of the current committed document completed for the current
+  generation with no hold active. Every `documentChanged()` clears the
+  canvas and shows a neutral placeholder synchronously; `beginHold()` /
+  `endHold()` keep it hidden through privacy-changing gestures (create, move
+  or resize of Blur, Pixelate or Redact; a group move containing one; a
+  style adjustment targeting one). The editor derives the hold from live
+  interaction state at every pointer event, keydown and UI update rather
+  than from paired calls, so a missed end path self-heals. Immediate
+  invalidation applies to all document changes, not only privacy ones, for
+  simplicity. Cost accepted: the thumbnail is blank during each refresh, and
+  a cancelled privacy gesture or a plain click on a privacy annotation costs
+  one re-render. Rendering stays debounced and bounded; the 50 MP guard, the
+  export renderer and the document/history contracts are unchanged.
+  (2) The options strip is a permanent named region. Highlight, Text,
+  Numbers, Focus and Crop are toggle buttons (`aria-pressed`) and carry no
+  `aria-haspopup`, `aria-expanded` or `aria-controls`. Shapes, Privacy,
+  Export, the colour palette trigger and the Guide chooser remain genuine
+  popups with their existing semantics. Titles, accessible names and
+  shortcuts are unchanged.
+
+  Owner status update (2026-11-13): the owner accepted the working D063/D064
+  integration and authorized a local checkpoint. Follow-up visual polish
+  covers softer UI corners/borders, removal of the selected Step's brass
+  left stripe, and smoother Edit / Preview switching. This is functional
+  acceptance, not proof that every checklist case or environment was tested,
+  and does not establish release readiness. See HANDOFF.md.

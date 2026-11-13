@@ -6,6 +6,7 @@
 
 import { createGuideRecord, GUIDE_ERROR } from '../guide-domain.js';
 import { buildWorkspaceUrl } from '../guide-nav.js';
+import { icon, setButtonContent } from '../guide-chrome.js';
 import { classifyGuideRecords, coverStepId, formatUpdatedDate, sortGuidesByUpdatedDesc } from '../guide-ui.js';
 
 const CONFIRM_DELETE_ALL_PREFIX = 'Delete all ';
@@ -29,7 +30,7 @@ function inlineConfirm({ label, confirmLabel, onConfirm, danger = true }) {
   let confirmButton = null;
   arm.addEventListener('click', () => {
     confirmButton = el('button', {
-      class: `btn${danger ? ' btn-danger' : ''}`,
+      class: `btn${danger ? ' btn-danger is-confirm' : ''}`,
       type: 'button',
       text: confirmLabel,
       onclick: () => onConfirm(),
@@ -68,7 +69,15 @@ export function renderMyGuides({ store, section, topbarActions, navigate, staleN
   const createError = el('p', { class: 'field-error', hidden: true });
   const createButton = el('button', { class: 'btn btn-primary', type: 'button', text: 'Create guide', disabled: true });
   const cancelButton = el('button', { class: 'btn', type: 'button', text: 'Cancel' });
-  const newGuideButton = el('button', { class: 'btn btn-primary', type: 'button', text: 'New Guide' });
+  const newGuideButton = el('button', { class: 'btn btn-primary', type: 'button' });
+  setButtonContent(newGuideButton, 'plus', 'New Guide');
+  // The topbar New Guide is the one brass action while the library has
+  // guides; in the empty state the in-page CTA takes that role (CSS keys off
+  // this hook so the topbar button stays present for existing flows).
+  function setLibraryState(state) {
+    document.body.dataset.guideLibrary = state;
+  }
+  setLibraryState('loading');
 
   function syncCreateState() {
     titleError.hidden = true;
@@ -121,14 +130,14 @@ export function renderMyGuides({ store, section, topbarActions, navigate, staleN
     titleError.hidden = true;
     createError.hidden = true;
     createButton.disabled = true;
-    newGuideButton.textContent = 'Hide form';
+    setButtonContent(newGuideButton, 'close', 'Hide form');
     titleInput.focus();
   }
 
   function hideForm() {
     creating = false;
     formCard.hidden = true;
-    newGuideButton.textContent = 'New Guide';
+    setButtonContent(newGuideButton, 'plus', 'New Guide');
   }
 
   formCard.append(
@@ -151,30 +160,36 @@ export function renderMyGuides({ store, section, topbarActions, navigate, staleN
   function renderableCard(guide) {
     const open = () => navigate(buildWorkspaceUrl(guide.id));
     const coverUrl = coverUrls.get(guide.id);
+    // The cover sits on a mat so white and near-black captures both separate
+    // from the card; the image keeps its own hairline + soft shadow (CSS).
     return el('div', { class: 'card guide-row' }, [
-      coverUrl
-        ? el('img', { class: 'guide-thumb', src: coverUrl, alt: '' })
-        : el('span', { class: 'guide-thumb', 'aria-hidden': 'true' }),
+      el('span', { class: 'guide-cover', 'aria-hidden': coverUrl ? null : 'true' }, [
+        coverUrl
+          ? el('img', { class: 'guide-thumb', src: coverUrl, alt: '' })
+          : el('span', { class: 'guide-thumb is-empty' }, [icon('image', { size: 20 })]),
+      ]),
       el('span', { class: 'guide-meta' }, [
         el('span', { class: 'guide-title', text: guide.title }),
         el('span', { class: 'guide-sub', text: `Updated ${formatUpdatedDate(guide.updatedAt)} · ${guide.stepOrder.length} step${guide.stepOrder.length === 1 ? '' : 's'}` }),
       ]),
-      el('span', { class: 'guide-actions' }, [
-        el('button', { class: 'btn', type: 'button', text: 'Open', onclick: open }),
+      el('div', { class: 'guide-card-footer' }, [
+        el('span', { class: 'guide-actions' }, [
+          el('button', { class: 'btn', type: 'button', text: 'Open', onclick: open }),
+        ]),
+        inlineConfirm({
+          label: 'Delete',
+          confirmLabel: 'Delete guide',
+          onConfirm: async () => {
+            try {
+              await store.deleteGuide(guide.id);
+              await clearActiveGuideFor(guide.id);
+              await refresh();
+            } catch (error) {
+              showDeleteFailure(error);
+            }
+          },
+        }),
       ]),
-      inlineConfirm({
-        label: 'Delete',
-        confirmLabel: 'Delete guide',
-        onConfirm: async () => {
-          try {
-            await store.deleteGuide(guide.id);
-            await clearActiveGuideFor(guide.id);
-            await refresh();
-          } catch (error) {
-            showDeleteFailure(error);
-          }
-        },
-      }),
     ]);
   }
 
@@ -184,19 +199,21 @@ export function renderMyGuides({ store, section, topbarActions, navigate, staleN
         el('span', { class: 'guide-title', text: 'This guide could not be loaded' }),
         el('span', { class: 'guide-sub', text: 'Its saved data appears to be damaged. It was left untouched; you can delete it to recover the space.' }),
       ]),
-      inlineConfirm({
-        label: 'Delete',
-        confirmLabel: 'Delete damaged guide',
-        onConfirm: async () => {
-          try {
-            await store.deleteGuide(record.id);
-            await clearActiveGuideFor(record.id);
-            await refresh();
-          } catch (error) {
-            showDeleteFailure(error);
-          }
-        },
-      }),
+      el('div', { class: 'guide-card-footer' }, [
+        inlineConfirm({
+          label: 'Delete',
+          confirmLabel: 'Delete damaged guide',
+          onConfirm: async () => {
+            try {
+              await store.deleteGuide(record.id);
+              await clearActiveGuideFor(record.id);
+              await refresh();
+            } catch (error) {
+              showDeleteFailure(error);
+            }
+          },
+        }),
+      ]),
     ]);
   }
 
@@ -247,6 +264,12 @@ export function renderMyGuides({ store, section, topbarActions, navigate, staleN
     }));
   }
 
+  function emptyStateCta() {
+    const cta = el('button', { class: 'btn btn-primary', type: 'button', onclick: () => showForm() });
+    setButtonContent(cta, 'plus', 'New Guide');
+    return cta;
+  }
+
   async function refresh() {
     let records;
     try {
@@ -261,18 +284,22 @@ export function renderMyGuides({ store, section, topbarActions, navigate, staleN
         ]),
       );
       topbarActions.replaceChildren(newGuideButton);
+      libraryFooter.hidden = true;
+      libraryFooter.replaceChildren();
+      setLibraryState('populated');
       return;
     }
     const { renderable, corrupt, unreadable } = classifyGuideRecords(records);
     await loadCovers(renderable);
     listElement.replaceChildren();
+    setLibraryState(records.length === 0 ? 'empty' : 'populated');
 
     if (records.length === 0) {
       listElement.append(
         el('div', { class: 'card empty-state' }, [
           el('strong', { text: 'No guides yet' }),
           el('span', { text: 'Create a guide, then capture screenshots into it as steps. Everything stays on this device.' }),
-          el('button', { class: 'btn btn-primary', type: 'button', text: 'New Guide', onclick: () => showForm() }),
+          emptyStateCta(),
         ]),
       );
     } else {
@@ -282,26 +309,35 @@ export function renderMyGuides({ store, section, topbarActions, navigate, staleN
     }
 
     // Topbar rebuild must PRESERVE the New Guide control (it lives here for
-    // non-empty lists; the empty state has its own CTA) and add Delete All
-    // Local Guides only when at least one record exists.
+    // non-empty lists; the empty state has its own CTA). Delete All Local
+    // Guides now lives in a quiet footer row at the bottom of the library,
+    // apart from the create action; same element classes, label and
+    // confirmation flow. It exists only when at least one record exists.
     topbarActions.replaceChildren(newGuideButton);
+    libraryFooter.replaceChildren();
     if (records.length > 0) {
       const count = records.length;
-      topbarActions.append(inlineConfirm({
-        label: 'Delete All Local Guides',
-        confirmLabel: `${CONFIRM_DELETE_ALL_PREFIX}${count} guide${count === 1 ? '' : 's'}?`,
-        onConfirm: async () => {
-          try {
-            await store.deleteAllGuides();
-            await clearAllActiveGuideSession();
-            await refresh();
-          } catch (error) {
-            showDeleteFailure(error);
-          }
-        },
-      }));
+      libraryFooter.append(
+        el('p', { class: 'library-footer-note', text: 'Guides are saved only on this device, in this browser profile.' }),
+        inlineConfirm({
+          label: 'Delete All Local Guides',
+          confirmLabel: `${CONFIRM_DELETE_ALL_PREFIX}${count} guide${count === 1 ? '' : 's'}?`,
+          onConfirm: async () => {
+            try {
+              await store.deleteAllGuides();
+              await clearAllActiveGuideSession();
+              await refresh();
+            } catch (error) {
+              showDeleteFailure(error);
+            }
+          },
+        }),
+      );
+      libraryFooter.hidden = false;
+    } else {
+      libraryFooter.hidden = true;
     }
-    if (!creating) newGuideButton.textContent = 'New Guide';
+    if (!creating) setButtonContent(newGuideButton, 'plus', 'New Guide');
   }
 
   async function clearAllActiveGuideSession() {
@@ -315,17 +351,20 @@ export function renderMyGuides({ store, section, topbarActions, navigate, staleN
 
   // ---- Assemble -------------------------------------------------------------
 
+  const libraryFooter = el('div', { class: 'library-footer', hidden: true });
   topbarActions.append(newGuideButton);
   section.append(
     heading,
     ...(staleNoticeElement ? [staleNoticeElement] : []),
     formCard,
     listElement,
+    libraryFooter,
   );
 
   const handle = {
     async dispose() {
       revokeCoverUrls(); // My Guides holds no unsaved state
+      delete document.body.dataset.guideLibrary;
       return true;
     },
   };

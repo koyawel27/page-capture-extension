@@ -1,0 +1,30 @@
+[e2e] starting fixture server...
+[e2e] fixtures at http://127.0.0.1:52280/fixture/
+
+[e2e] === suite === building test extension...
+[e2e] launching C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe (headless)...
+[e2e] DevTools on port 52281
+[e2e] extension loaded: kcikcpfdhddbamhccpodkcehjdjmoblf
+[e2e] 0.0s  START responsive chrome
+[e2e] 0.0s  fixture: opening
+[e2e] 1.4s  fixture: opened
+[e2e] 1.5s  capture: sending CAPTURE_START
+[e2e] 1.5s  capture: ack received
+[e2e] runner keepalive attached (background throttling disabled, active state re-asserted every 10s)
+[e2e] suite: runner open; waiting for report (up to 7 min)...
+[e2e] 15.4s  heartbeat
+[e2e] 26.4s  #1  PASS  preview: responsive editor chrome across desktop and narrow widths
+[e2e] 26.4s  cleanup enter
+[e2e] 26.5s  cleanup done
+[e2e] suite: 1 passed, 0 failed
+
+=== E2E RESULTS ===
+PASS  preview: responsive editor chrome across desktop and narrow widths
+
+1 passed, 0 failed in 1 part(s) (Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36 Edg/157.0.0.0)
+
+--- runner log ---
+runner starting; base = http://127.0.0.1:52280/fixture/ focus = responsive part = -
+tabs: 1645474704  | 1645474706 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1645474708*
+PASS preview: responsive editor chrome across desktop and narrow widths
+SUMMARY 1 passed, 0 failed

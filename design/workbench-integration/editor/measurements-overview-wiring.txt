@@ -1,0 +1,15 @@
+[light] at Fit: {"hidden":true,"disp":"none","vpW":1275,"zoom":"24%","scrollTop":0,"undoDisabled":true,"info":"1280 × 2600 px · 98 KB · 3 segments","state":"idle"}
+[light] at 100%: {"hidden":false,"disp":"flex","vpW":1143,"zoom":"100%","scrollTop":0,"undoDisabled":true,"info":"1280 × 2600 px · 98 KB · 3 segments","state":"ready"} thumb 73x148:-1583680631
+indicator rect {"x":1245,"y":158.390625,"w":64.5,"h":35.5,"l":1245,"t":158.390625,"r":1309.5,"b":193.890625} track {"x":1245,"y":158.390625,"w":111,"h":542.71875,"l":1245,"t":158.390625,"r":1356,"b":701.109375}
+after indicator drag +150px: {"hidden":false,"disp":"flex","vpW":1143,"zoom":"100%","scrollTop":1993,"undoDisabled":true,"info":"1280 × 2600 px · 98 KB · 3 segments","state":"ready"}
+Redact added: thumb before 73x148:-1583680631 after 73x148:-54743133 changed=true; {"hidden":false,"disp":"flex","vpW":1143,"zoom":"100%","scrollTop":0,"undoDisabled":false,"info":"1280 × 2600 px · 98 KB · 1 annotation · 3 segments","state":"ready"}
+indicator focused, tool highlight -> press V -> select
+ArrowDown scrollTop 0 -> 64
+indicator focused, Delete: info "1280 × 2600 px · 98 KB · 1 annotation · 3 segments" -> "1280 × 2600 px · 98 KB · 3 segments"
+Crop mode: {"hidden":false,"disp":"flex","vpW":1143,"zoom":"100%","scrollTop":64,"undoDisabled":true,"info":"1280 × 2600 px · 98 KB · 1 annotation · 3 segments","state":"ready"} thumb 73x148:-54743133
+Crop left: {"hidden":false,"disp":"flex","vpW":1143,"zoom":"100%","scrollTop":64,"undoDisabled":false,"info":"1280 × 2600 px · 98 KB · 1 annotation · 3 segments","state":"ready"}
+759px: {"hidden":true,"disp":"none","vpW":744,"zoom":"100%","scrollTop":64,"undoDisabled":false,"info":"1280 × 2600 px · 98 KB · 1 annotation · 3 segments","state":"idle"}
+760px: {"hidden":false,"disp":"flex","vpW":537,"zoom":"100%","scrollTop":64,"undoDisabled":false,"info":"1280 × 2600 px · 98 KB · 1 annotation · 3 segments","state":"ready"}
+back to Fit: {"hidden":true,"disp":"none","vpW":1275,"zoom":"24%","scrollTop":0,"undoDisabled":false,"info":"1280 × 2600 px · 98 KB · 1 annotation · 3 segments","state":"idle"}
+[dark] at Fit: {"hidden":true,"disp":"none","vpW":1275,"zoom":"24%","scrollTop":0,"undoDisabled":true,"info":"1280 × 2600 px · 98 KB · 3 segments","state":"idle"}
+[dark] at 100%: {"hidden":false,"disp":"flex","vpW":1143,"zoom":"100%","scrollTop":0,"undoDisabled":true,"info":"1280 × 2600 px · 98 KB · 3 segments","state":"ready"} thumb 73x148:330210910

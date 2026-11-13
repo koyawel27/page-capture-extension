@@ -1,0 +1,64 @@
+ok   12.96  (min 4.5)  light  text on page
+ok    5.67  (min 4.5)  light  muted on page
+ok    5.23  (min 4.5)  light  danger on page
+ok   15.61  (min 4.5)  light  text on paper
+ok    6.83  (min 4.5)  light  muted on paper
+ok    6.30  (min 4.5)  light  danger on paper
+ok   13.95  (min 4.5)  light  text on inset
+ok    6.10  (min 4.5)  light  muted on inset
+ok    5.63  (min 4.5)  light  danger on inset
+ok    5.69  (min 4.5)  light  danger on danger-bg (status box, hover)
+ok   14.10  (min 4.5)  light  text on danger-bg (step status box text)
+ok    8.38  (min 4.5)  light  notice text on notice-bg
+ok   15.61  (min 4.5)  light  text on notice-bg-button (paper) inside banner
+ok    6.30  (min 4.5)  light  paper on solid danger (armed confirm on paper)
+ok    4.73  (min 4.5)  light  muted on btn hover (line)
+ok   10.81  (min 4.5)  light  text on btn hover (line)
+ok   13.95  (min 4.5)  light  text on btn hover (inset)
+ok    3.78  (min 3)  light  selected marker (brass edge/brass) vs paper [graphic >=3]
+ok    5.67  (min 3)  light  row outline (muted) vs page [graphic >=3]
+ok   15.61  (min 3)  light  ring (focus=text) vs paper [>=3]
+ok   12.96  (min 3)  light  ring (focus=text) vs page [>=3]
+ok   16.03  (min 4.5)  dark   text on page
+ok    7.78  (min 4.5)  dark   muted on page
+ok    9.09  (min 4.5)  dark   danger on page
+ok   14.54  (min 4.5)  dark   text on paper
+ok    7.06  (min 4.5)  dark   muted on paper
+ok    8.25  (min 4.5)  dark   danger on paper
+ok   13.04  (min 4.5)  dark   text on inset
+ok    6.33  (min 4.5)  dark   muted on inset
+ok    7.40  (min 4.5)  dark   danger on inset
+ok    7.16  (min 4.5)  dark   danger on danger-bg (status box, hover)
+ok   12.62  (min 4.5)  dark   text on danger-bg (step status box text)
+ok    9.39  (min 4.5)  dark   notice text on notice-bg
+ok   14.54  (min 4.5)  dark   text on notice-bg-button (paper) inside banner
+ok    8.25  (min 4.5)  dark   paper on solid danger (armed confirm on paper)
+ok    4.89  (min 4.5)  dark   muted on btn hover (line)
+ok   10.07  (min 4.5)  dark   text on btn hover (line)
+ok   13.04  (min 4.5)  dark   text on btn hover (inset)
+ok    7.07  (min 3)  dark   selected marker (brass edge/brass) vs paper [graphic >=3]
+ok    7.78  (min 3)  dark   row outline (muted) vs page [graphic >=3]
+ok   14.54  (min 3)  dark   ring (focus=text) vs paper [>=3]
+ok   16.03  (min 3)  dark   ring (focus=text) vs page [>=3]
+ok    7.22  (min 4.5)  both   on-brass on brass (primary)
+ok    5.55  (min 4.5)  both   on-brass on brass-press (primary hover)
+ok   14.85  (min 4.5)  chrome on-ink on ink900
+ok    7.65  (min 4.5)  chrome on-ink-muted on ink900
+ok    8.43  (min 4.5)  chrome danger-on-ink on ink900
+ok   11.52  (min 4.5)  chrome on-ink on ink700
+ok    5.93  (min 4.5)  chrome on-ink-muted on ink700
+ok    6.54  (min 4.5)  chrome danger-on-ink on ink700
+ok    8.35  (min 4.5)  chrome on-ink on ink600
+FAIL  4.30  (min 4.5)  chrome on-ink-muted on ink600
+ok    4.74  (min 4.5)  chrome danger-on-ink on ink600
+ok   16.03  (min 4.5)  chrome on-ink on ink950
+ok    8.25  (min 4.5)  chrome on-ink-muted on ink950
+ok    9.09  (min 4.5)  chrome danger-on-ink on ink950
+ok    8.43  (min 4.5)  chrome ink-900 on solid danger-on-ink (armed confirm in bar)
+ok   14.85  (min 3)  chrome ring ivory vs ink-900 [>=3]
+ok   16.03  (min 3)  chrome ring ivory vs ink-950 [>=3]
+ok    1.78  (min 1)  chrome switch container ink-600 hairline vs ink-900 [info]
+ok    5.00  (min 3)  mat    cover placeholder icon ink-700 on mat [graphic >=3]
+ok    6.44  (min 3)  mat    ink-900 on mat
+
+62 pairs, 1 below minimum

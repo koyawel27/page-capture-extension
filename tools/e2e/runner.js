@@ -1738,15 +1738,18 @@ async function testEditorDockShell() {
     await waitForLayout();
     if (!doc.getElementById('btn-apply-crop').hidden) problems.push('Escape did not leave Crop mode');
 
-    // Focus options trigger reports expanded state truthfully.
+    // The strip is a permanent region, not a disclosure: the Focus tool button reports its
+    // state with aria-pressed only (no aria-expanded / aria-haspopup).
     doc.getElementById('btn-focus').click();
     await waitForLayout();
-    if (popover.hidden) problems.push('Focus did not open its options popover');
-    if (doc.getElementById('btn-focus').getAttribute('aria-expanded') !== 'true') problems.push('Focus options open but aria-expanded is not true');
+    if (popover.hidden || popover.dataset.mode !== 'options') problems.push('Focus did not show its options in the strip');
+    if (doc.getElementById('btn-focus').getAttribute('aria-pressed') !== 'true') problems.push('Focus tool button must be aria-pressed while its tool is active');
+    if (doc.getElementById('btn-focus').hasAttribute('aria-expanded') || doc.getElementById('btn-focus').hasAttribute('aria-haspopup')) problems.push('Focus tool button must not carry aria-expanded/aria-haspopup');
     doc.getElementById('btn-highlight').click();
     await waitForLayout();
-    if (doc.getElementById('btn-focus').getAttribute('aria-expanded') !== 'false') problems.push('Focus aria-expanded did not return to false after switching tools');
-    if (doc.getElementById('btn-highlight').getAttribute('aria-expanded') !== 'true') problems.push('Highlight aria-expanded did not take over after switching tools');
+    if (doc.getElementById('btn-focus').getAttribute('aria-pressed') !== 'false') problems.push('Focus aria-pressed did not return to false after switching tools');
+    if (doc.getElementById('btn-highlight').getAttribute('aria-pressed') !== 'true') problems.push('Highlight aria-pressed did not take over after switching tools');
+    if (doc.getElementById('btn-highlight').hasAttribute('aria-expanded')) problems.push('Highlight must not carry aria-expanded');
 
     // Narrow dock (380px): menus must paint fully inside the viewport even
     // though the tool row overflows horizontally; the dock itself must not
@@ -1779,14 +1782,16 @@ async function testEditorDockShell() {
     iframe.style.width = '560px';
     await sleep(100);
 
-    // Context visibility matrix: Move + no selection hides; tool and
-    // selection states show their own contexts.
+    // Strip content matrix: Move + no selection shows the tool name and hint
+    // (the strip stays reserved); tool and selection states show their own
+    // contexts.
     doc.getElementById('btn-select').click();
     await waitForLayout();
     pointer(overlay, 'pointerdown', point(0.06, 0.08), 72);
     pointer(overlay, 'pointerup', point(0.06, 0.08), 72);
     await waitForLayout();
-    if (!popover.hidden) problems.push('Move with no selection must hide the context bar');
+    if (popover.hidden || popover.dataset.mode !== 'hint') problems.push('Move with no selection must show the strip hint state (no options)');
+    if (!popover.textContent.includes('Move')) problems.push('hint state must name the active tool');
     if (!doc.getElementById('btn-delete-annotation').hidden) problems.push('Delete must stay hidden with no selection');
     doc.getElementById('btn-highlight').click();
     await waitForLayout();
@@ -1854,7 +1859,7 @@ async function testEditorDockShell() {
       if (doc.activeElement !== swatch) problems.push('the visible color trigger could not take keyboard focus');
       doc.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }));
       await waitForLayout();
-      if (!popover.hidden) problems.push('Escape did not close the context bar from inside a control');
+      if (popover.hidden || popover.dataset.mode !== 'hint') problems.push('Escape inside a strip control did not drop the strip to its hint state');
       if (doc.activeElement !== doc.getElementById('btn-highlight')) problems.push('Escape inside a bar control did not return focus to its trigger');
     }
 
@@ -1888,14 +1893,17 @@ async function testStage6ToolPopovers() {
     const popover = doc.getElementById('options-popover');
     const problems = [];
     const waitForLayout = () => sleep(30);
-    // Slice B: the context bar is in-flow above the dock (no free-floating
-    // placement). It must sit structurally between viewport and dock row,
-    // span the available width without escaping it, and never overlay canvas.
+    // Workbench: the options strip is the fixed-height region directly under
+    // the document bar, above the tool dock/rail and the viewport (no
+    // free-floating placement). It must span the available width without
+    // escaping it and never overlay the canvas.
     const assertBarPlaced = (label) => {
       const bar = popover.getBoundingClientRect();
-      const scroll = doc.querySelector('.dock-scroll').getBoundingClientRect();
-      if (bar.bottom > scroll.top + 1) problems.push(`${label} context bar is not stacked above the dock row`);
-      if (bar.left < -1 || bar.right > win.innerWidth + 1) problems.push(`${label} context bar escaped the preview width (${bar.left},${bar.right} vs ${win.innerWidth})`);
+      const viewportTop = doc.getElementById('viewport').getBoundingClientRect().top;
+      const toolbarBottom = doc.querySelector('.toolbar').getBoundingClientRect().bottom;
+      if (bar.bottom > viewportTop + 1) problems.push(`${label} options strip overlaps the canvas viewport`);
+      if (bar.top < toolbarBottom - 1) problems.push(`${label} options strip is not below the document bar`);
+      if (bar.left < -1 || bar.right > win.innerWidth + 1) problems.push(`${label} options strip escaped the preview width (${bar.left},${bar.right} vs ${win.innerWidth})`);
     };
     const assertPalette = (label) => {
       const trigger = popover.querySelector('.color-trigger');
@@ -1935,15 +1943,18 @@ async function testStage6ToolPopovers() {
     }
     if (!popover.querySelector('select[aria-label="Font"]') || !popover.querySelector('select[aria-label="Font size"]')) problems.push('Text popover did not include Font, Font size, and Text color');
 
-    // The static bar has no above/below flip: it is always stacked above the
-    // dock, even for a bottom-edge trigger (the old popover's flip case).
+    // The strip is static: no above/below flip, always under the document bar.
     assertBarPlaced('Text context');
 
-    const textButton = doc.getElementById('btn-text');
+    // Workbench: the strip is permanent (no dismissed state). Escape from a
+    // drawing tool returns to Move; the strip stays in place and falls back to
+    // the tool name plus a hint instead of disappearing.
     doc.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }));
     await waitForLayout();
-    if (!popover.hidden) problems.push('Escape did not close the current tool popover');
-    if (!textButton.classList.contains('is-active-tool') || textButton.getAttribute('aria-pressed') !== 'true') problems.push('closing the Text popover cleared its active-tool state');
+    if (popover.hidden) problems.push('options strip disappeared after Escape (it must stay reserved)');
+    if (popover.dataset.mode !== 'hint' || popover.querySelector('#property-controls').children.length) problems.push('Escape did not drop the strip to its hint state');
+    if (overlayTool(doc) !== 'select') problems.push('Escape from Text did not return to Move');
+    assertBarPlaced('Escape hint');
     if (!doc.getElementById('btn-undo').disabled) problems.push('opening or closing tool popovers created document history');
     record(name, problems.length === 0, problems.join('; '));
   } catch (err) {
@@ -2089,39 +2100,41 @@ async function testToolbarMenuAnchoringAndKeyboard() {
       }
     }
 
-    // ---- Tool options render in the static context bar above the dock
-    // (Slice B: no per-trigger anchoring — the bar is in-flow). Each tool
-    // must open the bar with its own controls; Escape closes it.
+    // ---- Tool options render in the permanent options strip under the
+    // document bar (no per-trigger anchoring). Each tool must show its own
+    // controls; Escape returns to Move and drops the strip to its hint state
+    // (the strip itself never disappears).
     for (const [id, control] of [['btn-highlight', '[aria-label="Highlight color: White"]'], ['btn-marker', '[aria-label="Numbers color: White"]'], ['btn-text', 'select[aria-label="Font"]'], ['btn-focus', 'input[type="range"][aria-label="Border thickness"]']]) {
       const trigger = doc.getElementById(id);
       trigger.click();
       await wait(60);
       const popoverEl = doc.getElementById('options-popover');
-      if (popoverEl.hidden) { problems.push(`${id} did not open the context bar`); continue; }
-      if (!popoverEl.querySelector(control)) problems.push(`${id} context bar missing its controls (${control})`);
+      if (popoverEl.hidden || popoverEl.dataset.mode !== 'options') { problems.push(`${id} did not show its options in the strip`); continue; }
+      if (!popoverEl.querySelector(control)) problems.push(`${id} options strip missing its controls (${control})`);
       const barRect = popoverEl.getBoundingClientRect();
-      const scrollRect = doc.querySelector('.dock-scroll').getBoundingClientRect();
-      if (barRect.bottom > scrollRect.top + 1) problems.push(`${id} context bar is not stacked above the dock`);
+      const viewportTop = doc.getElementById('viewport').getBoundingClientRect().top;
+      if (barRect.bottom > viewportTop + 1) problems.push(`${id} options strip overlaps the canvas`);
       keyOn(trigger, 'Escape');
       await wait(30);
-      if (!popoverEl.hidden) problems.push(`${id}: Escape did not close the context bar`);
+      if (popoverEl.hidden || popoverEl.dataset.mode !== 'hint' || popoverEl.querySelector('#property-controls').children.length) problems.push(`${id}: Escape did not drop the strip to its hint state`);
     }
 
-    // ---- MUTUAL EXCLUSION MATRIX (M-38 second finding): exactly one toolbar
-    // transient panel may be visible at any moment. Representative transitions
-    // across both categories (selection menus vs options popovers).
+    // ---- MUTUAL EXCLUSION MATRIX (M-38 second finding): at most one dropdown
+    // menu may be visible at any moment, and choosing a tool closes it.
+    // Workbench: the options strip is permanent (not a transient panel), so
+    // 'popover' now means "no menu open and the strip is showing tool options".
     const panelState = () => ({
       shapes: !shapesMenu.hidden,
       privacy: !privacyMenu.hidden,
-      popover: !doc.getElementById('options-popover').hidden,
+      popover: doc.getElementById('options-popover').dataset.mode === 'options',
     });
     const assertSinglePanel = (label, expectedOpen) => {
       const state = panelState();
-      const openCount = (state.shapes ? 1 : 0) + (state.privacy ? 1 : 0) + (state.popover ? 1 : 0);
-      if (openCount !== 1) { problems.push(`${label}: expected exactly one open toolbar panel, got ${JSON.stringify(state)}`); return; }
+      const menusOpen = (state.shapes ? 1 : 0) + (state.privacy ? 1 : 0);
+      if (menusOpen > 1) { problems.push(`${label}: more than one dropdown menu open, got ${JSON.stringify(state)}`); return; }
       if (expectedOpen === 'shapes' && !state.shapes) problems.push(`${label}: Shapes menu did not stay/open`);
       if (expectedOpen === 'privacy' && !state.privacy) problems.push(`${label}: Privacy menu did not stay/open`);
-      if (expectedOpen === 'popover' && !state.popover) problems.push(`${label}: options popover did not stay/open`);
+      if (expectedOpen === 'popover' && (menusOpen !== 0 || !state.popover)) problems.push(`${label}: expected the strip options with every menu closed, got ${JSON.stringify(state)}`);
     };
     // Privacy → Highlight was the owner-confirmed overlap defect.
     privacyButton.click();
@@ -2218,18 +2231,29 @@ async function testResponsiveChrome() {
         if (node.hidden) problems.push(`${id} hidden at ${width}px`);
         else if (!withinViewportX(node)) problems.push(`${id} unreachable at ${width}px`);
       }
-      if (popover.hidden) problems.push(`context bar closed at ${width}px`);
-      else if (!withinViewportX(popover)) problems.push(`context bar escapes viewport at ${width}px`);
-      // Dock: first/last tools reachable through the horizontal scroller.
+      if (popover.hidden || popover.dataset.mode !== 'options') problems.push(`options strip lost its options at ${width}px`);
+      else if (!withinViewportX(popover)) problems.push(`options strip escapes viewport at ${width}px`);
+      // Tools: a vertical rail at >= 760px (every tool reachable by scrolling
+      // the rail when the window is short), a bottom dock with a horizontal
+      // scroller below.
       const scroller = doc.getElementById('dock-scroll');
-      scroller.scrollLeft = 0;
-      await waitForLayout();
-      if (!withinViewportX(doc.getElementById('btn-select'))) problems.push(`first dock tool unreachable at ${width}px`);
-      scroller.scrollLeft = scroller.scrollWidth;
-      await waitForLayout();
       const crop = doc.getElementById('btn-crop');
-      if (!withinViewportX(crop)) problems.push(`last dock tool unreachable at ${width}px`);
-      if (scroller.scrollHeight > scroller.clientHeight + 1) problems.push(`dock gained vertical scroll at ${width}px`);
+      if (width >= 760) {
+        if (!withinViewportX(doc.getElementById('btn-select'))) problems.push(`first rail tool unreachable at ${width}px`);
+        crop.scrollIntoView({ block: 'nearest' });
+        await waitForLayout();
+        const cr = crop.getBoundingClientRect();
+        if (!withinViewportX(crop) || cr.top < -1 || cr.bottom > win.innerHeight + 1) problems.push(`last rail tool unreachable at ${width}px`);
+        if (scroller.scrollWidth > scroller.clientWidth + 1) problems.push(`rail gained horizontal scroll at ${width}px`);
+      } else {
+        scroller.scrollLeft = 0;
+        await waitForLayout();
+        if (!withinViewportX(doc.getElementById('btn-select'))) problems.push(`first dock tool unreachable at ${width}px`);
+        scroller.scrollLeft = scroller.scrollWidth;
+        await waitForLayout();
+        if (!withinViewportX(crop)) problems.push(`last dock tool unreachable at ${width}px`);
+        if (scroller.scrollHeight > scroller.clientHeight + 1) problems.push(`dock gained vertical scroll at ${width}px`);
+      }
     }
     // Functional reachability at the narrowest width: scrolled-to-end Crop arms.
     iframe.style.width = '380px';
@@ -2835,15 +2859,13 @@ async function testContinuousNumbers() {
     if (numbers() !== '1,2,3,4,5') problems.push(`post-redo placement wrong (${numbers()}, expected 1,2,3,4,5)`);
     assertSticky('after marker 5');
 
-    // Escape exit: first Escape closes the open context bar (accepted one-layer
-    // hierarchy), second Escape exits Numbers to Move; empty taps then idle.
+    // Escape exit (Workbench): the options strip is permanent, so there is no
+    // separate "close the bar" layer; one Escape exits Numbers to Move and the
+    // strip stays in place with its hint; empty taps then idle.
     doc.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }));
     await waitForLayout();
-    if (!popover.hidden) problems.push('first Escape did not close the Numbers context bar');
-    if (overlay.dataset.tool !== 'marker') problems.push('first Escape must only close the bar, not exit Numbers');
-    doc.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }));
-    await waitForLayout();
-    if (overlay.dataset.tool !== 'select' || !pressed('btn-select')) problems.push('second Escape did not exit Numbers to Move');
+    if (popover.hidden || popover.dataset.mode !== 'hint') problems.push('Escape did not drop the strip to its hint state');
+    if (overlay.dataset.tool !== 'select' || !pressed('btn-select')) problems.push('Escape did not exit Numbers to Move');
     tap(0.5, 0.75, 96);
     await waitForLayout();
     if (numbers() !== '1,2,3,4,5') problems.push('canvas tap after Escape placed a marker');
@@ -2918,13 +2940,15 @@ async function testContextBarA11y() {
     const keyOn = (target, key) => target.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key }));
     const isVisible = (el) => el && el.isConnected && !el.hidden && !el.disabled && !el.closest('[hidden]');
 
-    // Static association: direct triggers own the bar; Crop tracks crop mode;
-    // the region label covers both properties and crop actions.
+    // The strip is a permanent named region (not a popup or disclosure): these tool buttons
+    // carry no aria-haspopup / aria-expanded / aria-controls and express state with aria-pressed.
     for (const id of ['btn-highlight', 'btn-text', 'btn-marker', 'btn-focus', 'btn-crop']) {
-      if (doc.getElementById(id).getAttribute('aria-controls') !== 'options-popover') problems.push(`${id} must carry aria-controls="options-popover"`);
+      const button = doc.getElementById(id);
+      for (const attr of ['aria-haspopup', 'aria-expanded', 'aria-controls']) if (button.hasAttribute(attr)) problems.push(`${id} must not carry ${attr}`);
+      if (!button.hasAttribute('aria-pressed')) problems.push(`${id} must expose aria-pressed`);
     }
     if (popover.getAttribute('aria-label') !== 'Tool options and crop actions') problems.push('context bar accessible name must cover properties and crop actions');
-    if (doc.getElementById('btn-crop').getAttribute('aria-expanded') !== 'false') problems.push('Crop aria-expanded must start false');
+    if (popover.tagName !== 'SECTION' || doc.getElementById('options-context').getAttribute('aria-live') !== 'polite') problems.push('strip must be a named region with #options-context as its polite live region');
     // Owner-locked wording: visible Focus vs tooltip Focus Zoom is intentional
     // (M-PROD1 Slice B appends the shortcut hint; the base wording is kept).
     if (doc.getElementById('btn-focus').title !== 'Focus Zoom (F)') problems.push('Focus tooltip must stay "Focus Zoom (F)"');
@@ -2940,20 +2964,24 @@ async function testContextBarA11y() {
       if (icon.width < 18.5 || icon.width > 22.5) problems.push(`dock icon size out of polish range (got ${icon.width.toFixed(1)}px, want ~19-21px)`);
       if (labelStyle.fontSize !== '12px') problems.push(`dock label size must be 12px (got ${labelStyle.fontSize})`);
     }
-    // Owner polish: compact context bar centered above the dock (not stretched).
-    doc.getElementById('btn-highlight').click();
-    await waitForLayout();
+    // Workbench: the options strip is a permanent, fixed-height region across
+    // the window width under the document bar; opening tool options neither
+    // resizes it nor moves the capture.
     {
-      const footer = doc.querySelector('.tool-dock').getBoundingClientRect();
+      const stage = doc.getElementById('editor-stage');
+      // Let the post-load layout settle first (Fit pass, Guide wiring): the
+      // comparison is about OPENING options, not the initial layout.
+      await waitForStableStage(doc);
+      const before = { bar: popover.getBoundingClientRect(), stage: stage.getBoundingClientRect() };
+      doc.getElementById('btn-highlight').click();
+      await waitForLayout();
       const bar = popover.getBoundingClientRect();
-      if (popover.hidden) problems.push('Highlight did not open the context bar for the centering check');
+      const after = stage.getBoundingClientRect();
+      if (popover.hidden || popover.dataset.mode !== 'options') problems.push('Highlight did not show its options in the strip');
       else {
-        if (bar.width >= footer.width - 32) problems.push(`context bar still stretches full footer width (bar ${bar.width.toFixed(0)}px vs footer ${footer.width.toFixed(0)}px)`);
-        const offset = Math.abs((bar.left + bar.right) / 2 - (footer.left + footer.right) / 2);
-        if (offset > 14) problems.push(`context bar not centered above the dock (offset ${offset.toFixed(1)}px)`);
-        if (bar.left < footer.left - 1 || bar.right > footer.right + 1) problems.push('context bar escapes the footer width');
-        // Owner refinement: breathing room — a comfortable strip, not a chip.
-        if (bar.width < 380) problems.push(`context bar too compact (width ${bar.width.toFixed(0)}px, want breathing room)`);
+        if (bar.left < -1 || bar.right > win.innerWidth + 1) problems.push('options strip escapes the window width');
+        if (Math.abs(bar.height - before.bar.height) > 0.01 || Math.abs(bar.top - before.bar.top) > 0.01) problems.push(`options strip changed size or position when options opened (${before.bar.height}px -> ${bar.height}px)`);
+        if (Math.abs(after.top - before.stage.top) > 0.01 || Math.abs(after.left - before.stage.left) > 0.01 || Math.abs(after.width - before.stage.width) > 0.01) problems.push(`opening tool options moved or resized the capture (${before.stage.left},${before.stage.top},${before.stage.width},${before.stage.height} -> ${after.left},${after.top},${after.width},${after.height})`);
       }
     }
     // Owner refinement: ONE coherent top document/action bar at desktop width
@@ -2990,7 +3018,7 @@ async function testContextBarA11y() {
       if (doc.activeElement !== swatch) problems.push('an open palette swatch could not take keyboard focus');
       swatch.click();
       await waitForLayout();
-      if (popover.hidden) problems.push('swatch activation closed the context bar');
+      if (popover.hidden || popover.dataset.mode !== 'options') problems.push('swatch activation dropped the strip options');
       if (doc.activeElement === doc.body) problems.push('swatch activation dropped focus to body');
       if (!popover.contains(doc.activeElement)) problems.push('swatch activation moved focus outside the context bar');
       if (!doc.activeElement?.classList?.contains('color-trigger') || doc.activeElement.getAttribute('aria-label') !== `Highlight color, ${colorLabel}`) problems.push('focus did not return to the same color control (showing the chosen color) after rebuild');
@@ -3006,7 +3034,7 @@ async function testContextBarA11y() {
       fontSize.selectedIndex = (fontSize.selectedIndex + 1) % fontSize.options.length;
       fontSize.dispatchEvent(new win.Event('change', { bubbles: true }));
       await waitForLayout();
-      if (popover.hidden) problems.push('select change closed the context bar');
+      if (popover.hidden || popover.dataset.mode !== 'options') problems.push('select change dropped the strip options');
       if (doc.activeElement === doc.body) problems.push('select change dropped focus to body');
       if (doc.activeElement?.getAttribute?.('aria-label') !== 'Font size') problems.push('focus did not stay on the Font size select after rebuild');
     }
@@ -3016,7 +3044,7 @@ async function testContextBarA11y() {
     await waitForLayout();
     doc.getElementById('btn-rectangle').click();
     await waitForLayout();
-    if (popover.hidden) problems.push('Rectangle did not open its context bar');
+    if (popover.hidden || popover.dataset.mode !== 'options') problems.push('Rectangle did not show its options in the strip');
     if (doc.getElementById('btn-shapes').getAttribute('aria-expanded') !== 'false') problems.push('Shapes aria-expanded must be false while only the context bar is open');
     doc.getElementById('btn-shapes').click();
     await waitForLayout();
@@ -3087,11 +3115,12 @@ async function testContextBarA11y() {
     const deleteButton = doc.getElementById('btn-delete-annotation');
     if (deleteButton.hidden) problems.push('Delete did not appear for the placed marker');
     else {
-      // Owner polish: Delete must sit grouped with its context, not isolated
-      // across a stretched-bar gap (measured before activation).
-      const controlsRect = doc.getElementById('property-controls').getBoundingClientRect();
+      // Workbench: Delete is the strip's right-aligned action and must stay
+      // fully visible inside the strip (no scrolling needed) for a Numbers
+      // selection (measured before activation).
+      const stripRect = popover.getBoundingClientRect();
       const deleteRect = deleteButton.getBoundingClientRect();
-      if (deleteRect.left - controlsRect.right > 48) problems.push(`Delete isolated from its context (gap ${(deleteRect.left - controlsRect.right).toFixed(0)}px)`);
+      if (deleteRect.left < stripRect.left - 1 || deleteRect.right > stripRect.right + 1) problems.push(`Delete is not fully inside the options strip (${deleteRect.left.toFixed(0)}-${deleteRect.right.toFixed(0)} vs ${stripRect.left.toFixed(0)}-${stripRect.right.toFixed(0)})`);
       deleteButton.focus();
       deleteButton.click();
       await waitForLayout();
@@ -3104,7 +3133,7 @@ async function testContextBarA11y() {
     // Reset recovery: seed a cropRect, then focus-activate Reset.
     doc.getElementById('btn-crop').click();
     await waitForLayout();
-    if (doc.getElementById('btn-crop').getAttribute('aria-expanded') !== 'true') problems.push('Crop aria-expanded must be true in Crop mode');
+    if (doc.getElementById('btn-crop').getAttribute('aria-pressed') !== 'true' || doc.getElementById('btn-crop').hasAttribute('aria-expanded')) problems.push('Crop must be aria-pressed (and not aria-expanded) in Crop mode');
     if (!doc.getElementById('dock-scroll').hidden) problems.push('Crop mode must collapse the empty primary dock row');
     pointer(overlay, 'pointerdown', point(0.2, 0.2), 82);
     pointer(overlay, 'pointermove', point(0.7, 0.7), 82);
@@ -3113,7 +3142,7 @@ async function testContextBarA11y() {
     doc.getElementById('btn-apply-crop').click();
     await waitForLayout();
     if (doc.getElementById('dock-scroll').hidden) problems.push('leaving Crop mode must restore the primary dock row');
-    if (doc.getElementById('btn-crop').getAttribute('aria-expanded') !== 'false') problems.push('Crop aria-expanded must return to false after Crop mode');
+    if (doc.getElementById('btn-crop').getAttribute('aria-pressed') !== 'false') problems.push('Crop aria-pressed must return to false after Crop mode');
     doc.getElementById('btn-highlight').click();
     await waitForLayout();
     const resetButton = doc.getElementById('btn-reset-crop');
@@ -3126,6 +3155,982 @@ async function testContextBarA11y() {
       if (!isVisible(doc.activeElement)) problems.push(`focus stranded on a hidden control after Reset (activeElement=${doc.activeElement?.id ?? 'none'})`);
     }
 
+    record(name, problems.length === 0, problems.join('; '));
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}`);
+  } finally {
+    iframe?.remove();
+    if (tab) await cleanupTab(tab);
+  }
+}
+
+/** Wait until the stage rect has stopped changing (post-load Fit / Guide wiring). */
+async function waitForStableStage(doc, quietMs = 300) {
+  const read = () => { const r = doc.getElementById('editor-stage').getBoundingClientRect(); return [r.left, r.top, r.width, r.height].join(','); };
+  // The Guide controls join the document bar asynchronously (guide store open)
+  // and can re-wrap it; wait for them first so that shift is not mistaken for
+  // an options-driven one.
+  const guideDeadline = Date.now() + 5000;
+  while (Date.now() < guideDeadline && doc.getElementById('guide-controls')?.hidden) await sleep(50);
+  // The harness page is hidden, so ResizeObserver callbacks (the product's
+  // Fit re-sync after a layout change) may not be delivered: re-apply Fit
+  // explicitly so the baseline reflects the settled toolbar, like a visible window.
+  // Two passes: a pass can add/remove a scrollbar, which the second one absorbs.
+  for (let pass = 0; pass < 2; pass += 1) { doc.getElementById('zoom-fit')?.click(); await sleep(50); }
+  let last = read();
+  let since = Date.now();
+  const limit = Date.now() + 3000;
+  while (Date.now() < limit && Date.now() - since < quietMs) {
+    await sleep(50);
+    const now = read();
+    if (now !== last) { last = now; since = Date.now(); }
+  }
+}
+
+/**
+ * Workbench layout (W1/W2): the options strip is a permanent, fixed-height
+ * region under the document bar, so opening/changing/closing tool options,
+ * selecting/deselecting and entering/leaving Crop never move the capture;
+ * the tools are a vertical left rail at window widths >= 760px and a bottom
+ * dock below. Compares rects before/after each state change (no absolute
+ * spacing values are asserted).
+ */
+async function testWorkbenchLayout() {
+  const name = 'preview: workbench layout keeps the capture still; rail at >=760px, dock below';
+  let tab;
+  let iframe;
+  try {
+    const captured = await captureFixture('visible', 'short.html');
+    tab = captured.tab;
+    if (!captured.done.ok) { record(name, false, `capture failed: ${captured.done.code}`); return; }
+    iframe = document.createElement('iframe');
+    iframe.src = chrome.runtime.getURL('src/preview/preview.html') + `?id=${encodeURIComponent(captured.done.captureId)}`;
+    iframe.style.cssText = 'position:fixed;left:0;top:0;width:1366px;height:700px;border:0;z-index:9999';
+    document.body.appendChild(iframe);
+    const deadline = Date.now() + 15000;
+    let ready = null;
+    while (Date.now() < deadline && !ready) { await sleep(100); ready = probePreview(iframe); }
+    if (ready?.state !== 'rendered') { record(name, false, `preview did not render: ${ready?.text ?? 'stuck'}`); return; }
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+    const overlay = doc.getElementById('editor-overlay');
+    const strip = doc.getElementById('options-popover');
+    const problems = [];
+    const settle = () => sleep(40);
+    const rectOf = (el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; };
+    const stageRect = () => rectOf(doc.getElementById('editor-stage'));
+    const stripRect = () => rectOf(strip);
+    const point = (x, y) => { const b = doc.getElementById('editor-stage').getBoundingClientRect(); return { x: b.left + b.width * x, y: b.top + b.height * y }; };
+    const pointer = (target, type, pt, pointerId) => target.dispatchEvent(new win.PointerEvent(type, { bubbles: true, cancelable: true, clientX: pt.x, clientY: pt.y, pointerId, button: 0 }));
+    const tap = (x, y, id) => { const pt = point(x, y); pointer(overlay, 'pointerdown', pt, id); pointer(overlay, 'pointerup', pt, id); };
+    const keyOn = (target, key) => target.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key }));
+    await waitForStableStage(doc);
+    const baseStage = stageRect();
+    const baseStrip = stripRect();
+    const sameAsBase = (label) => {
+      const stage = stageRect();
+      const bar = stripRect();
+      if (stage.some((v, i) => Math.abs(v - baseStage[i]) > 0.01)) problems.push(`${label}: capture moved or resized (${baseStage.map((v) => v.toFixed(2))} -> ${stage.map((v) => v.toFixed(2))})`);
+      if (bar.some((v, i) => Math.abs(v - baseStrip[i]) > 0.01)) problems.push(`${label}: options strip moved or resized`);
+    };
+    const click = async (id, label) => { doc.getElementById(id).click(); await settle(); sameAsBase(label ?? `click ${id}`); };
+
+    if (strip.hidden || strip.dataset.mode !== 'hint') problems.push('strip must be present with its hint while Move is idle');
+    if (!strip.textContent.includes('Move')) problems.push('idle strip must name the active tool');
+
+    // Options open / change / close.
+    for (const id of ['btn-highlight', 'btn-text', 'btn-marker', 'btn-focus']) await click(id);
+    doc.getElementById('btn-shapes').click();
+    await settle();
+    doc.getElementById('btn-rectangle').click();
+    await settle();
+    sameAsBase('Rectangle options');
+    const trigger = strip.querySelector('.color-trigger');
+    if (!trigger) problems.push('Rectangle exposes no color control');
+    else {
+      trigger.click(); await settle(); sameAsBase('color palette open');
+      keyOn(doc.activeElement, 'Escape'); await settle(); sameAsBase('color palette closed');
+    }
+    const fill = strip.querySelector('select[aria-label="Fill"]');
+    if (fill) { fill.value = 'solid'; fill.dispatchEvent(new win.Event('change', { bubbles: true })); await settle(); sameAsBase('Fill solid adds a control'); }
+    doc.getElementById('btn-privacy').click(); await settle();
+    doc.getElementById('btn-blur').click(); await settle(); sameAsBase('Blur options');
+    keyOn(doc, 'Escape'); await settle(); sameAsBase('Escape to hint');
+    if (strip.dataset.mode !== 'hint') problems.push('Escape did not drop the strip to its hint');
+
+    // Select / deselect, multi-selection and Delete.
+    doc.getElementById('btn-marker').click(); await settle();
+    tap(0.30, 0.30, 301); tap(0.60, 0.50, 302); await settle();
+    sameAsBase('placing markers');
+    await click('btn-select', 'Move');
+    const marker = doc.querySelectorAll('.annotation-marker:not(.is-draft)')[0];
+    const mb = marker.getBoundingClientRect();
+    const mc = { x: mb.left + mb.width / 2, y: mb.top + mb.height / 2 };
+    pointer(marker, 'pointerdown', mc, 303); pointer(overlay, 'pointerup', mc, 303); await settle();
+    if (strip.dataset.mode !== 'options' || doc.getElementById('btn-delete-annotation').hidden) problems.push('selecting a marker did not show its options and Delete');
+    sameAsBase('select marker');
+    tap(0.05, 0.9, 304); await settle();
+    if (strip.dataset.mode !== 'hint') problems.push('deselecting did not return the strip to its hint');
+    sameAsBase('deselect');
+    doc.getElementById('btn-marquee').click(); await settle();
+    const a = point(0.02, 0.02);
+    const b2 = point(0.98, 0.98);
+    pointer(overlay, 'pointerdown', a, 305); pointer(overlay, 'pointermove', b2, 305); pointer(overlay, 'pointerup', b2, 305); await settle();
+    if (strip.dataset.mode !== 'multi' || !/2 objects selected/.test(doc.getElementById('options-context').textContent)) problems.push(`multi-selection strip wrong (${strip.dataset.mode}: ${doc.getElementById('options-context').textContent})`);
+    sameAsBase('multi-selection');
+    doc.getElementById('btn-delete-annotation').click(); await settle();
+    sameAsBase('multi-selection Delete');
+    doc.getElementById('btn-select').click(); await settle();
+
+    // Crop in and out.
+    await click('btn-crop', 'enter Crop');
+    if (strip.dataset.mode !== 'crop' || doc.getElementById('btn-apply-crop').hidden) problems.push('Crop did not show its actions in the strip');
+    keyOn(doc, 'Escape'); await settle(); sameAsBase('leave Crop');
+
+    // Rail at >= 760px (DOM and layout), then dock below.
+    const dock = doc.querySelector('.tool-dock');
+    const viewport = doc.getElementById('viewport');
+    const follows = (x, y) => Boolean(x.compareDocumentPosition(y) & Node.DOCUMENT_POSITION_FOLLOWING);
+    if (!follows(strip, dock) || !follows(dock, viewport)) problems.push('DOM/tab order must be options strip, tool dock/rail, viewport');
+    const railCheck = async (width, expectRail) => {
+      iframe.style.width = `${width}px`;
+      await sleep(150);
+      const d = dock.getBoundingClientRect();
+      const v = viewport.getBoundingClientRect();
+      const first = doc.getElementById('btn-select').getBoundingClientRect();
+      const last = doc.getElementById('btn-crop').getBoundingClientRect();
+      const stacked = Math.abs(first.left - last.left) < 3 && last.top > first.top + 20;
+      const inRow = Math.abs(first.top - last.top) < 3 && last.left > first.left;
+      if (expectRail) {
+        if (!(d.right <= v.left + 1) || !stacked) problems.push(`${width}px: tools are not a vertical rail left of the viewport (dock ${d.left.toFixed(0)}-${d.right.toFixed(0)}, viewport left ${v.left.toFixed(0)})`);
+      } else if (!(d.top >= v.bottom - 1) || !inRow) problems.push(`${width}px: tools are not a bottom dock below the viewport`);
+    };
+    await railCheck(760, true);
+    await railCheck(759, false);
+    {
+      // Dock width: Fit sits on a scrollbar threshold for this fixture, so the
+      // stage itself can legitimately settle a pass later; the contract here
+      // is that the REGIONS (viewport box, options strip, dock) keep their
+      // boxes when Crop swaps the tools for its actions.
+      await railCheck(759, false);
+      const regions = () => [rectOf(doc.getElementById('viewport')), stripRect(), rectOf(dock)];
+      const before = regions();
+      doc.getElementById('btn-crop').click(); await settle();
+      const during = regions();
+      if (before.some((r, i) => r.some((v, k) => Math.abs(v - during[i][k]) > 0.01))) problems.push(`Crop changed the viewport/strip/dock boxes at the dock width (${JSON.stringify(before)} -> ${JSON.stringify(during)})`);
+      keyOn(doc, 'Escape'); await settle();
+    }
+    await railCheck(1366, true);
+    if (doc.documentElement.scrollWidth > doc.documentElement.clientWidth + 1) problems.push('horizontal document overflow at 1366px');
+    record(name, problems.length === 0, problems.join('; '));
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}`);
+  } finally {
+    iframe?.remove();
+    if (tab) await cleanupTab(tab);
+  }
+}
+
+/**
+ * Whole-page overview (W4), integrated: a navigation-only panel beside the
+ * editor on a tall (10,500 px) capture. Covers show/hide rules, pointer and
+ * keyboard navigation (only scroll changes; history, document, zoom and tool
+ * untouched), indicator/visible-fraction agreement, privacy (the thumbnail is
+ * a downscale of the editor's own flatten output, never the raw image),
+ * committed Crop (Apply, Cancel, Reset) and that the exported PNG does not
+ * depend on the panel. No assertions on arbitrary spacing values.
+ */
+async function testEditorOverview() {
+  const name = 'preview: whole-page overview navigates only, stays privacy-safe, follows zoom/crop';
+  let tab;
+  let iframe;
+  try {
+    const captured = await captureFixture('fullpage', 'tall-10000.html');
+    tab = captured.tab;
+    if (!captured.done.ok) { record(name, false, `capture failed: ${captured.done.code}`); return; }
+    iframe = document.createElement('iframe');
+    iframe.src = chrome.runtime.getURL('src/preview/preview.html') + `?id=${encodeURIComponent(captured.done.captureId)}`;
+    iframe.style.cssText = 'position:fixed;left:0;top:0;width:1366px;height:700px;border:0;z-index:9999';
+    document.body.appendChild(iframe);
+    const deadline = Date.now() + 20000;
+    let ready = null;
+    while (Date.now() < deadline && !ready) { await sleep(100); ready = probePreview(iframe); }
+    if (ready?.state !== 'rendered') { record(name, false, `preview did not render: ${ready?.text ?? 'stuck'}`); return; }
+    const { downsampleCanvas } = await import('../preview/editor-overview.js');
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+    const problems = [];
+    const viewport = doc.getElementById('viewport');
+    const stage = doc.getElementById('editor-stage');
+    const overlay = doc.getElementById('editor-overlay');
+    const panel = doc.getElementById('overview-panel');
+    const q = (sel) => panel.querySelector(sel);
+    const rectOf = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height }; };
+    const thumbEl = () => { const c = q('.overview-thumb'); return c && !c.hidden ? c : q('.overview-placeholder'); };
+    const evPointer = (target, type, x, y, id) => target.dispatchEvent(new win.PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, pointerId: id, isPrimary: true, button: 0, buttons: type === 'pointerup' ? 0 : 1 }));
+    const freshReady = () => !panel.hidden && panel.dataset.state === 'ready';
+    const waitFresh = (ms = 20000) => pollFor(freshReady, ms, 50);
+    const point = (x, y) => { const b = stage.getBoundingClientRect(); return { x: b.left + b.width * x, y: b.top + b.height * y }; };
+    const docState = () => `${doc.getElementById('info-dims').textContent}|${doc.getElementById('annotation-layer').children.length}|${doc.getElementById('zoom-level').textContent}|undo:${doc.getElementById('btn-undo').disabled}`;
+
+    // Expected indicator rectangle from on-screen geometry, independent of the module's math.
+    const expectedIndicator = () => {
+      const vb = rectOf(viewport);
+      const sb = rectOf(stage);
+      const t = rectOf(thumbEl());
+      const top = Math.max(sb.top, vb.top);
+      const bottom = Math.min(sb.top + sb.height, vb.top + viewport.clientHeight);
+      const left = Math.max(sb.left, vb.left);
+      const right = Math.min(sb.left + sb.width, vb.left + viewport.clientWidth);
+      return {
+        top: t.top + ((top - sb.top) / sb.height) * t.height,
+        bottom: t.top + ((bottom - sb.top) / sb.height) * t.height,
+        left: t.left + ((left - sb.left) / sb.width) * t.width,
+        right: t.left + ((right - sb.left) / sb.width) * t.width,
+      };
+    };
+    const mappingError = () => {
+      const i = rectOf(q('.overview-indicator'));
+      const e = expectedIndicator();
+      // The indicator is drawn with a small horizontal outset when it spans the thumbnail width.
+      const t = rectOf(thumbEl());
+      const outset = i.width >= t.width + 3 ? 2 : 0;
+      return Math.max(Math.abs(i.top - e.top), Math.abs(i.top + i.height - e.bottom), Math.abs(i.left + outset - e.left), Math.abs(i.left + i.width - outset - e.right));
+    };
+    const scrollViewport = async (top) => { viewport.scrollTop = top; viewport.dispatchEvent(new win.Event('scroll')); await sleep(180); };
+    const MAP_TOLERANCE = 1.5; // thumbnail px
+    const expectMapping = async (label) => {
+      const ok = await pollFor(() => mappingError() <= MAP_TOLERANCE, 4000, 50);
+      if (!ok) problems.push(`${label}: indicator does not match the visible fraction (error ${mappingError().toFixed(2)} thumbnail px; ${JSON.stringify({ ind: rectOf(q('.overview-indicator')), exp: expectedIndicator(), thumb: rectOf(thumbEl()), track: rectOf(q('.overview-track')), tf: q('.overview-map').style.transform, st: viewport.scrollTop, sh: viewport.scrollHeight, ch: viewport.clientHeight, stage: rectOf(stage) })})`);
+    };
+    const thumbPixels = () => { const c = q('.overview-thumb'); return { w: c.width, h: c.height, data: c.getContext('2d').getImageData(0, 0, c.width, c.height).data }; };
+
+    // ---- Fit: hidden; 100%: shown ------------------------------------------
+    await waitForStableStage(doc);
+    if (!panel.hidden) problems.push('overview must be hidden at Fit (the whole page already fits)');
+    doc.getElementById('zoom-full').click();
+    if (!await pollFor(() => !panel.hidden, 8000, 50)) {
+      let raf = 0; const rafStart = win.requestAnimationFrame(() => { raf = 1; }); await sleep(400);
+      const diag = JSON.stringify({ hidden: panel.hidden, state: panel.dataset.state, raf, media: win.matchMedia('(min-width: 760px)').matches, stageH: stage.getBoundingClientRect().height, clientH: viewport.clientHeight, vis: doc.visibilityState, zoom: doc.getElementById('zoom-level').textContent });
+      record(name, false, 'overview did not show at 100% on a 10,500px capture: ' + diag); return;
+    }
+    if (!await waitFresh()) { record(name, false, `thumbnail never became ready (state=${panel.dataset.state})`); return; }
+    const baseline = docState();
+    const zoomBaseline = doc.getElementById('zoom-level').textContent;
+    if (!doc.getElementById('btn-undo').disabled) problems.push('Undo must start disabled');
+    if (panel.closest('#editor-stage') || stage.querySelector('[class*="overview-"]') || overlay.querySelector('[class*="overview-"]')) problems.push('overview DOM leaked into the stage/overlay');
+    if (q('.overview-indicator').getAttribute('role') !== 'scrollbar' || !q('.overview-indicator').getAttribute('aria-label')) problems.push('indicator is not a named scrollbar control');
+    await expectMapping('100% at top');
+
+    // ---- Hidden below 760px (media query), restored above -----------------------
+    iframe.style.width = '700px';
+    doc.getElementById('zoom-full').click();
+    await sleep(120);
+    if (win.getComputedStyle(panel).display !== 'none') problems.push('overview visible below 760px');
+    iframe.style.width = '1366px';
+    doc.getElementById('zoom-full').click();
+    if (!await pollFor(() => win.getComputedStyle(panel).display !== 'none' && !panel.hidden, 8000, 50)) problems.push('overview did not return at >=760px');
+    await waitFresh();
+
+    // ---- Track click and indicator drag only scroll -------------------------------
+    await scrollViewport(0);
+    await sleep(80);
+    const mapRect = () => rectOf(thumbEl());
+    const trackEl = q('.overview-track');
+    for (const [i, fraction] of [0.25, 0.5, 0.8].entries()) {
+      const t = mapRect();
+      const x = t.left + t.width / 2;
+      const y = t.top + t.height * fraction;
+      const before = viewport.scrollTop;
+      evPointer(trackEl, 'pointerdown', x, y, 710 + i);
+      evPointer(trackEl, 'pointerup', x, y, 710 + i);
+      await sleep(150);
+      // The thumbnail may be taller than the panel (it then pans with the scroll position), so the
+      // observable contract is: the indicator is centered on the click and scrollTop moved the right way.
+      const indicator = rectOf(q('.overview-indicator'));
+      if (Math.abs(indicator.top + indicator.height / 2 - y) > 3) problems.push(`track click at ${fraction}: indicator center ${(indicator.top + indicator.height / 2).toFixed(1)} vs pointer ${y.toFixed(1)}`);
+      if (i > 0 && !(viewport.scrollTop > before)) problems.push(`track click at ${fraction} did not scroll further down`);
+    }
+    await expectMapping('after track clicks');
+    {
+      await scrollViewport(1500);
+      await sleep(100);
+      const ind = rectOf(q('.overview-indicator'));
+      const x = ind.left + ind.width / 2;
+      const gripY = ind.top + Math.min(6, ind.height / 2);
+      const before = viewport.scrollTop;
+      evPointer(q('.overview-indicator'), 'pointerdown', x, gripY, 720);
+      const targetDelta = 120;
+      for (let step = 1; step <= 6; step += 1) evPointer(trackEl, 'pointermove', x, gripY + (targetDelta * step) / 6, 720);
+      await sleep(220);
+      const moved = rectOf(q('.overview-indicator'));
+      if (Math.abs((moved.top - ind.top) - targetDelta) > MAP_TOLERANCE) problems.push(`drag kept no grab offset (indicator moved ${(moved.top - ind.top).toFixed(1)} for ${targetDelta})`);
+      if (!(viewport.scrollTop > before)) problems.push('indicator drag did not scroll the viewport');
+      evPointer(trackEl, 'pointermove', x, mapRect().top + mapRect().height + 400, 720);
+      await sleep(60);
+      if (viewport.scrollTop < viewport.scrollHeight - viewport.clientHeight - 2) problems.push('dragging past the track end did not clamp at the bottom');
+      evPointer(trackEl, 'pointermove', x, mapRect().top - 400, 720);
+      await sleep(60);
+      if (viewport.scrollTop > 2) problems.push('dragging past the track start did not clamp at the top');
+      evPointer(trackEl, 'pointerup', x, mapRect().top - 400, 720);
+    }
+    if (docState() !== baseline) problems.push(`navigation changed document/zoom/undo state: ${baseline} -> ${docState()}`);
+
+    // ---- Keyboard: scrollbar keys only while the indicator has focus ---------------------
+    {
+      const indicator = q('.overview-indicator');
+      await scrollViewport(0);
+      await sleep(60);
+      const seen = [];
+      const listener = (event) => seen.push(event.key);
+      doc.addEventListener('keydown', listener);
+      indicator.focus();
+      const down = new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'ArrowDown' });
+      indicator.dispatchEvent(down);
+      await sleep(40);
+      if (!(viewport.scrollTop > 0)) problems.push('ArrowDown on the focused indicator did not scroll');
+      if (!down.defaultPrevented) problems.push('handled ArrowDown must preventDefault');
+      if (seen.includes('ArrowDown')) problems.push('handled ArrowDown leaked to the document (editor shortcut path)');
+      const before = viewport.scrollTop;
+      for (const key of ['v', 's', 'c', 'Escape']) indicator.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key }));
+      await sleep(40);
+      for (const key of ['v', 's', 'c', 'Escape']) if (!seen.includes(key)) problems.push(`unhandled key ${key} was swallowed by the indicator`);
+      if (viewport.scrollTop !== before) problems.push('letter keys scrolled the viewport');
+      doc.removeEventListener('keydown', listener);
+      doc.getElementById('btn-select').click();
+      await sleep(30);
+      viewport.focus();
+    }
+    if (doc.getElementById('btn-undo').disabled === false) problems.push('navigation enabled Undo');
+
+    // ---- Zoom change and manual scroll keep the indicator exact ----------------------------
+    await scrollViewport(4000);
+    await expectMapping('after manual scroll');
+    doc.getElementById('zoom-in').click();
+    await sleep(120);
+    if (doc.getElementById('zoom-level').textContent === zoomBaseline) problems.push('Zoom in did not change the zoom level');
+    await scrollViewport(6000);
+    await expectMapping('after zoom in + scroll');
+    doc.getElementById('zoom-full').click();
+    await sleep(120);
+    await scrollViewport(0);
+    await sleep(80);
+    await waitFresh();
+
+    // ---- Privacy: Redact and Blur in the thumbnail --------------------------------------------
+    const natural = { w: ready.width, h: ready.height };
+    const sourceToViewport = (sx, sy) => ({ x: rectOf(stage).left + sx * (rectOf(stage).width / natural.w), y: rectOf(stage).top + sy * (rectOf(stage).height / natural.h) });
+    const dragRegion = (rect, id) => {
+      const a = sourceToViewport(rect.x, rect.y);
+      const b = sourceToViewport(rect.x + rect.w, rect.y + rect.h);
+      evPointer(overlay, 'pointerdown', a.x, a.y, id);
+      evPointer(overlay, 'pointermove', b.x, b.y, id);
+      evPointer(overlay, 'pointerup', b.x, b.y, id);
+    };
+    const redactRect = { x: 80, y: 120, w: 700, h: 220 };
+    const blurRect = { x: 80, y: 20, w: 700, h: 80 }; // over the band label text
+    doc.getElementById('btn-privacy').click();
+    doc.getElementById('btn-redact').click();
+    dragRegion(redactRect, 730);
+    await sleep(60);
+    doc.getElementById('btn-privacy').click();
+    doc.getElementById('btn-blur').click();
+    dragRegion(blurRect, 731);
+    await sleep(60);
+    if (doc.querySelectorAll('.annotation-redact:not(.is-draft)').length !== 1 || doc.querySelectorAll('.annotation-blur:not(.is-draft)').length !== 1) problems.push('Redact/Blur were not created');
+    // Outdated pixels are hidden synchronously (no dimming, no timer): see 'editor overview privacy'.
+    if (panel.dataset.state === 'ready') problems.push('thumbnail still shown right after the privacy edit');
+    if (!await waitFresh()) problems.push('thumbnail did not refresh after the privacy edit');
+    else {
+      // Editor's own flatten output via the real export path, and the raw source, both downscaled the module's way.
+      let exportedUrl = null;
+      const proto = win.HTMLAnchorElement.prototype;
+      const originalClick = proto.click;
+      proto.click = function captureDownload() { exportedUrl = this.href; };
+      try {
+        downloadPngViaExportMenu(doc);
+        await pollFor(() => exportedUrl !== null, 15000, 50);
+      } finally { proto.click = originalClick; }
+      if (!exportedUrl) problems.push('PNG export produced no download');
+      else {
+        const t = thumbPixels();
+        const image = await new Promise((resolve) => { const im = new Image(); im.onload = () => resolve(im); im.onerror = () => resolve(null); im.src = exportedUrl; });
+        const toCanvas = (source, w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(source, 0, 0); return c; };
+        const downscale = async (source) => { const dest = document.createElement('canvas'); dest.width = t.w; dest.height = t.h; await downsampleCanvas(source, dest, 'single'); const data = dest.getContext('2d').getImageData(0, 0, t.w, t.h).data; dest.width = dest.height = 0; return data; };
+        if (!image || image.naturalWidth !== natural.w || image.naturalHeight !== natural.h) problems.push('exported PNG could not be decoded at the document size');
+        else {
+          const flatSource = toCanvas(image, natural.w, natural.h);
+          const rawSource = toCanvas(doc.getElementById('shot'), natural.w, natural.h);
+          const flat = await downscale(flatSource);
+          const raw = await downscale(rawSource);
+          flatSource.width = flatSource.height = 0; rawSource.width = rawSource.height = 0;
+          const sx = t.w / natural.w;
+          const sy = t.h / natural.h;
+          const inner = (r) => ({ x0: Math.ceil(r.x * sx) + 1, y0: Math.ceil(r.y * sy) + 1, x1: Math.floor((r.x + r.w) * sx) - 1, y1: Math.floor((r.y + r.h) * sy) - 1 });
+          const stats = (a, b, box) => { let max = 0; let n = 0; for (let y = box.y0; y < box.y1; y += 1) for (let x = box.x0; x < box.x1; x += 1) for (let c = 0; c < 3; c += 1) { const i = (y * t.w + x) * 4 + c; max = Math.max(max, Math.abs(a[i] - b[i])); n += 1; } return { max, n }; };
+          const redactBox = inner(redactRect);
+          const blurBox = inner(blurRect);
+          const redactVsFlat = stats(t.data, flat, redactBox);
+          const redactVsRaw = stats(t.data, raw, redactBox);
+          const blurVsFlat = stats(t.data, flat, blurBox);
+          let nonBlack = 0;
+          for (let y = redactBox.y0; y < redactBox.y1; y += 1) for (let x = redactBox.x0; x < redactBox.x1; x += 1) { const i = (y * t.w + x) * 4; if (t.data[i] + t.data[i + 1] + t.data[i + 2] > 6) nonBlack += 1; }
+          if (redactVsFlat.n < 20) problems.push(`Redact sample region too small to judge (${redactVsFlat.n})`);
+          if (nonBlack !== 0) problems.push(`Redact region in the thumbnail is not solid black (${nonBlack} lighter pixels)`);
+          if (redactVsFlat.max > 3) problems.push(`thumbnail differs from the flatten downscale inside Redact (max ${redactVsFlat.max})`);
+          if (redactVsRaw.max < 100) problems.push('Redact region in the thumbnail looks like the raw image');
+          if (blurVsFlat.n < 10 || blurVsFlat.max > 3) problems.push(`thumbnail differs from the flatten downscale inside Blur (max ${blurVsFlat.max}, n ${blurVsFlat.n})`);
+          const whole = stats(t.data, flat, { x0: 0, y0: 0, x1: t.w, y1: t.h });
+          if (whole.max > 3) problems.push(`thumbnail differs from the flatten downscale (max ${whole.max})`);
+        }
+      }
+    }
+    await expectMapping('after privacy edits');
+
+    // ---- Committed crop: Apply, mapping, Cancel path, Reset ---------------------------------
+    const sizeLabel = () => q('.overview-size').textContent;
+    const fullLabel = sizeLabel();
+    doc.getElementById('btn-crop').click();
+    await sleep(60);
+    // Crop mode presents the uncropped document: the overview refreshes, size unchanged.
+    await waitFresh();
+    evPointer(overlay, 'pointerdown', point(0.1, 0.30).x, point(0.1, 0.30).y, 740);
+    evPointer(overlay, 'pointermove', point(0.7, 0.55).x, point(0.7, 0.55).y, 740);
+    evPointer(overlay, 'pointerup', point(0.7, 0.55).x, point(0.7, 0.55).y, 740);
+    await sleep(60);
+    doc.getElementById('btn-apply-crop').click();
+    await sleep(80);
+    const cropHeightText = doc.getElementById('info-dims').textContent;
+    if (!/cropped/.test(cropHeightText)) problems.push('crop was not committed');
+    if (!await waitFresh()) problems.push('overview did not refresh after Apply Crop');
+    else {
+      if (sizeLabel() === fullLabel) problems.push('overview size label did not follow the committed crop');
+      const t = rectOf(thumbEl());
+      const sb = rectOf(stage);
+      if (Math.abs(t.width / t.height - sb.width / sb.height) > 0.02 * (sb.width / sb.height) + 0.005) problems.push(`thumbnail aspect ${(t.width / t.height).toFixed(4)} does not follow the cropped stage ${(sb.width / sb.height).toFixed(4)}`);
+      await scrollViewport(0);
+      await expectMapping('cropped, top');
+      await scrollViewport(viewport.scrollHeight);
+      await expectMapping('cropped, bottom');
+    }
+    // Enter Crop again and leave through Cancel: refreshes back to the committed (cropped) document.
+    doc.getElementById('btn-crop').click();
+    await sleep(60);
+    await waitFresh();
+    if (sizeLabel() !== fullLabel) problems.push('Crop mode must present the uncropped document in the overview');
+    doc.getElementById('btn-cancel-crop').click();
+    await sleep(80);
+    if (!await waitFresh()) problems.push('overview did not refresh after Cancel');
+    else if (sizeLabel() === fullLabel) problems.push('Cancel Crop left the overview on the uncropped size');
+    const resetButton = doc.getElementById('btn-reset-crop');
+    if (resetButton.hidden) problems.push('Reset Crop missing with a committed crop');
+    else {
+      resetButton.click();
+      await sleep(80);
+      if (!await waitFresh()) problems.push('overview did not refresh after Reset Crop');
+      else if (sizeLabel() !== fullLabel) problems.push(`Reset Crop did not restore the overview size (${sizeLabel()} vs ${fullLabel})`);
+      await scrollViewport(3000);
+      await expectMapping('after Reset Crop');
+    }
+
+    // ---- Export is independent of the panel -----------------------------------------------------
+    const exportOnce = async () => {
+      let url = null;
+      const proto = win.HTMLAnchorElement.prototype;
+      const originalClick = proto.click;
+      proto.click = function captureDownload() { url = this.href; };
+      try { downloadPngViaExportMenu(doc); await pollFor(() => url !== null, 15000, 50); } finally { proto.click = originalClick; }
+      return url;
+    };
+    const withPanel = await exportOnce();
+    iframe.style.width = '700px';
+    doc.getElementById('zoom-full').click();
+    await sleep(150);
+    const panelGone = win.getComputedStyle(panel).display === 'none';
+    const withoutPanel = await exportOnce();
+    if (!panelGone) problems.push('panel did not hide for the export comparison');
+    if (!withPanel || !withoutPanel) problems.push('export comparison produced no download');
+    else if (withPanel !== withoutPanel) problems.push('exported PNG differs with the overview panel shown vs hidden');
+
+    record(name, problems.length === 0, problems.join('; '), `size label ${fullLabel}; ${cropHeightText}`);
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}\n${err?.stack ?? ''}`);
+  } finally {
+    iframe?.remove();
+    if (tab) await cleanupTab(tab);
+  }
+}
+
+/**
+ * Overview privacy hiding: outdated thumbnail pixels must never stay visible
+ * after (or while) a privacy change. The proof is SYNCHRONOUS DOM state sampled
+ * in the same task as the triggering event (before any paint), not timers.
+ * Also: hold/cancel recovery, Undo/Redo, rapid edits, an edit arriving while a
+ * render is in flight (obsolete render cannot reveal), the zero-canvas pointer
+ * path, and the permanent-strip ARIA semantics.
+ */
+async function runOverviewPrivacy(phase) {
+  const name = phase === 'gestures'
+    ? 'preview: overview hides outdated pixels at once on privacy gestures, undo/redo and cancel'
+    : 'preview: overview survives rapid edits and in-flight renders; pointer path and strip ARIA';
+  let tab;
+  let iframe;
+  try {
+    const captured = await captureFixture('fullpage', 'tall-10000.html');
+    tab = captured.tab;
+    if (!captured.done.ok) { record(name, false, `capture failed: ${captured.done.code}`); return; }
+    iframe = document.createElement('iframe');
+    iframe.src = chrome.runtime.getURL('src/preview/preview.html') + `?id=${encodeURIComponent(captured.done.captureId)}`;
+    iframe.style.cssText = 'position:fixed;left:0;top:0;width:1366px;height:700px;border:0;z-index:9999';
+    document.body.appendChild(iframe);
+    const deadline = Date.now() + 20000;
+    let ready = null;
+    while (Date.now() < deadline && !ready) { await sleep(100); ready = probePreview(iframe); }
+    if (ready?.state !== 'rendered') { record(name, false, `preview did not render: ${ready?.text ?? 'stuck'}`); return; }
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+    const problems = [];
+    const viewport = doc.getElementById('viewport');
+    const stage = doc.getElementById('editor-stage');
+    const overlay = doc.getElementById('editor-overlay');
+    const panel = doc.getElementById('overview-panel');
+    const q = (sel) => panel.querySelector(sel);
+    const rectOf = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height }; };
+    const natural = { w: ready.width, h: ready.height };
+    const ptr = (target, type, x, y, id) => target.dispatchEvent(new win.PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, pointerId: id, isPrimary: true, button: 0, buttons: type === 'pointerup' ? 0 : 1 }));
+    const key = (target, k) => target.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: k }));
+    const toViewport = (sx, sy) => { const b = rectOf(stage); return { x: b.left + sx * (b.width / natural.w), y: b.top + sy * (b.height / natural.h) }; };
+
+    // Synchronous probes of what the overview currently shows.
+    const thumbEl = () => q('.overview-thumb');
+    const placeholderEl = () => q('.overview-placeholder');
+    const showsPixels = () => { const c = thumbEl(); return Boolean(c) && !c.hidden && c.width > 0; };
+    const placeholderUp = () => { const c = thumbEl(); const p = placeholderEl(); return !panel.hidden && c.hidden && c.width === 0 && c.height === 0 && !p.hidden && panel.dataset.state !== 'ready'; };
+    const freshReady = () => !panel.hidden && panel.dataset.state === 'ready' && showsPixels();
+    const waitFresh = (ms = 20000) => pollFor(freshReady, ms, 40);
+    const snapshot = () => { const c = thumbEl(); return { w: c.width, h: c.height, data: c.getContext('2d').getImageData(0, 0, c.width, c.height).data }; };
+    const sameSnapshot = (a, b) => a.w === b.w && a.h === b.h && a.data.length === b.data.length && a.data.every((v, i) => v === b.data[i]);
+    const scrollViewport = async (top) => { viewport.scrollTop = top; viewport.dispatchEvent(new win.Event('scroll')); await sleep(180); };
+
+    // Counters: canvas creations and draws (flatten creates a canvas; thumbnail swaps draw into .overview-thumb).
+    const counts = { canvases: 0, draws: 0, thumbDraws: 0, armed: null };
+    const originalCreate = doc.createElement.bind(doc);
+    doc.createElement = (tag, ...rest) => {
+      const element = originalCreate(tag, ...rest);
+      if (String(tag).toLowerCase() === 'canvas') { counts.canvases += 1; if (counts.armed) { const fn = counts.armed; counts.armed = null; queueMicrotask(fn); } }
+      return element;
+    };
+    const proto = win.CanvasRenderingContext2D.prototype;
+    const originalDraw = proto.drawImage;
+    proto.drawImage = function patchedDraw(...args) { counts.draws += 1; if (this.canvas?.classList?.contains('overview-thumb')) counts.thumbDraws += 1; return originalDraw.apply(this, args); };
+
+    await waitForStableStage(doc);
+    doc.getElementById('zoom-full').click();
+    if (!await pollFor(() => !panel.hidden, 8000, 50) || !await waitFresh()) { record(name, false, `overview never ready (state=${panel.dataset.state})`); return; }
+    await scrollViewport(0);
+
+    // Creation helper with synchronous checkpoints. `check(label)` runs in the same task as the event.
+    const dragCreate = (tool, rect, id, label) => {
+      const a = toViewport(rect.x, rect.y);
+      const b = toViewport(rect.x + rect.w, rect.y + rect.h);
+      doc.getElementById('btn-privacy').click();
+      doc.getElementById(tool).click();
+      ptr(overlay, 'pointerdown', a.x, a.y, id);
+      if (!placeholderUp()) problems.push(`${label}: placeholder not up right after pointerdown`);
+      ptr(overlay, 'pointermove', (a.x + b.x) / 2, (a.y + b.y) / 2, id);
+      if (!placeholderUp()) problems.push(`${label}: placeholder not up after the first move`);
+      ptr(overlay, 'pointermove', b.x, b.y, id);
+      if (!placeholderUp()) problems.push(`${label}: placeholder dropped during the drag`);
+      ptr(overlay, 'pointerup', b.x, b.y, id);
+      if (!placeholderUp()) problems.push(`${label}: placeholder not up synchronously after the commit`);
+      if (showsPixels()) problems.push(`${label}: thumbnail canvas still holds pixels after the commit`);
+    };
+    const regions = {
+      redact: { x: 80, y: 120, w: 700, h: 220 },
+      blur: { x: 80, y: 20, w: 700, h: 80 },
+      pixelate: { x: 80, y: 360, w: 500, h: 100 },
+    };
+
+    if (phase === 'gestures') {
+    beacon('ov2 a-create');
+    // (a)+(b) create Redact, Blur, Pixelate.
+    const clean = snapshot();
+    dragCreate('btn-redact', regions.redact, 801, 'Redact create');
+    if (!await waitFresh()) problems.push('thumbnail did not return after Redact');
+    const withRedact = snapshot();
+    if (sameSnapshot(clean, withRedact)) problems.push('thumbnail did not change after Redact');
+    {
+      // Redact interior must be solid black in the refreshed thumbnail.
+      const sx = withRedact.w / natural.w; const sy = withRedact.h / natural.h; const r = regions.redact;
+      let lighter = 0; let n = 0;
+      for (let y = Math.ceil(r.y * sy) + 1; y < Math.floor((r.y + r.h) * sy) - 1; y += 1) for (let x = Math.ceil(r.x * sx) + 1; x < Math.floor((r.x + r.w) * sx) - 1; x += 1) { const i = (y * withRedact.w + x) * 4; n += 1; if (withRedact.data[i] + withRedact.data[i + 1] + withRedact.data[i + 2] > 6) lighter += 1; }
+      if (n < 20 || lighter) problems.push(`Redact interior not solid in the thumbnail (${lighter}/${n} lighter)`);
+    }
+    dragCreate('btn-blur', regions.blur, 802, 'Blur create');
+    if (!await waitFresh()) problems.push('thumbnail did not return after Blur');
+    dragCreate('btn-pixelate', regions.pixelate, 803, 'Pixelate create');
+    if (!await waitFresh()) problems.push('thumbnail did not return after Pixelate');
+    const committed3 = snapshot();
+    const annotationCount = () => doc.getElementById('annotation-layer').children.length;
+
+    beacon('ov2 c-move');
+    // (c) move and resize an existing privacy annotation: placeholder from gesture start.
+    doc.getElementById('btn-select').click();
+    {
+      const el = doc.querySelector('.annotation-pixelate:not(.is-draft)');
+      const b = rectOf(el);
+      const cx = b.left + b.width / 2; const cy = b.top + b.height / 2;
+      ptr(el, 'pointerdown', cx, cy, 811);
+      if (!placeholderUp()) problems.push('move: placeholder not up at gesture start (pointerdown)');
+      ptr(overlay, 'pointermove', cx + 14, cy + 9, 811);
+      ptr(overlay, 'pointermove', cx + 30, cy + 20, 811);
+      if (!placeholderUp()) problems.push('move: placeholder dropped during the gesture');
+      ptr(overlay, 'pointerup', cx + 30, cy + 20, 811);
+      if (!placeholderUp() || showsPixels()) problems.push('move: placeholder not up synchronously after the commit');
+      if (!await waitFresh()) problems.push('thumbnail did not return after the move');
+      const handle = doc.querySelector('.annotation-privacy-selection [data-annotation-handle="bottom-right"]');
+      if (!handle) problems.push('privacy resize handle missing');
+      else {
+        const h = rectOf(handle);
+        ptr(handle, 'pointerdown', h.left + 4, h.top + 4, 812);
+        if (!placeholderUp()) problems.push('resize: placeholder not up at gesture start');
+        ptr(overlay, 'pointermove', h.left + 24, h.top + 14, 812);
+        if (!placeholderUp()) problems.push('resize: placeholder dropped during the gesture');
+        ptr(overlay, 'pointerup', h.left + 24, h.top + 14, 812);
+        if (!placeholderUp()) problems.push('resize: placeholder not up synchronously after the commit');
+        if (!await waitFresh()) problems.push('thumbnail did not return after the resize');
+      }
+    }
+    beacon('ov2 group');
+    // Group move that includes a privacy annotation.
+    doc.getElementById('btn-marquee').click();
+    {
+      const a = toViewport(40, 10); const b = toViewport(900, 520);
+      ptr(overlay, 'pointerdown', a.x, a.y, 821); ptr(overlay, 'pointermove', b.x, b.y, 821); ptr(overlay, 'pointerup', b.x, b.y, 821);
+      await sleep(40);
+      const members = doc.querySelectorAll('.is-group-selected');
+      if (members.length < 2) problems.push(`group selection did not form (${members.length})`);
+      else {
+        const m = rectOf(doc.querySelector('.annotation-redact.is-group-selected') ?? members[0]);
+        const cx = m.left + m.width / 2; const cy = m.top + m.height / 2;
+        ptr(doc.querySelector('.annotation-redact.is-group-selected') ?? members[0], 'pointerdown', cx, cy, 822);
+        if (!placeholderUp()) problems.push('group move: placeholder not up at gesture start');
+        ptr(overlay, 'pointermove', cx + 12, cy + 8, 822);
+        ptr(overlay, 'pointermove', cx + 40, cy + 30, 822);
+        if (!placeholderUp()) problems.push('group move: placeholder dropped during the gesture');
+        ptr(overlay, 'pointerup', cx + 40, cy + 30, 822);
+        if (!placeholderUp()) problems.push('group move: placeholder not up synchronously after the commit');
+        if (!await waitFresh()) problems.push('thumbnail did not return after the group move');
+      }
+    }
+    doc.getElementById('btn-select').click();
+    key(doc, 'Escape');
+    await sleep(60);
+
+    beacon('ov2 d-cancel');
+    // (d) cancel mid-drag: the thumbnail returns and equals the pre-gesture committed render.
+    await waitFresh();
+    const preCancel = snapshot();
+    const annotationsBefore = annotationCount();
+    {
+      const a = toViewport(900, 100); const b = toViewport(1200, 300);
+      doc.getElementById('btn-privacy').click(); doc.getElementById('btn-redact').click();
+      ptr(overlay, 'pointerdown', a.x, a.y, 831);
+      ptr(overlay, 'pointermove', b.x, b.y, 831);
+      if (!placeholderUp()) problems.push('cancel: placeholder not up during the drag');
+      key(doc, 'Escape');
+      if (annotationCount() !== annotationsBefore) problems.push('Escape did not cancel the draft');
+      ptr(overlay, 'pointerup', b.x, b.y, 831); // a stray release after the cancel must not commit
+      if (!await waitFresh()) problems.push('thumbnail did not return after Escape mid-drag');
+      else if (!sameSnapshot(preCancel, snapshot())) problems.push('thumbnail after Escape differs from the pre-gesture committed render');
+      doc.getElementById('btn-select').click();
+      // pointercancel path
+      doc.getElementById('btn-privacy').click(); doc.getElementById('btn-blur').click();
+      ptr(overlay, 'pointerdown', a.x, a.y, 832);
+      ptr(overlay, 'pointermove', b.x, b.y, 832);
+      if (!placeholderUp()) problems.push('pointercancel: placeholder not up during the drag');
+      overlay.dispatchEvent(new win.PointerEvent('pointercancel', { bubbles: true, cancelable: true, pointerId: 832, isPrimary: true }));
+      if (!await waitFresh()) problems.push('thumbnail did not return after pointercancel');
+      else if (!sameSnapshot(preCancel, snapshot())) problems.push('thumbnail after pointercancel differs from the pre-gesture committed render');
+      doc.getElementById('btn-select').click();
+    }
+
+    beacon('ov2 e-undo');
+    // (e) Undo then Redo of a privacy annotation: placeholder synchronously each time, correct pixels after.
+    await waitFresh();
+    const undoRegionRequested = { x: 820, y: 100, w: 420, h: 260 };
+    let undoRegion = undoRegionRequested;
+    const solidIn = (snap, r) => {
+      const sx = snap.w / natural.w; const sy = snap.h / natural.h; let lighter = 0; let n = 0;
+      for (let y = Math.ceil(r.y * sy) + 3; y < Math.floor((r.y + r.h) * sy) - 3; y += 1) for (let x = Math.ceil(r.x * sx) + 3; x < Math.floor((r.x + r.w) * sx) - 3; x += 1) { const i = (y * snap.w + x) * 4; n += 1; if (snap.data[i] + snap.data[i + 1] + snap.data[i + 2] > 6) lighter += 1; }
+      return { lighter, n };
+    };
+    const uncovered = snapshot();
+    dragCreate('btn-redact', undoRegionRequested, 861, 'undo-target Redact');
+    // Judge solidity on the rectangle the editor actually committed (the newest Redact element).
+    {
+      const elements = [...doc.querySelectorAll('.annotation-redact:not(.is-draft)')];
+      const last = rectOf(elements[elements.length - 1]);
+      const sb = rectOf(stage);
+      undoRegion = { x: ((last.left - sb.left) * natural.w) / sb.width, y: ((last.top - sb.top) * natural.h) / sb.height, w: (last.width * natural.w) / sb.width, h: (last.height * natural.h) / sb.height };
+    }
+    if (!await waitFresh()) problems.push('thumbnail did not return after the Undo-target Redact');
+    const covered = snapshot();
+    if (solidIn(covered, undoRegion).lighter !== 0 || solidIn(covered, undoRegion).n < 10) problems.push(`undo-target Redact not solid in the thumbnail (${JSON.stringify(solidIn(covered, undoRegion))}, annotations ${annotationCount()} vs ${annotationsBefore}, redacts ${doc.querySelectorAll('.annotation-redact:not(.is-draft)').length})`);
+    doc.getElementById('btn-undo').click();
+    if (!placeholderUp() || showsPixels()) problems.push('Undo: placeholder not up synchronously');
+    if (!await waitFresh()) problems.push('thumbnail did not return after Undo');
+    else if (!sameSnapshot(uncovered, snapshot()) || solidIn(snapshot(), undoRegion).lighter === 0) problems.push('Undo of a Redact did not show the uncovered committed render');
+    doc.getElementById('btn-redo').click();
+    if (!placeholderUp() || showsPixels()) problems.push('Redo: placeholder not up synchronously');
+    if (!await waitFresh()) problems.push('thumbnail did not return after Redo');
+    else if (!sameSnapshot(covered, snapshot()) || solidIn(snapshot(), undoRegion).lighter !== 0) problems.push('Redo of a Redact did not restore the solid covered render');
+
+    }
+    if (phase === 'rapid') {
+    beacon('ov2 fg-rapid');
+    // (f)+(g) rapid edits and an edit arriving while a render is in flight.
+    {
+      const samples = [];
+      let sampling = true;
+      const reveals0 = counts.thumbDraws;
+      // Outdated pixels = pixels visible at a sample taken before ANY new reveal since the first edit.
+      // Three commits inside the debounce window; sampling starts in the same task as the first commit.
+      dragCreate('btn-redact', { x: 820, y: 360, w: 200, h: 80 }, 841, 'rapid 1');
+      const sampler = (async () => { while (sampling) { samples.push(showsPixels() && counts.thumbDraws === reveals0); await sleep(8); } })();
+      dragCreate('btn-redact', { x: 820, y: 460, w: 200, h: 80 }, 842, 'rapid 2');
+      dragCreate('btn-blur', { x: 1040, y: 360, w: 160, h: 80 }, 843, 'rapid 3');
+      // Wait until the debounce has fired and a render has started, then edit while it is in flight:
+      // the injected edit runs in a microtask queued by the flatten's own canvas creation.
+      await sleep(30);
+      counts.armed = () => {
+        dragCreate('btn-redact', { x: 1040, y: 460, w: 160, h: 80 }, 844, 'in-flight edit');
+        if (showsPixels()) problems.push('in-flight edit: pixels visible right after the edit');
+      };
+      const ok = await waitFresh();
+      await sleep(400); // let any (incorrect) late reveal happen
+      sampling = false;
+      await sampler;
+      counts.armed = null;
+      if (!ok) problems.push('thumbnail never returned after rapid edits');
+      if (samples.some(Boolean)) problems.push(`outdated pixels were visible at ${samples.filter(Boolean).length} sampled instants during rapid edits`);
+      const revealsDuring = counts.thumbDraws - reveals0;
+      // One reveal per completed render of a CURRENT generation; an obsolete render must never draw.
+      if (revealsDuring !== 1) problems.push(`expected exactly one reveal for the rapid + in-flight sequence (obsolete renders must never reveal), saw ${revealsDuring}`);
+      // Final pixels equal the real export of the final committed document (checked below).
+      const revealsAfterQuiet = counts.thumbDraws;
+      await sleep(600);
+      if (counts.thumbDraws !== revealsAfterQuiet) problems.push('a reveal happened after the thumbnail was already final (late obsolete render)');
+      if (!freshReady()) problems.push('thumbnail not shown at the end of the rapid-edit sequence');
+    }
+    {
+      // Final pixels match the editor's own export of the final committed document.
+      let exportedUrl = null;
+      const anchorProto = win.HTMLAnchorElement.prototype;
+      const originalClick = anchorProto.click;
+      anchorProto.click = function captureDownload() { exportedUrl = this.href; };
+      try { downloadPngViaExportMenu(doc); await pollFor(() => exportedUrl !== null, 15000, 50); } finally { anchorProto.click = originalClick; }
+      const image = exportedUrl ? await new Promise((resolve) => { const im = new Image(); im.onload = () => resolve(im); im.onerror = () => resolve(null); im.src = exportedUrl; }) : null;
+      if (!image) problems.push('final export unavailable for comparison');
+      else {
+        const { downsampleCanvas } = await import('../preview/editor-overview.js');
+        const t = snapshot();
+        const source = document.createElement('canvas'); source.width = natural.w; source.height = natural.h; source.getContext('2d').drawImage(image, 0, 0);
+        const dest = document.createElement('canvas'); dest.width = t.w; dest.height = t.h;
+        await downsampleCanvas(source, dest, 'single');
+        const expected = dest.getContext('2d').getImageData(0, 0, t.w, t.h).data;
+        let max = 0; for (let i = 0; i < expected.length; i += 1) max = Math.max(max, Math.abs(expected[i] - t.data[i]));
+        source.width = source.height = dest.width = dest.height = 0;
+        if (max > 3) problems.push(`final thumbnail differs from the downscaled export of the final document (max ${max})`);
+      }
+    }
+
+    beacon('ov2 h-pointer');
+    // (h) pointer path: dragging the indicator and scrolling the viewport do no canvas work.
+    {
+      await waitFresh();
+      const before = { canvases: counts.canvases, draws: counts.draws };
+      const track = q('.overview-track');
+      const ind = rectOf(q('.overview-indicator'));
+      const x = ind.left + ind.width / 2; const y0 = ind.top + Math.min(6, ind.height / 2);
+      ptr(q('.overview-indicator'), 'pointerdown', x, y0, 851);
+      for (let i = 1; i <= 40; i += 1) ptr(track, 'pointermove', x, y0 + i * 6, 851);
+      ptr(track, 'pointerup', x, y0 + 240, 851);
+      for (let i = 1; i <= 40; i += 1) { viewport.scrollTop = i * 90; viewport.dispatchEvent(new win.Event('scroll')); }
+      await sleep(300);
+      if (counts.canvases !== before.canvases || counts.draws !== before.draws) problems.push(`pointer/scroll path did canvas work (canvases +${counts.canvases - before.canvases}, draws +${counts.draws - before.draws})`);
+      if (!freshReady()) problems.push('thumbnail disappeared during pointer/scroll navigation');
+    }
+
+    beacon('ov2 i-aria');
+    // (i) ARIA: permanent strip semantics and genuine popups.
+    {
+      const flat = ['btn-highlight', 'btn-text', 'btn-marker', 'btn-focus', 'btn-crop'];
+      for (const id of flat) {
+        const b = doc.getElementById(id);
+        for (const attr of ['aria-haspopup', 'aria-expanded', 'aria-controls']) if (b.hasAttribute(attr)) problems.push(`${id} carries ${attr}`);
+      }
+      doc.getElementById('btn-select').click();
+      for (const [id, shortcut] of [['btn-highlight', 'highlight'], ['btn-text', 'text'], ['btn-marker', 'marker'], ['btn-focus', 'focus'], ['btn-crop', 'crop']]) {
+        doc.getElementById(id).click();
+        await sleep(30);
+        if (doc.getElementById(id).getAttribute('aria-pressed') !== 'true') problems.push(`${id} (${shortcut}) not aria-pressed while active`);
+        for (const other of flat) if (other !== id && doc.getElementById(other).getAttribute('aria-pressed') === 'true') problems.push(`${other} still pressed while ${id} is active`);
+        if (id === 'btn-crop') { key(doc, 'Escape'); await sleep(30); if (doc.getElementById('btn-crop').getAttribute('aria-pressed') !== 'false') problems.push('Crop aria-pressed not cleared after leaving Crop'); }
+      }
+      doc.getElementById('btn-select').click();
+      for (const [btn, menu] of [['btn-shapes', 'shapes-menu'], ['btn-privacy', 'privacy-menu'], ['btn-export', 'export-menu']]) {
+        const b = doc.getElementById(btn);
+        if (b.getAttribute('aria-haspopup') !== 'menu') problems.push(`${btn} lost aria-haspopup=menu`);
+        if (b.getAttribute('aria-expanded') !== 'false') problems.push(`${btn} aria-expanded not false while its menu is closed`);
+        b.click(); await sleep(40);
+        if (doc.getElementById(menu).hidden || b.getAttribute('aria-expanded') !== 'true') problems.push(`${btn} did not expose its open menu`);
+        key(doc.getElementById(menu).querySelector('button') ?? doc, 'Escape'); await sleep(40);
+        if (b.getAttribute('aria-expanded') !== 'false') problems.push(`${btn} aria-expanded not cleared after closing`);
+      }
+    }
+    }
+    doc.createElement = originalCreate;
+    proto.drawImage = originalDraw;
+    record(name, problems.length === 0, problems.join('; '), `thumb reveals ${counts.thumbDraws}, canvases ${counts.canvases}`);
+  } catch (err) {
+    record(name, false, `exception: ${err?.message ?? err}\n${err?.stack ?? ''}`);
+  } finally {
+    iframe?.remove();
+    if (tab) await cleanupTab(tab);
+  }
+}
+
+const testEditorOverviewPrivacy = () => runOverviewPrivacy('gestures');
+const testEditorOverviewRapid = () => runOverviewPrivacy('rapid');
+
+/**
+ * Workbench subtypes (W3): Shape and Privacy tools show a segmented control
+ * in the options strip. A segment is the SAME action as the menu item (same
+ * tool state, no history); S and P still open their menus; other shortcuts
+ * keep their meaning and are suppressed while focus is inside the strip.
+ */
+async function testWorkbenchSubtypes() {
+  const name = 'preview: strip subtype control switches Shape/Privacy tools; S and P still open menus';
+  let tab;
+  let iframe;
+  try {
+    const captured = await captureFixture('visible', 'short.html');
+    tab = captured.tab;
+    if (!captured.done.ok) { record(name, false, `capture failed: ${captured.done.code}`); return; }
+    iframe = document.createElement('iframe');
+    iframe.src = chrome.runtime.getURL('src/preview/preview.html') + `?id=${encodeURIComponent(captured.done.captureId)}`;
+    iframe.style.cssText = 'position:fixed;left:0;top:0;width:1000px;height:640px;border:0;z-index:9999';
+    document.body.appendChild(iframe);
+    const deadline = Date.now() + 15000;
+    let ready = null;
+    while (Date.now() < deadline && !ready) { await sleep(100); ready = probePreview(iframe); }
+    if (ready?.state !== 'rendered') { record(name, false, `preview did not render: ${ready?.text ?? 'stuck'}`); return; }
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+    const overlay = doc.getElementById('editor-overlay');
+    const strip = doc.getElementById('options-popover');
+    const problems = [];
+    const settle = () => sleep(40);
+    const tool = () => overlay.dataset.tool;
+    const keyOn = (target, key) => target.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key }));
+    const shapes = doc.getElementById('shape-subtypes');
+    const privacy = doc.getElementById('privacy-subtypes');
+    const radios = (group) => [...group.querySelectorAll('[role="radio"]')];
+    const checkedIds = (group) => radios(group).filter((r) => r.getAttribute('aria-checked') === 'true').map((r) => r.id).join(',');
+    const point = (x, y) => { const b = doc.getElementById('editor-stage').getBoundingClientRect(); return { x: b.left + b.width * x, y: b.top + b.height * y }; };
+    const pointer = (target, type, pt, pointerId) => target.dispatchEvent(new win.PointerEvent(type, { bubbles: true, cancelable: true, clientX: pt.x, clientY: pt.y, pointerId, button: 0 }));
+
+    // Hidden unless a matching drawing tool is active.
+    if (!shapes.hidden || !privacy.hidden) problems.push('subtype controls must be hidden while Move is active');
+    // Semantics and unique ids.
+    for (const [group, label, count] of [[shapes, 'Shape type', 4], [privacy, 'Privacy type', 3]]) {
+      if (group.getAttribute('role') !== 'radiogroup' || group.getAttribute('aria-label') !== label) problems.push(`${group.id} must be a radiogroup named "${label}"`);
+      if (radios(group).length !== count) problems.push(`${group.id} must hold ${count} radios`);
+    }
+    for (const id of ['seg-rectangle', 'seg-ellipse', 'seg-line', 'seg-arrow', 'seg-blur', 'seg-pixelate', 'seg-redact', 'btn-rectangle', 'btn-ellipse', 'btn-line', 'btn-arrow', 'btn-blur', 'btn-pixelate', 'btn-redact']) {
+      if (doc.querySelectorAll(`#${id}`).length !== 1) problems.push(`id ${id} must exist exactly once`);
+    }
+
+    // Shape tool: the menu still opens/selects, the strip shows the segmented control.
+    doc.getElementById('btn-shapes').click(); await settle();
+    if (doc.getElementById('shapes-menu').hidden) problems.push('Shapes menu did not open from its button');
+    doc.getElementById('btn-rectangle').click(); await settle();
+    if (shapes.hidden || !privacy.hidden) problems.push('Rectangle tool must show the Shape control only');
+    if (checkedIds(shapes) !== 'seg-rectangle') problems.push(`Rectangle must be the checked shape (got ${checkedIds(shapes)})`);
+    if (radios(shapes).map((r) => r.tabIndex).join() !== '0,-1,-1,-1') problems.push('shape radios must use a roving tabindex');
+    if (!doc.getElementById('btn-undo').disabled) problems.push('setup created history');
+
+    // Segment = menu item action.
+    for (const [seg, toolName, menuItem] of [['seg-ellipse', 'ellipse', 'btn-ellipse'], ['seg-line', 'line', 'btn-line'], ['seg-arrow', 'arrow', 'btn-arrow'], ['seg-rectangle', 'rectangle', 'btn-rectangle']]) {
+      doc.getElementById(seg).click(); await settle();
+      if (tool() !== toolName) problems.push(`${seg} did not activate ${toolName} (tool=${tool()})`);
+      if (doc.getElementById(menuItem).getAttribute('aria-checked') !== 'true') problems.push(`${seg} did not update the ${menuItem} menu state`);
+      if (checkedIds(shapes) !== seg) problems.push(`${seg} not marked checked`);
+      if (!doc.getElementById('shapes-menu').hidden) problems.push('a segment must not open the Shapes menu');
+    }
+    doc.getElementById('seg-ellipse').click(); await settle();
+    if (!strip.querySelector('select[aria-label="Fill"]')) problems.push('Ellipse controls missing after segment switch');
+    doc.getElementById('seg-line').click(); await settle();
+    if (strip.querySelector('select[aria-label="Fill"]') || !strip.querySelector('input[aria-label="Thickness"]')) problems.push('Line controls did not replace Ellipse controls after segment switch');
+
+    // Keyboard inside the group: arrows move and select; Home/End jump.
+    doc.getElementById('seg-line').focus();
+    keyOn(doc.activeElement, 'ArrowRight'); await settle();
+    if (tool() !== 'arrow' || doc.activeElement.id !== 'seg-arrow') problems.push(`ArrowRight did not move to Arrow (tool=${tool()}, focus=${doc.activeElement?.id})`);
+    keyOn(doc.activeElement, 'ArrowRight'); await settle();
+    if (tool() !== 'rectangle' || doc.activeElement.id !== 'seg-rectangle') problems.push('ArrowRight did not wrap to Rectangle');
+    keyOn(doc.activeElement, 'ArrowLeft'); await settle();
+    if (tool() !== 'arrow') problems.push('ArrowLeft did not wrap back to Arrow');
+    keyOn(doc.activeElement, 'Home'); await settle();
+    if (tool() !== 'rectangle') problems.push('Home did not select Rectangle');
+    keyOn(doc.activeElement, 'End'); await settle();
+    if (tool() !== 'arrow') problems.push('End did not select Arrow');
+    if (!doc.getElementById('btn-undo').disabled) problems.push('segment switching created document history');
+
+    // Focus inside the strip: letter shortcuts stay suppressed.
+    doc.getElementById('seg-arrow').focus();
+    keyOn(doc.activeElement, 'h'); await settle();
+    if (tool() !== 'arrow') problems.push('letter H fired while focus was inside the strip');
+    keyOn(doc.activeElement, 's'); await settle();
+    if (!doc.getElementById('shapes-menu').hidden) problems.push('letter S opened the menu while focus was inside the strip');
+    doc.activeElement.blur();
+
+    // Privacy: same contract.
+    doc.getElementById('btn-privacy').click(); await settle();
+    doc.getElementById('btn-pixelate').click(); await settle();
+    if (privacy.hidden || !shapes.hidden || checkedIds(privacy) !== 'seg-pixelate') problems.push('Pixelate must show only the Privacy control with Pixelate checked');
+    if (!strip.querySelector('select[aria-label="Block size"]')) problems.push('Pixelate options missing');
+    doc.getElementById('seg-redact').click(); await settle();
+    if (tool() !== 'redact' || !strip.querySelector('select[aria-label="Color"]')) problems.push(`Redact segment failed (tool=${tool()})`);
+    doc.getElementById('seg-blur').click(); await settle();
+    if (tool() !== 'blur' || !strip.querySelector('select[aria-label="Strength"]')) problems.push(`Blur segment failed (tool=${tool()})`);
+    if (!doc.getElementById('btn-undo').disabled) problems.push('privacy segment switching created history');
+
+    // S and P still open the menus; R/B keep their meaning (focus on the page).
+    doc.getElementById('btn-select').click(); await settle();
+    if (!shapes.hidden || !privacy.hidden) problems.push('subtype controls must hide when returning to Move');
+    keyOn(doc, 's'); await settle();
+    if (doc.getElementById('shapes-menu').hidden) problems.push('S no longer opens the Shapes menu');
+    keyOn(doc.activeElement ?? doc, 'Escape'); await settle();
+    doc.getElementById('btn-select').click(); await settle();
+    keyOn(doc, 'p'); await settle();
+    if (doc.getElementById('privacy-menu').hidden) problems.push('P no longer opens the Privacy menu');
+    keyOn(doc.activeElement ?? doc, 'Escape'); await settle();
+    doc.getElementById('btn-select').click(); await settle();
+    keyOn(doc, 'r'); await settle();
+    if (tool() !== 'rectangle' || checkedIds(shapes) !== 'seg-rectangle') problems.push('R no longer selects Rectangle');
+    keyOn(doc, 'b'); await settle();
+    if (tool() !== 'blur' || checkedIds(privacy) !== 'seg-blur') problems.push('B no longer selects Blur');
+
+    // A selected shape with Move offers no type conversion.
+    doc.getElementById('btn-shapes').click(); await settle();
+    doc.getElementById('btn-rectangle').click(); await settle();
+    const a = point(0.2, 0.2);
+    const b2 = point(0.5, 0.5);
+    pointer(overlay, 'pointerdown', a, 401); pointer(overlay, 'pointermove', b2, 401); pointer(overlay, 'pointerup', b2, 401); await settle();
+    if (tool() !== 'select' || !/Rectangle selected/.test(doc.getElementById('options-context').textContent)) problems.push(`created Rectangle not selected (tool=${tool()})`);
+    if (!shapes.hidden || !privacy.hidden) problems.push('a selected shape with Move must not offer subtype conversion');
     record(name, problems.length === 0, problems.join('; '));
   } catch (err) {
     record(name, false, `exception: ${err?.message ?? err}`);
@@ -4788,7 +5793,7 @@ async function testEditorMultiSelection() {
     if (doc.getElementById('btn-marquee').getAttribute('aria-pressed') !== 'true') problems.push('Select tool did not become active');
     drag(overlay, at(0.05, 0.1), at(0.5, 0.5));
     await sleep(40);
-    if (group().length !== 2 || !count().startsWith('2 objects selected') || doc.getElementById('options-popover').hidden) problems.push(`marquee: group ${group().length}, "${count()}"`);
+    if (group().length !== 2 || !count().startsWith('2 objects selected') || doc.getElementById('options-popover').dataset.mode !== 'multi') problems.push(`marquee: group ${group().length}, "${count()}"`);
     if (doc.querySelectorAll('[data-annotation-handle]').length) problems.push('handles shown for a multi-selection');
     const third = rects().find((e) => !e.classList.contains('is-group-selected'));
     const tr = third.getBoundingClientRect();
@@ -4894,7 +5899,7 @@ async function testEditorStyleControls() {
     if (doc.activeElement?.getAttribute('aria-label') !== 'Arrow color: Red') problems.push('opening the palette did not focus the selected swatch');
     doc.activeElement.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }));
     await sleep(20);
-    if (!panel.hidden || doc.activeElement !== trigger() || doc.getElementById('options-popover').hidden) problems.push('palette Escape did not close only the palette and refocus its trigger');
+    if (!panel.hidden || doc.activeElement !== trigger() || doc.getElementById('options-popover').dataset.mode !== 'options') problems.push('palette Escape did not close only the palette and refocus its trigger');
     trigger().click();
     await sleep(20);
     trigger().parentElement.querySelector('.color-swatch[aria-label="Arrow color: Navy"]').click();
@@ -4928,7 +5933,7 @@ async function testEditorStyleControls() {
     pointer(cancelled, 'pointerup', grip, 503);
     await sleep(40);
     if (arrowWidth() !== 20 || Number(slider().value) !== 20) problems.push(`Escape did not restore 20px (width ${arrowWidth()}, slider ${slider().value})`);
-    if (doc.getElementById('options-popover').hidden) problems.push('Escape during an adjustment closed the context bar');
+    if (doc.getElementById('options-popover').dataset.mode !== 'options') problems.push('Escape during an adjustment dropped the strip options');
     await undoOnce();
     if (arrowWidth() !== 4) problems.push('a cancelled gesture added an Undo step');
     record(name, problems.length === 0, problems.join('; '));
@@ -5346,8 +6351,9 @@ async function testGuidesUiCore() {
     if (firstView !== 'my-guides') problems.push(`expected My Guides on plain URL, got ${firstView}`);
     let doc = iframe.contentDocument;
     if (!doc.querySelector('#view-my-guides .empty-state')) problems.push('empty state missing with zero guides');
-    if ([...doc.querySelectorAll('#topbar-actions button')].some((button) => button.textContent.includes('Delete All Local Guides'))) {
-      problems.push('Delete All must be hidden when there are no guides');
+    if ([...doc.querySelectorAll('#view-my-guides .library-footer button')].some((button) => button.textContent.includes('Delete All Local Guides'))
+      || doc.querySelector('#view-my-guides .library-footer:not([hidden])')) {
+      problems.push('Delete All (library footer) must be hidden when there are no guides');
     }
     if (!doc.querySelector('#topbar-actions .btn-primary')) problems.push('New Guide control must stay in the topbar');
 
@@ -5631,18 +6637,18 @@ async function testGuidesUiDeletionCorruptStale() {
     // any active-guide session record is cleared.
     const unreadableStillThere = await getActiveGuide();
     void unreadableStillThere;
-    const deleteAll = [...iframe.contentDocument.querySelectorAll('#topbar-actions button')]
+    const deleteAll = [...iframe.contentDocument.querySelectorAll('#view-my-guides .library-footer button')]
       .find((button) => button.textContent.includes('Delete All Local Guides'));
     if (!deleteAll) problems.push('Delete All Local Guides control missing with existing guides');
     deleteAll.click();
     await sleep(100);
-    const confirmAll = [...iframe.contentDocument.querySelectorAll('#topbar-actions button')]
+    const confirmAll = [...iframe.contentDocument.querySelectorAll('#view-my-guides .library-footer button')]
       .find((button) => button.textContent.startsWith('Delete all '));
     if (!confirmAll || !/^Delete all \d+ guides?\?/.test(confirmAll.textContent)) problems.push('Delete All confirmation does not state the guide count');
     confirmAll.click();
     await sleep(400);
     if (!iframe.contentDocument.querySelector('#view-my-guides .empty-state')) problems.push('Delete All did not return to the empty state');
-    if ([...iframe.contentDocument.querySelectorAll('#topbar-actions button')].some((button) => button.textContent.includes('Delete All Local Guides'))) {
+    if ([...iframe.contentDocument.querySelectorAll('#view-my-guides .library-footer button')].some((button) => button.textContent.includes('Delete All Local Guides'))) {
       problems.push('Delete All must hide when no guides remain');
     }
     if (await getActiveGuide()) problems.push('active-guide session was not cleared by Delete All');
@@ -5803,8 +6809,8 @@ async function testGuidesUiVisualAlignment() {
     const probeSelected = doc.createElement('div');
     probeSelected.className = 'step-row is-selected';
     doc.body.append(probePrimary, probeSelected);
-    const ACCENT_RGB = 'rgb(244, 197, 66)';
-    const INK_RGB = 'rgb(32, 39, 53)';
+    const ACCENT_RGB = 'rgb(201, 162, 77)'; // Workbench brass (--tall-wb-brass), light scheme
+    const INK_RGB = 'rgb(93, 86, 75)'; // Workbench selected-row outline (--tall-wb-text-muted), light scheme
     if (win.getComputedStyle(probePrimary).backgroundColor !== ACCENT_RGB) problems.push(`primary bridge broken (got ${win.getComputedStyle(probePrimary).backgroundColor})`);
     const probeSelStyle = win.getComputedStyle(probeSelected);
     if (probeSelStyle.borderColor !== INK_RGB) problems.push(`selected-state bridge broken (got ${probeSelStyle.borderColor})`);
@@ -7553,7 +8559,7 @@ async function testGuidePreviewRoute() {
       problems.push('preview document must contain no editing controls');
     }
     const actionButtons = [...body.querySelectorAll('.preview-actions button')].map((button) => button.textContent);
-    if (actionButtons.join(',') !== 'Back to Guide,Print') problems.push(`preview action bar must hold Back + Print, got ${actionButtons.join(',')}`);
+    if (actionButtons.join(',') !== 'Edit,Print') problems.push(`preview action bar must hold Edit (back) + Print, got ${actionButtons.join(',')}`);
     // Zero-write proof: visiting Preview must not advance any revision.
     await withProbeStore(async (store) => {
       if ((await store.getGuide(guide.id)).revision !== revBefore.guide) problems.push('preview visit mutated the guide revision');
@@ -10271,6 +11277,11 @@ async function main() {
     ['editor shortcuts history', testEditorKeyboardHistoryRouting],
     ['editor shortcuts backspace', testEditorBackspaceDeleteParity],
     ['responsive chrome', testResponsiveChrome],
+    ['workbench layout', testWorkbenchLayout],
+    ['workbench subtypes', testWorkbenchSubtypes],
+    ['editor overview', testEditorOverview],
+    ['editor overview privacy', testEditorOverviewPrivacy],
+    ['editor overview rapid', testEditorOverviewRapid],
     ['stage7 shapes', testStage7ShapesAndInteractions],
     ['stage7 tall shapes', testStage7TallShapes],
     ['stage8 privacy', testStage8PrivacyAnnotations],
@@ -10328,6 +11339,12 @@ async function main() {
     scenarios = FULL_SCENARIOS.filter(([label]) => label.startsWith('editor shortcuts'));
   } else if (FOCUS === 'numbers') {
     scenarios = FULL_SCENARIOS.filter(([label]) => label === 'continuous numbers' || label === 'stage4 mixed');
+  } else if (FOCUS === 'workbench') {
+    scenarios = FULL_SCENARIOS.filter(([label]) => label.startsWith('workbench '));
+  } else if (FOCUS === 'overview') {
+    scenarios = FULL_SCENARIOS.filter(([label]) => label === 'editor overview' || label.startsWith('editor overview '));
+  } else if (FOCUS === 'overview-privacy') {
+    scenarios = FULL_SCENARIOS.filter(([label]) => label.startsWith('editor overview '));
   } else if (FOCUS === 'responsive') {
     scenarios = FULL_SCENARIOS.filter(([label]) => label === 'responsive chrome');
   } else if (FOCUS === 'focus') {
@@ -10374,6 +11391,13 @@ async function main() {
     const size = Math.ceil(FULL_SCENARIOS.length / PARTS);
     scenarios = FULL_SCENARIOS.slice((PART - 1) * size, PART * size);
     log(`part ${PART}/${PARTS}: scenarios ${scenarios.map(([label]) => label).join(', ')}`);
+  }
+  if (FOCUS && PARTS > 1) {
+    // A focused run may also be split across fresh sessions (--focus=X --parts=N), for focuses whose
+    // scenarios together outlast the hidden runner page's timer throttling.
+    const size = Math.ceil(scenarios.length / PARTS);
+    scenarios = scenarios.slice((PART - 1) * size, PART * size);
+    log(`focus ${FOCUS} part ${PART}/${PARTS}: scenarios ${scenarios.map(([label]) => label).join(', ')}`);
   }
   for (const [label, fn] of scenarios) await step(label, fn);
 

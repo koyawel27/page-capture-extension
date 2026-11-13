@@ -1,0 +1,68 @@
+[e2e] starting fixture server...
+[e2e] fixtures at http://127.0.0.1:60140/fixture/
+
+[e2e] === suite === building test extension...
+[e2e] launching C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe (headless)...
+[e2e] DevTools on port 60141
+[e2e] extension loaded: kcikcpfdhddbamhccpodkcehjdjmoblf
+[e2e] 0.0s  START editor shortcuts switching
+[e2e] 0.0s  fixture: opening
+[e2e] 2.0s  fixture: opened
+[e2e] runner keepalive attached (background throttling disabled, active state re-asserted every 10s)
+[e2e] suite: runner open; waiting for report (up to 7 min)...
+[e2e] 2.9s  capture: sending CAPTURE_START
+[e2e] 2.9s  capture: ack received
+[e2e] 15.9s  heartbeat
+[e2e] 30.9s  heartbeat
+[e2e] 31.9s  #1  PASS  editor shortcuts: letters switch tools, S/P open menus, unknown keys ignored
+[e2e] 31.9s  cleanup enter
+[e2e] 31.9s  cleanup done
+[e2e] 31.9s  START editor shortcuts placement
+[e2e] 31.9s  fixture: opening
+[e2e] 33.9s  fixture: opened
+[e2e] 33.9s  capture: sending CAPTURE_START
+[e2e] 33.9s  capture: ack received
+[e2e] 45.9s  heartbeat
+[e2e] 60.9s  heartbeat
+[e2e] 66.9s  #2  PASS  editor shortcuts: Numbers flow, one-shot exits, text and transient suppression
+[e2e] 66.9s  cleanup enter
+[e2e] 67.0s  cleanup done
+[e2e] 67.0s  START editor shortcuts history
+[e2e] 67.0s  fixture: opening
+[e2e] 68.9s  fixture: opened
+[e2e] 68.9s  capture: sending CAPTURE_START
+[e2e] 68.9s  capture: ack received
+[e2e] 75.9s  heartbeat
+[e2e] 79.9s  #3  PASS  editor shortcuts history: Ctrl+Z/Y route to canvas, editables keep native ownership
+[e2e] 79.9s  cleanup enter
+[e2e] 79.9s  cleanup done
+[e2e] 79.9s  START editor shortcuts backspace
+[e2e] 79.9s  fixture: opening
+[e2e] 81.9s  fixture: opened
+[e2e] 81.9s  capture: sending CAPTURE_START
+[e2e] 81.9s  capture: ack received
+[e2e] 90.9s  heartbeat
+[e2e] 102.9s  #4  PASS  editor shortcuts backspace: canvas parity, editable and Crop safety, number stability
+[e2e] 102.9s  cleanup enter
+[e2e] 103.0s  cleanup done
+[e2e] suite: 4 passed, 0 failed
+
+=== E2E RESULTS ===
+PASS  editor shortcuts: letters switch tools, S/P open menus, unknown keys ignored
+PASS  editor shortcuts: Numbers flow, one-shot exits, text and transient suppression
+PASS  editor shortcuts history: Ctrl+Z/Y route to canvas, editables keep native ownership
+PASS  editor shortcuts backspace: canvas parity, editable and Crop safety, number stability
+
+4 passed, 0 failed in 1 part(s) (Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36 Edg/157.0.0.0)
+
+--- runner log ---
+runner starting; base = http://127.0.0.1:60140/fixture/ focus = editor-shortcuts part = -
+tabs: 841213392  | 841213394*chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 841213396
+PASS editor shortcuts: letters switch tools, S/P open menus, unknown keys ignored
+tabs: 841213392  | 841213394 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 841213400*http://127.0.0.1:60140/fixture/short.html
+PASS editor shortcuts: Numbers flow, one-shot exits, text and transient suppression
+tabs: 841213392  | 841213394 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 841213404*
+PASS editor shortcuts history: Ctrl+Z/Y route to canvas, editables keep native ownership
+tabs: 841213392  | 841213394 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 841213408*http://127.0.0.1:60140/fixture/short.html
+PASS editor shortcuts backspace: canvas parity, editable and Crop safety, number stability
+SUMMARY 4 passed, 0 failed

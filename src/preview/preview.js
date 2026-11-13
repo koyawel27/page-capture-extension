@@ -11,6 +11,7 @@ import { createEditorViewState, withCustomZoom, withFitZoom, withActiveTool, wit
 import { createImageViewportTransform, imageRectToViewport, sourcePointFromViewport, normalizeSourceRect, finalizeSourceRect, isSourceRectValid, moveSourceRect, resizeSourceRect, moveLine, moveLineEndpoint, finalizeLine, isLineValid, moveArrow, moveArrowEndpoint, finalizeArrow, isArrowValid, clampMarkerCenter, moveMarker, clampTextAnchor, moveText, resizeTextBox, finalizeTextBox, TEXT_RESIZE_HANDLES, textBlockSize, annotationBounds, sourceRectsIntersect, moveFocusSource, moveFocusCallout, resizeFocusCallout, placeFocusZoomCallout, normalizeFocusSourceSquare, focusZoomCalloutDiameterForSourceSize, focusZoomConnectorSegment, annotationsEnclosedBy, clampGroupDelta, withTranslatedAnnotations, translateAnnotationGeometry } from './editor-geometry.js';
 import { editorHistoryShortcut, isEditableKeyboardTarget, canHandleEditorSingleKeyShortcut, resolveEditorToolShortcut, EDITOR_TOOL_SHORTCUT, isUnmodifiedBackspace } from './editor-keyboard.js';
 import { renderEditorExport } from './editor-export.js';
+import { createEditorOverview } from './editor-overview.js';
 import { renderEditorJpegBlob } from './jpeg-export.js';
 import { jpegPresetForExportAction } from '../shared/export-format.js';
 import { createToolDefaults, toolDefaultFor, withToolDefault } from './editor-tool-defaults.js';
@@ -60,6 +61,7 @@ const els = {
   select: document.getElementById('btn-select'), marquee: document.getElementById('btn-marquee'), shapes: document.getElementById('btn-shapes'), shapesMenu: document.getElementById('shapes-menu'), rectangle: document.getElementById('btn-rectangle'), ellipse: document.getElementById('btn-ellipse'), line: document.getElementById('btn-line'), arrow: document.getElementById('btn-arrow'), privacy: document.getElementById('btn-privacy'), privacyMenu: document.getElementById('privacy-menu'), blur: document.getElementById('btn-blur'), pixelate: document.getElementById('btn-pixelate'), redact: document.getElementById('btn-redact'), highlight: document.getElementById('btn-highlight'), marker: document.getElementById('btn-marker'), text: document.getElementById('btn-text'), crop: document.getElementById('btn-crop'), undo: document.getElementById('btn-undo'), redo: document.getElementById('btn-redo'), deleteAnnotation: document.getElementById('btn-delete-annotation'), applyCrop: document.getElementById('btn-apply-crop'), cancelCrop: document.getElementById('btn-cancel-crop'), resetCrop: document.getElementById('btn-reset-crop'), textEditor: document.getElementById('text-editor'),
   optionsPopover: document.getElementById('options-popover'), optionsContext: document.getElementById('options-context'), propertyControls: document.getElementById('property-controls'),
   dockScroll: document.getElementById('dock-scroll'),
+  optionsHint: document.getElementById('options-hint'), shapeSubtypes: document.getElementById('shape-subtypes'), privacySubtypes: document.getElementById('privacy-subtypes'),
   focus: document.getElementById('btn-focus'),
   copy: document.getElementById('btn-copy'), export: document.getElementById('btn-export'), exportMenu: document.getElementById('export-menu'), exportPng: document.getElementById('btn-export-png'), exportJpegHigh: document.getElementById('btn-export-jpeg-high'), exportJpegMedium: document.getElementById('btn-export-jpeg-medium'), exportJpegCompact: document.getElementById('btn-export-jpeg-compact'), truncatedNote: document.getElementById('truncated-note'), messageView: document.getElementById('message-view'), messageText: document.getElementById('message-text'), messageDetail: document.getElementById('message-detail'),
   stepEditControls: document.getElementById('step-edit-controls'), saveStepEdit: document.getElementById('btn-save-step-edit'), cancelStepEdit: document.getElementById('btn-cancel-step-edit'),
@@ -224,6 +226,7 @@ function applyZoom() {
   els.zoomLevel.textContent = `${Math.round(zoom * 100)}%`;
   renderCropOverlay();
   renderAnnotations();
+  editorOverview?.viewChanged();
 }
 
 function setCustomZoom(zoom) {
@@ -235,13 +238,13 @@ function setSelection(id) {
   settlePendingStyleAdjustment();
   const previous = editorViewState.selectionId;
   editorViewState = withSelectionId(editorViewState, id);
-  // Selecting an annotation reveals its properties in the context bar
-  // (M-UX1 Slice B §6B). Only transitions open it, so an explicit Escape
-  // dismissal persists across unrelated updates. Annotation type strings
-  // equal TOOL strings, so popoverTrigger/expanded mapping stays truthful.
-  if (id && id !== previous && !cropModeActive()) {
-    const selected = currentEditorDocument()?.annotations.find((item) => item.id === id);
-    if (selected) setOptionsPopoverOpen(true, selected.type);
+  // Workbench options strip: the strip is permanent and always reflects the
+  // selection/active tool (no dismissal state), so a selection change only
+  // needs a resync. Annotation type strings equal TOOL strings, so the
+  // popoverTrigger/expanded mapping stays truthful.
+  if (id !== previous && !cropModeActive()) {
+    const selected = id ? currentEditorDocument()?.annotations.find((item) => item.id === id) : null;
+    setOptionsPopoverOpen(Boolean(selected), selected?.type);
   }
 }
 
@@ -431,7 +434,6 @@ function wireZoomControls() {
       // Escape and let pointerup commit the drag.
       if (['text-resize', 'group-move', 'marquee', 'select-toggle'].includes(annotationInteraction?.kind)) { event.preventDefault(); cancelAnnotationInteraction(); }
       else if (colorPalette) { event.preventDefault(); closeColorPalette({ restoreFocus: true }); }
-      else if (optionsPopoverOpen) { event.preventDefault(); setOptionsPopoverOpen(false); }
       else if (cropModeActive()) { event.preventDefault(); setCropMode(false); }
       else if (annotationInteraction || annotationDraft) { event.preventDefault(); cancelAnnotationInteraction(); }
       // In the Select tool, Escape clears the selection before leaving the tool.
@@ -465,6 +467,9 @@ function wireZoomControls() {
       // action (Slice B). Unknown letters return false and do nothing.
     }
   });
+  // Registered after the shortcut handler above: re-derives the overview hold once
+  // Escape/Delete/history shortcuts have run (cancel paths that skip updateEditorUi).
+  document.addEventListener('keydown', () => syncOverviewHold());
   new ResizeObserver(() => { if (editorViewState.zoomMode === ZOOM_MODE.FIT) applyZoom(); }).observe(els.viewport);
   // Re-anchor an OPEN Export menu when toolbar layout changes under it (wrapping,
   // Guide/step-edit controls appearing, status text changing) or its own width changes.
@@ -573,6 +578,7 @@ function wireEditorControls() {
   els.marker.addEventListener('click', () => { setActiveTool(TOOL.MARKER); setOptionsPopoverOpen(true, TOOL.MARKER); });
   els.text.addEventListener('click', () => { setActiveTool(TOOL.TEXT); setOptionsPopoverOpen(true, TOOL.TEXT); });
   els.focus.addEventListener('click', () => { setActiveTool(TOOL.FOCUS_ZOOM); setOptionsPopoverOpen(true, TOOL.FOCUS_ZOOM); });
+  wireSubtypeSwitches();
   els.crop.addEventListener('click', () => setCropMode(true));
   els.applyCrop.addEventListener('click', applyCrop);
   els.cancelCrop.addEventListener('click', () => setCropMode(false));
@@ -580,10 +586,10 @@ function wireEditorControls() {
   els.undo.addEventListener('click', undo);
   els.redo.addEventListener('click', redo);
   els.deleteAnnotation.addEventListener('click', deleteSelectedAnnotation);
-  els.editorOverlay.addEventListener('pointerdown', startEditorInteraction);
-  els.editorOverlay.addEventListener('pointermove', continueEditorInteraction);
-  els.editorOverlay.addEventListener('pointerup', (event) => endEditorInteraction(event, false));
-  els.editorOverlay.addEventListener('pointercancel', (event) => endEditorInteraction(event, true));
+  els.editorOverlay.addEventListener('pointerdown', (event) => { startEditorInteraction(event); syncOverviewHold(); });
+  els.editorOverlay.addEventListener('pointermove', (event) => { continueEditorInteraction(event); syncOverviewHold(); });
+  els.editorOverlay.addEventListener('pointerup', (event) => { endEditorInteraction(event, false); syncOverviewHold(); });
+  els.editorOverlay.addEventListener('pointercancel', (event) => { endEditorInteraction(event, true); syncOverviewHold(); });
   els.editorOverlay.addEventListener('dblclick', startTextEditFromDoubleClick);
   document.addEventListener('pointerdown', commitTextOnOutsidePointer, true);
   document.addEventListener('pointerdown', (event) => {
@@ -594,13 +600,9 @@ function wireEditorControls() {
     // A press anywhere else resolves a pending keyboard thickness adjustment
     // against its original target before that press can change the selection.
     if (styleAdjustment && event.target !== styleAdjustment.slider) settlePendingStyleAdjustment();
-    // Canvas taps defer the popover close to pointerup (see endEditorInteraction):
-    // closing here would resize the in-flow viewport mid-gesture and distort
-    // Fit-mapped pointer geometry. Menus are fixed-position and still close now.
-    if (optionsPopoverOpen && !event.target.closest('#editor-overlay') && !event.target.closest('#options-popover') && !event.target.closest('#btn-highlight, #btn-marker, #btn-text, #btn-focus, #btn-shapes, #btn-privacy')) setOptionsPopoverOpen(false);
   }, true);
   window.addEventListener('resize', repositionDockMenus);
-  // Any scroll container (context bar wrap, dock, viewport) can move a trigger.
+  // Any scroll container (options strip, rail/dock, viewport) can move a trigger.
   document.addEventListener('scroll', () => positionColorPalette(), { capture: true, passive: true });
   if (els.dockScroll) els.dockScroll.addEventListener('scroll', repositionDockMenus, { passive: true });
   els.textEditor.addEventListener('input', () => { if (textEdit) textEdit.text = els.textEditor.value; resizeTextEditor(); });
@@ -609,10 +611,44 @@ function wireEditorControls() {
 }
 
 /**
+ * Visible subtypes (Workbench W3). The strip's segmented controls are a second
+ * way to choose among the SAME tools the Shapes/Privacy menu items select: a
+ * segment activates the matching menu item with .click(), so it runs the exact
+ * menu-item listener (lastShapeTool/lastPrivacyTool, setActiveTool, tool
+ * defaults, no history entry). Radiogroup semantics with a roving tabindex;
+ * arrow keys move and select, Home/End jump. No editor shortcut is added, and
+ * focus inside the strip keeps single-key shortcuts suppressed (tuning).
+ */
+function wireSubtypeSwitches() {
+  const menuItemForTool = (tool) => (tool === TOOL.RECTANGLE || tool === TOOL.ELLIPSE || tool === TOOL.LINE || tool === TOOL.ARROW ? shapeMenuItemForTool(tool) : privacyMenuItemForTool(tool));
+  for (const group of [els.shapeSubtypes, els.privacySubtypes]) {
+    const options = [...group.querySelectorAll('[data-subtype-tool]')];
+    const choose = (option) => {
+      if (option.getAttribute('aria-checked') !== 'true') menuItemForTool(option.dataset.subtypeTool).click();
+      option.focus({ preventScroll: true });
+    };
+    for (const option of options) option.addEventListener('click', () => choose(option));
+    group.addEventListener('keydown', (event) => {
+      const index = options.indexOf(document.activeElement);
+      if (index < 0 || event.ctrlKey || event.metaKey || event.altKey) return;
+      let next = null;
+      if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = (index + 1) % options.length;
+      else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = (index - 1 + options.length) % options.length;
+      else if (event.key === 'Home') next = 0;
+      else if (event.key === 'End') next = options.length - 1;
+      if (next === null) return;
+      event.preventDefault();
+      choose(options[next]);
+    });
+  }
+}
+
+/**
  * The one toolbar transient-UI rule (M-38): at most ONE panel — Shapes menu,
- * Privacy menu, or the tool options popover — may be open at a time. Every
- * opener funnels through here so no cross-category combination (e.g. Privacy
- * menu + Highlight options) can ever overlap.
+ * Privacy menu, Export menu, color palette or Guide chooser — may be open at a
+ * time. Every opener funnels through here. The options strip itself is
+ * permanent (Workbench layout) and is never one of the panels; closing it here
+ * only settles a pending thickness adjustment and closes its palette.
  */
 function closeToolbarTransientUI({ exceptPopoverTool = null, exceptMenu = null } = {}) {
   if (exceptMenu !== 'color') closeColorPalette();
@@ -871,6 +907,15 @@ function positionDockMenu(menu, trigger) {
   let rect = trigger.getBoundingClientRect();
   const width = menu.offsetWidth;
   const height = menu.offsetHeight;
+  // Left tool rail (>= 760px): the menu opens beside its trigger, top-aligned
+  // and nudged up only as far as needed to stay inside the window.
+  if (toolRailLayout()) {
+    const railLeft = Math.min(Math.max(8, rect.right + 6), Math.max(8, window.innerWidth - width - 8));
+    const railTop = Math.min(Math.max(8, rect.top), Math.max(8, window.innerHeight - height - 8));
+    menu.style.left = `${Math.round(railLeft)}px`;
+    menu.style.top = `${Math.round(railTop)}px`;
+    return;
+  }
   // In a narrow window the dock scrolls horizontally. When the menu would not
   // fit beside its trigger, scroll the dock just enough that it does, so the
   // menu opens under its own trigger instead of being clamped away from it.
@@ -885,6 +930,11 @@ function positionDockMenu(menu, trigger) {
   menu.style.top = `${Math.round(Math.max(8, rect.top - height - 5))}px`;
 }
 
+/** True when the tools are arranged as the vertical left rail (window >= 760px). */
+function toolRailLayout() {
+  return window.matchMedia('(min-width: 760px)').matches;
+}
+
 /** Keep open dock menus glued to their triggers across resize/scroll. */
 function repositionDockMenus() {
   if (exportMenuOpen) positionExportMenu();
@@ -893,40 +943,34 @@ function repositionDockMenus() {
   if (privacyMenuOpen) positionDockMenu(els.privacyMenu, els.privacy);
 }
 
+/**
+ * Options strip state (Workbench layout). The strip is a permanent, fixed-height
+ * region under the document bar, so there is no open/dismissed state: it shows
+ * the controls of the selection or active drawing tool when there are any, the
+ * Crop actions in Crop, and otherwise the active tool name with a hint. The
+ * (open, tool) signature is kept for the existing call sites; `open === false`
+ * only closes the strip's own transients (palette, pending thickness gesture).
+ * `optionsPopoverOpen` therefore means "the strip is showing tool options". The
+ * strip is a named region, not a disclosure: tool buttons express their state
+ * with aria-pressed only (no aria-expanded / aria-haspopup / aria-controls).
+ */
 function setOptionsPopoverOpen(open, tool = popoverTool) {
   if (!open) { settlePendingStyleAdjustment(); closeColorPalette(); }
   popoverTool = tool;
-  optionsPopoverOpen = Boolean(open) && Boolean(propertyTarget()) && !cropModeActive();
-  if (optionsPopoverOpen) {
-    // Opening a tool-options popover excludes both dropdown menus (M-38: the
-    // Privacy menu used to survive Highlight opening and overlap it).
-    closeToolbarTransientUI({ exceptPopoverTool: tool });
-  }
   syncContextBarVisibility();
-  // Direct context-bar triggers report the bar state. Shapes/Privacy
-  // aria-expanded is owned SOLELY by their menus (setShapesMenuOpen /
-  // setPrivacyMenuOpen): writing bar state there would announce an expanded
-  // menu while the menu is hidden.
-  for (const button of [els.highlight, els.marker, els.text, els.focus]) button.setAttribute('aria-expanded', String(optionsPopoverOpen && toolMatchesButton(tool, button)));
-  // Never strand keyboard focus inside the hidden bar: return it to the
-  // related tool trigger (M-UX1 Slice B §25H). preventScroll: state tracking,
-  // never navigation.
-  if (!optionsPopoverOpen && els.optionsPopover.contains(document.activeElement)) {
-    (popoverTrigger() ?? els.select)?.focus?.({ preventScroll: true });
-  }
-  // Showing/hiding the in-flow bar resizes the viewport, so re-sync the
-  // stage to the post-toggle viewport here (tool clicks toggle the bar AFTER
-  // updateEditorUi→applyZoom, which would otherwise leave a stale-large
-  // stage under a live-shrunk Fit zoom and inflate pointer geometry).
-  applyZoom();
 }
 
-/** Context-bar visibility: open popover content, or Crop-mode actions. */
+/** Strip state: reserved whenever a capture is loaded; content is derived. */
 function syncContextBarVisibility() {
-  els.optionsPopover.hidden = !(optionsPopoverOpen || cropModeActive());
+  const doc = currentEditorDocument();
+  const target = doc && !cropModeActive() ? propertyTarget() : null;
+  optionsPopoverOpen = Boolean(target);
+  if (target) popoverTool = target.multi ? SELECTION_POPOVER : target.type;
+  els.optionsPopover.hidden = !doc;
+  els.optionsPopover.dataset.mode = cropModeActive() ? 'crop' : !target ? 'hint' : target.multi ? 'multi' : 'options';
+  els.optionsHint.hidden = Boolean(target);
 }
 
-function toolMatchesButton(tool, button) { return (tool === TOOL.RECTANGLE || tool === TOOL.ELLIPSE || tool === TOOL.LINE || tool === TOOL.ARROW) ? button === els.shapes : (tool === TOOL.BLUR || tool === TOOL.PIXELATE || tool === TOOL.REDACT) ? button === els.privacy : tool === TOOL.HIGHLIGHT ? button === els.highlight : tool === TOOL.MARKER ? button === els.marker : tool === TOOL.TEXT ? button === els.text : tool === TOOL.FOCUS_ZOOM ? button === els.focus : false; }
 
 function popoverTrigger(tool = popoverTool) {
   return (tool === TOOL.RECTANGLE || tool === TOOL.ELLIPSE || tool === TOOL.LINE || tool === TOOL.ARROW) ? els.shapes
@@ -1000,7 +1044,6 @@ function updateEditorUi() {
   // there): collapse the now-empty primary dock row so no residual shell
   // sits beneath the Crop bar, and report Crop expansion truthfully.
   if (els.dockScroll) els.dockScroll.hidden = cropMode;
-  els.crop.setAttribute('aria-expanded', String(cropMode));
   els.applyCrop.hidden = !cropMode;
   els.cancelCrop.hidden = !cropMode;
   els.resetCrop.hidden = cropMode || !doc?.cropRect;
@@ -1021,6 +1064,82 @@ function updateEditorUi() {
   updateImageInfo();
   applyZoom();
   refreshStepEditDirtyState();
+  syncOverviewDocument();
+  syncOverviewHold();
+}
+
+// Whole-page overview (navigation only). One central notification: the panel's
+// thumbnail is re-rendered only when the COMMITTED document object or Crop mode
+// changes (documents are immutable), never for selection, zoom or live style
+// previews, so a palette/slider drag never triggers a flatten.
+let editorOverview = null;
+let overviewSignature = null;
+function syncOverviewDocument() {
+  if (!editorOverview) return;
+  const signature = { doc: currentEditorDocument(), crop: cropModeActive() };
+  if (overviewSignature && overviewSignature.doc === signature.doc && overviewSignature.crop === signature.crop) return;
+  overviewSignature = signature;
+  editorOverview.documentChanged();
+}
+
+// Privacy-affecting gestures hide the overview thumbnail for their whole duration
+// (beginHold) and until a safe refresh after they end (endHold), because the
+// committed document, and so the thumbnail, only changes at the end: the old
+// pixels would otherwise show content the user is covering right now.
+// Included: creating Blur/Pixelate/Redact; moving/resizing a privacy annotation;
+// a group move whose members include one; a live style adjustment targeting a
+// privacy annotation (today only the stroke-width slider exists, which never
+// targets one; Strength/Block size/Color are selects that commit at once).
+// Excluded on purpose: other annotation moves/creates, text editing, selection,
+// marquee, Focus Zoom (its lens composes from the privacy-safe sampler, so a
+// moving lens never exposes hidden pixels), zoom and scroll.
+// The hold is DERIVED from live state and re-evaluated at every choke point
+// (overlay pointer events, document keydown, updateEditorUi, style-adjustment
+// cancel), so a missed end path self-heals on the next event; it is idempotent
+// and a no-op unless the derived value changed.
+let overviewHeld = false;
+function privacyGestureActive() {
+  const interaction = annotationInteraction;
+  if (interaction) {
+    if (interaction.privacyHold === undefined) {
+      if (interaction.kind === 'create') interaction.privacyHold = Boolean(annotationDraft && PRIVACY_ANNOTATION_TYPES.includes(annotationDraft.type));
+      else if (interaction.kind === 'group-move') interaction.privacyHold = (interaction.members ?? []).some((member) => PRIVACY_ANNOTATION_TYPES.includes(member.type));
+      else if (interaction.id) {
+        const target = currentEditorDocument()?.annotations.find((item) => item.id === interaction.id);
+        interaction.privacyHold = Boolean(target && PRIVACY_ANNOTATION_TYPES.includes(target.type));
+      } else interaction.privacyHold = false;
+    }
+    if (interaction.privacyHold) return true;
+  }
+  return Boolean(styleAdjustment && PRIVACY_ANNOTATION_TYPES.includes(styleAdjustment.adjustment?.target?.type));
+}
+
+function syncOverviewHold() {
+  if (!editorOverview) return;
+  const want = privacyGestureActive();
+  if (want === overviewHeld) return;
+  overviewHeld = want;
+  if (want) editorOverview.beginHold();
+  else editorOverview.endHold();
+}
+
+function createOverview() {
+  const root = document.getElementById('overview-panel');
+  if (!root || editorOverview) return;
+  editorOverview = createEditorOverview({
+    root,
+    viewport: els.viewport,
+    stage: els.editorStage,
+    // Same source of truth as the stage layout (applyZoom): the presented rect.
+    getDocumentSize: () => { const visible = visibleSourceRect(); return { width: visible.width, height: visible.height }; },
+    // The only pixel source: the export flatten of the presented COMMITTED
+    // document (Crop mode presents the uncropped document).
+    renderDocument: () => {
+      const doc = currentEditorDocument();
+      return flattenEditorDocument({ image: els.shot, document: cropModeActive() ? withCropRect(doc, null) : doc });
+    },
+    isAvailable: () => Boolean(documentHistory) && els.messageView.hidden && !els.shot.hidden && naturalWidth > 0,
+  });
 }
 
 /**
@@ -1077,9 +1196,6 @@ function updateToolActiveState() {
     button.classList.toggle('is-active-tool', isActive);
     button.setAttribute('aria-pressed', String(isActive));
   }
-  // The Focus Zoom button carries the popover-expanded state like the other
-  // tool-owned option triggers.
-  els.focus.setAttribute('aria-expanded', String(optionsPopoverOpen && popoverTool === TOOL.FOCUS_ZOOM));
   const selectedType = selectedAnnotation()?.type;
   const selectedShape = shapeTools.includes(selectedType) ? selectedType : null;
   const currentShape = shapeTools.includes(active) ? active : selectedShape ?? lastShapeTool;
@@ -1087,6 +1203,17 @@ function updateToolActiveState() {
     const isCurrent = tool === currentShape;
     button.classList.toggle('is-active-subtool', isCurrent);
     button.setAttribute('aria-checked', String(isCurrent));
+  }
+  // Visible subtypes: the segmented controls follow the ACTIVE drawing tool
+  // only. A selected shape/privacy annotation (Move) never offers conversion.
+  for (const [group, groupActive, current] of [[els.shapeSubtypes, shapeActive, active], [els.privacySubtypes, privacyActive, active]]) {
+    group.hidden = !groupActive;
+    for (const option of group.querySelectorAll('[data-subtype-tool]')) {
+      const isCurrent = groupActive && option.dataset.subtypeTool === current;
+      option.setAttribute('aria-checked', String(isCurrent));
+      option.tabIndex = isCurrent ? 0 : -1;
+      option.classList.toggle('is-active-subtool', isCurrent);
+    }
   }
   const selectedPrivacy = privacyTools.includes(selectedType) ? selectedType : null;
   const currentPrivacy = privacyTools.includes(active) ? active : selectedPrivacy ?? lastPrivacyTool;
@@ -1114,6 +1241,7 @@ function renderOptions() {
   if (styleAdjustment?.slider?.isConnected) return;
   const target = !cropModeActive() ? propertyTarget() : null;
   if (!target) setOptionsPopoverOpen(false);
+  else syncContextBarVisibility();
   // Preserve keyboard focus across the rebuild below: a swatch/select
   // activation re-renders every control, which would otherwise drop focus to
   // body while the bar stays open. Capture the focused control's accessible
@@ -1129,11 +1257,16 @@ function renderOptions() {
   const reopenPalette = colorPalette ? { label: colorPalette.label, focus: Boolean(colorPalette.panel.contains(focusedControl)) } : null;
   if (colorPalette) closeColorPalette();
   els.propertyControls.replaceChildren();
-  if (!target) return;
+  if (!target) {
+    // No tool options: the strip names the active tool and gives a one-line hint.
+    const idle = IDLE_STRIP_TEXT[editorViewState.activeTool] ?? IDLE_STRIP_TEXT[TOOL.SELECT];
+    els.optionsContext.textContent = idle.name;
+    els.optionsHint.textContent = idle.hint;
+    return;
+  }
   if (target.multi) {
     // Multi-selection: count + Delete only (no bulk styling, no group resize).
     els.optionsContext.textContent = `${target.count} objects selected${target.partlyCropped ? ' · partly outside the crop, so they cannot be moved' : ''}`;
-    syncContextBarVisibility();
     return;
   }
   els.optionsContext.textContent = target.selected ? `${labelForType(target.type)} selected` : `Next ${labelForType(target.type)}`;
@@ -1195,23 +1328,29 @@ function renderOptions() {
     default:
       setOptionsPopoverOpen(false);
   }
-  syncContextBarVisibility();
   // Restore focus to the replacement control with the same accessible name
-  // when the rebuild above detached the focused one and the bar is still
+  // when the rebuild above detached the focused one and the strip is still
   // showing properties. preventScroll: state tracking, never navigation.
-  if ((focusKey || focusName) && !els.optionsPopover.hidden) {
+  if ((focusKey || focusName) && optionsPopoverOpen) {
     const candidates = [...els.propertyControls.querySelectorAll('button:not([disabled]), select:not([disabled]), input:not([disabled]), textarea:not([disabled])')]
       .filter((control) => !control.closest('[hidden]'));
     const replacement = (focusKey && candidates.find((control) => control.dataset.focusKey === focusKey))
       ?? candidates.find((control) => control.getAttribute?.('aria-label') === focusName);
     replacement?.focus?.({ preventScroll: true });
   }
-  if (reopenPalette && !els.optionsPopover.hidden) {
+  if (reopenPalette && optionsPopoverOpen) {
     const trigger = [...els.propertyControls.querySelectorAll('.color-trigger')].find((item) => item.dataset.focusKey === `color:${reopenPalette.label}`);
     const panel = trigger?.parentElement?.querySelector('.color-palette');
     if (trigger && panel) openColorPalette({ label: reopenPalette.label, trigger, panel }, { focus: reopenPalette.focus, claim: false });
   }
 }
+
+/** Strip text when there are no tool options (Move, Select and Crop). */
+const IDLE_STRIP_TEXT = Object.freeze({
+  [TOOL.SELECT]: { name: 'Move', hint: 'Click an annotation to edit it. Drag to move it.' },
+  [TOOL.MARQUEE]: { name: 'Select', hint: 'Drag a box around annotations, or Shift-click to add or remove one.' },
+  [TOOL.CROP]: { name: 'Crop', hint: 'Drag the handles to choose the area to keep.' },
+});
 
 function labelForType(type) {
   // Display names only: internal persisted/tool identifiers (TOOL.MARKER,
@@ -1444,7 +1583,8 @@ function createWidthControl(label, key, value, color, adjustmentTarget) {
       event.preventDefault();
       event.stopPropagation();
       if (styleAdjustment?.slider === slider) cancelStyleAdjustment();
-      else setOptionsPopoverOpen(false); // no adjustment: Escape leaves the bar like other bar controls
+      // No adjustment in flight: nothing to cancel (the permanent strip has no
+      // dismissal); the range input keeps Escape inert like other native inputs.
       return;
     }
     if (RANGE_ADJUST_KEYS.includes(event.key)) begin('keyboard');
@@ -1495,6 +1635,7 @@ function cancelStyleAdjustment() {
   active.slider.value = String(active.adjustment.original);
   active.show(active.adjustment.original);
   renderAnnotations();
+  syncOverviewHold();
 }
 
 /** Selection/tool/history changes resolve a pending adjustment first, against its original target. */
@@ -3148,6 +3289,7 @@ async function initSavedStepEditor(guideId, stepId) {
   wireZoomControls();
   wireEditorControls();
   wireExportControls();
+  createOverview();
   render(
     {
       dataUrl: url,
@@ -3356,6 +3498,7 @@ function resetStepEditInteractionState() {
   setShapesMenuOpen(false);
   setPrivacyMenuOpen(false);
   setOptionsPopoverOpen(false);
+  syncOverviewHold();
 }
 
 /**
@@ -3484,6 +3627,7 @@ async function init() {
   wireZoomControls();
   wireEditorControls();
   wireExportControls();
+  createOverview();
   render(reply);
   // Guide integration (M-G3): additive and fail-open — a guide/IndexedDB/
   // session failure can never affect normal editor initialization.

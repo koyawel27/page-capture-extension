@@ -1,0 +1,29 @@
+[e2e] starting fixture server...
+[e2e] fixtures at http://127.0.0.1:63697/fixture/
+
+[e2e] === suite === building test extension...
+[e2e] launching C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe (headless)...
+[e2e] DevTools on port 63698
+[e2e] extension loaded: kcikcpfdhddbamhccpodkcehjdjmoblf
+[e2e] 0.0s  START stage11 ring contrast
+[e2e] 0.0s  fixture: opening
+[e2e] 2.0s  fixture: opened
+[e2e] 2.0s  capture: sending CAPTURE_START
+[e2e] 2.0s  capture: ack received
+[e2e] runner keepalive attached (background throttling disabled, active state re-asserted every 10s)
+[e2e] suite: runner open; waiting for report (up to 7 min)...
+[e2e] 7.0s  #1  PASS  preview: Stage 11 source ring stays visible and subordinate on a white/light screenshot
+[e2e] 7.0s  cleanup enter
+[e2e] 7.1s  cleanup done
+[e2e] suite: 1 passed, 0 failed
+
+=== E2E RESULTS ===
+PASS  preview: Stage 11 source ring stays visible and subordinate on a white/light screenshot
+
+1 passed, 0 failed in 1 part(s) (Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36 Edg/157.0.0.0)
+
+--- runner log ---
+runner starting; base = http://127.0.0.1:63697/fixture/ focus = ring part = -
+tabs: 1604959980  | 1604959982 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1604959984*
+PASS preview: Stage 11 source ring stays visible and subordinate on a white/light screenshot
+SUMMARY 1 passed, 0 failed

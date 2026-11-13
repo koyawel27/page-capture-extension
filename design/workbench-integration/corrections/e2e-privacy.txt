@@ -1,0 +1,45 @@
+[e2e] starting fixture server...
+[e2e] fixtures at http://127.0.0.1:63688/fixture/
+
+[e2e] === suite === building test extension...
+[e2e] launching C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe (headless)...
+[e2e] DevTools on port 63689
+[e2e] extension loaded: kcikcpfdhddbamhccpodkcehjdjmoblf
+[e2e] 0.0s  START stage8 privacy
+[e2e] 0.0s  fixture: opening
+[e2e] 1.8s  fixture: opened
+[e2e] 1.8s  capture: sending CAPTURE_START
+[e2e] 1.9s  capture: ack received
+[e2e] runner keepalive attached (background throttling disabled, active state re-asserted every 10s)
+[e2e] suite: runner open; waiting for report (up to 7 min)...
+[e2e] 15.7s  heartbeat
+[e2e] 15.7s  #1  PASS  preview: Stage 8 Privacy menu, local effects, styles, history, crop, and flattened export
+[e2e] 15.7s  cleanup enter
+[e2e] 15.8s  cleanup done
+[e2e] 15.8s  START stage8 tall privacy
+[e2e] 15.8s  fixture: opening
+[e2e] 16.7s  fixture: opened
+[e2e] 16.7s  capture: sending CAPTURE_START
+[e2e] 16.7s  capture: ack received
+[e2e] 24.7s  #2  PASS  preview: Stage 8 privacy regions remain source-aligned after tall-editor scrolling
+[e2e] 24.7s  cleanup enter
+[e2e] 24.7s  cleanup done
+[e2e] 24.7s  START guide-step-edit privacy: redact/blur/pixelate/focus survive the roundtrip
+[e2e] 28.2s  #3  PASS  guide-step-edit privacy: redact/blur/pixelate/focus survive the roundtrip
+[e2e] suite: 3 passed, 0 failed
+
+=== E2E RESULTS ===
+PASS  preview: Stage 8 Privacy menu, local effects, styles, history, crop, and flattened export
+PASS  preview: Stage 8 privacy regions remain source-aligned after tall-editor scrolling
+PASS  guide-step-edit privacy: redact/blur/pixelate/focus survive the roundtrip
+
+3 passed, 0 failed in 1 part(s) (Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36 Edg/157.0.0.0)
+
+--- runner log ---
+runner starting; base = http://127.0.0.1:63688/fixture/ focus = privacy part = -
+tabs: 93594759  | 93594761 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 93594763*http://127.0.0.1:63688/fixture/short.html
+PASS preview: Stage 8 Privacy menu, local effects, styles, history, crop, and flattened export
+tabs: 93594759  | 93594761 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 93594767*http://127.0.0.1:63688/fixture/medium.html
+PASS preview: Stage 8 privacy regions remain source-aligned after tall-editor scrolling
+PASS guide-step-edit privacy: redact/blur/pixelate/focus survive the roundtrip
+SUMMARY 3 passed, 0 failed

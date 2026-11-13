@@ -16,6 +16,7 @@
 import { parseEditorDocument } from '../../preview/editor-document-io.js';
 import { canvasToBlob, flattenEditorDocument } from '../../preview/editor-flatten.js';
 import { buildWorkspaceUrl } from '../guide-nav.js';
+import { brandMark, currentViewItem, setButtonContent, viewSwitch } from '../guide-chrome.js';
 import {
   buildPreviewModel,
   createPrintRequest,
@@ -69,25 +70,35 @@ export function renderPreview({ store, section, guide, navigate, returnStepId = 
   // Screen-only action bar (print hiding belongs to Slice D): the explicit
   // return uses navigate() so Preview dispose runs its URL-revoking cleanup;
   // browser Back stays supported independently via popstate.
+  // Workbench direction: Edit and Preview are two views of one guide. The
+  // "Edit" switch item IS the existing Back-to-workspace button (same
+  // navigate() path, same returned step selection); "Preview" is the current
+  // view marker. Print stays the one brass action in the shared chrome bar.
   const backButton = el('button', {
-    class: 'btn',
+    class: 'btn view-switch-item',
     type: 'button',
-    text: 'Back to Guide',
+    title: 'Back to Guide',
+    'aria-label': 'Edit (Back to Guide)',
     onclick: () => {
       void navigate(buildWorkspaceUrl(guideId, returnStepId));
     },
   });
+  setButtonContent(backButton, 'pencil', 'Edit');
   const printButton = el('button', {
     class: 'btn btn-primary',
     type: 'button',
-    text: 'Print',
     disabled: true,
     'aria-label': 'Print this guide (available when the preview is ready)',
     onclick: () => {
       printRequest();
     },
   });
-  const actionBar = el('div', { class: 'preview-actions' }, [backButton, printButton]);
+  setButtonContent(printButton, 'printer', 'Print');
+  const actionBar = el('div', { class: 'preview-actions chrome-bar' }, [
+    el('div', { class: 'chrome-start' }, [brandMark()]),
+    el('div', { class: 'chrome-center' }, [viewSwitch([backButton, currentViewItem('Preview', 'eye')])]),
+    el('div', { class: 'chrome-end' }, [printButton]),
+  ]);
   // Screen-only readiness status (Slice D print CSS hides it): loading text
   // while shots render, honest gaps warning when settled with failures.
   const statusLine = el('p', { class: 'preview-status', role: 'status', text: PREVIEW_LOADING_TEXT });

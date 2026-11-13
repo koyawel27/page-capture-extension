@@ -1,0 +1,44 @@
+[e2e] starting fixture server...
+[e2e] fixtures at http://127.0.0.1:59542/fixture/
+
+[e2e] === suite === building test extension...
+[e2e] launching C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe (headless)...
+[e2e] DevTools on port 59543
+[e2e] extension loaded: kcikcpfdhddbamhccpodkcehjdjmoblf
+[e2e] 0.0s  START workbench layout
+[e2e] 0.0s  fixture: opening
+[e2e] 1.2s  fixture: opened
+[e2e] 1.2s  capture: sending CAPTURE_START
+[e2e] 1.2s  capture: ack received
+[e2e] runner keepalive attached (background throttling disabled, active state re-asserted every 10s)
+[e2e] suite: runner open; waiting for report (up to 7 min)...
+[e2e] 16.0s  heartbeat
+[e2e] 31.0s  heartbeat
+[e2e] 34.0s  #1  PASS  preview: workbench layout keeps the capture still; rail at >=760px, dock below
+[e2e] 34.0s  cleanup enter
+[e2e] 34.0s  cleanup done
+[e2e] 34.0s  START workbench subtypes
+[e2e] 34.0s  fixture: opening
+[e2e] 36.0s  fixture: opened
+[e2e] 36.0s  capture: sending CAPTURE_START
+[e2e] 36.0s  capture: ack received
+[e2e] 46.0s  heartbeat
+[e2e] 61.0s  heartbeat
+[e2e] 68.0s  #2  PASS  preview: strip subtype control switches Shape/Privacy tools; S and P still open menus
+[e2e] 68.0s  cleanup enter
+[e2e] 68.1s  cleanup done
+[e2e] suite: 2 passed, 0 failed
+
+=== E2E RESULTS ===
+PASS  preview: workbench layout keeps the capture still; rail at >=760px, dock below
+PASS  preview: strip subtype control switches Shape/Privacy tools; S and P still open menus
+
+2 passed, 0 failed in 1 part(s) (Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36 Edg/157.0.0.0)
+
+--- runner log ---
+runner starting; base = http://127.0.0.1:59542/fixture/ focus = workbench part = -
+tabs: 89627297  | 89627299 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 89627301*
+PASS preview: workbench layout keeps the capture still; rail at >=760px, dock below
+tabs: 89627297  | 89627299 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 89627305*
+PASS preview: strip subtype control switches Shape/Privacy tools; S and P still open menus
+SUMMARY 2 passed, 0 failed

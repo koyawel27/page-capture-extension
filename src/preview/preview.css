@@ -40,10 +40,11 @@
 }
 
 /* Charcoal chrome: identical in light and dark. Scoped to the editor's
-   document bar, tool dock (context bar, dock row, shape/privacy menus,
+   document bar, options strip, tool rail/dock (dock row, shape/privacy menus,
    color palette), export menu and Guide chooser. */
 .toolbar,
 .tool-dock,
+.context-bar,
 .shapes-menu,
 .privacy-menu,
 .export-menu,
@@ -73,7 +74,8 @@
 }
 
 .toolbar,
-.tool-dock {
+.tool-dock,
+.context-bar {
   color: var(--fg);
 }
 
@@ -165,21 +167,28 @@ body {
   flex-wrap: wrap;
 }
 
-/* ---- bottom primary tool dock (M-UX1 Slice A) ----
-   Stable icon+label home for creation tools. In normal document flow after
-   the viewport (never overlaying the screenshot), so Fit/100%/scroll
-   geometry is untouched. Slice B docks the contextual bar above this
-   element without another structural rewrite. Owner polish: the footer is a
-   centering column — the bar and the dock size to their content and sit
-   centered instead of stretching full width. Shell refinement: the outer
-   footer stays a safe in-flow structural container but renders invisibly —
-   the context bar and the dock row are the visible floating surfaces. */
+/* ---- Workbench layout: options strip, tool rail / bottom dock, overview slot ----
+   Body is a column: document bar, (notices), the permanent OPTIONS STRIP, then
+   .workbench = [tool rail | viewport | overview slot] in one row. The strip has
+   a fixed height and is always present while a capture is loaded, so tool
+   options opening, changing or closing never move the capture. At window
+   widths >= 760px the footer is the vertical left rail; below 760px .workbench
+   stacks and the footer becomes the bottom dock (horizontal scroller, fixed
+   reserved height so Crop's collapsed dock does not move the capture either).
+   The footer stays an in-flow structural container (never overlays the
+   screenshot), so Fit/100%/scroll geometry is untouched. */
+.workbench {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: row;
+}
+
 .tool-dock {
   flex: none;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
   max-width: 100%;
   margin: 0 12px 12px;
   padding: 0;
@@ -188,11 +197,10 @@ body {
   box-shadow: none;
 }
 
-/* Inner horizontal scroller: owns overflow-x so the outer shell never
-   becomes a clipping context for the upward-opening dropdown menus.
+/* Inner scroller: owns overflow so the outer shell never becomes a clipping
+   context for the dropdown menus (they are position: fixed anyway).
    `safe center` keeps a fitting row centered while an overflowing row stays
-   reachable from its start edge (no stranded buttons); without `safe`
-   support the declaration drops to start-aligned, still scrollable. */
+   reachable from its start edge (no stranded buttons). */
 .dock-scroll {
   display: flex;
   justify-content: safe center;
@@ -209,6 +217,115 @@ body {
   border: 1px solid var(--pc-border);
   border-radius: var(--pc-radius-md);
   background: var(--pc-surface-raised);
+}
+
+/* Below 760px: bottom dock after the viewport (visual order; DOM order keeps
+   the dock before the viewport so Tab order is the same at every width). The
+   height is reserved whether or not the dock row is shown. */
+@media (max-width: 759px) {
+  .workbench {
+    flex-direction: column;
+  }
+
+  .viewport {
+    order: 1;
+  }
+
+  .tool-dock {
+    order: 2;
+    width: 100%;
+    height: 88px;
+    margin: 0;
+    padding: 8px 12px 6px;
+    justify-content: flex-start;
+  }
+
+  /* Overview is a desktop-width navigation aid only. */
+  .overview-panel {
+    display: none !important;
+  }
+}
+
+/* Left tool rail (>= 760px): same buttons, order and labels, stacked. Shortcut
+   letters are small decorative hints (CSS only: never part of the accessible
+   name or the button text). */
+@media (min-width: 760px) {
+  .tool-dock {
+    width: 76px;
+    margin: 0;
+    padding: 6px 2px;
+    align-items: stretch;
+    background: var(--tall-wb-ink-900);
+    border-right: 1px solid var(--tall-wb-ink-950);
+  }
+
+  .dock-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    justify-content: stretch;
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    /* Room for the 2px focus ring + offset inside the scroll clip. */
+    padding: 4px;
+  }
+
+  .dock-row {
+    flex: 1 1 auto;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .shapes-anchor-wrap,
+  .privacy-anchor-wrap {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .tool-dock .dock-btn {
+    position: relative;
+    width: 100%;
+    min-width: 0;
+    min-height: 48px;
+    padding: 5px 2px;
+  }
+
+  .tool-dock .dock-btn:not(.is-active-tool) {
+    background: transparent;
+    border-color: transparent;
+  }
+
+  .tool-dock .dock-btn:not(.is-active-tool):hover:not(:disabled) {
+    background: var(--btn-hover);
+  }
+
+  .tool-dock .dock-btn:not(.is-active-tool):active:not(:disabled) {
+    background: var(--btn-pressed);
+  }
+
+  .tool-dock .dock-btn[data-shortcut]::after {
+    content: attr(data-shortcut) / "";
+    position: absolute;
+    top: 3px;
+    right: 5px;
+    font-size: 10px;
+    line-height: 1;
+    font-weight: 600;
+    opacity: 0.7;
+  }
+
+  .tool-dock .dock-separator {
+    width: auto;
+    height: 1px;
+    margin: 4px 8px;
+    align-self: stretch;
+  }
 }
 
 .dock-btn {
@@ -367,30 +484,42 @@ body {
   background: var(--border);
 }
 
-/* ---- contextual properties bar (M-UX1 Slice B) ----
-   In-flow strip structurally associated with the dock below it (never a
-   free-floating overlay): renders the SAME renderOptions() controls,
-   plus crop actions in Crop mode and Delete for a selection. Owner polish:
-   centered working strip with breathing room (comfortable minimum width,
-   capped at the available width) — never a packed chip, never a full-width
-   dashboard. Long sets wrap deliberately. */
+/* ---- options strip (Workbench W1; was the contextual bar, M-UX1 Slice B) ----
+   Permanent, fixed-height strip directly under the document bar. It renders
+   the SAME renderOptions() controls (one row, label beside control), crop
+   actions in Crop mode, and Delete for a selection; with no options it names
+   the active tool and shows a one-line hint. Dense sets fit on one line at
+   1366px; narrower windows scroll horizontally INSIDE the strip (the height is
+   fixed, so contents can never move the capture). Palette and other anchored
+   popups are position: fixed and are not clipped by this scroller. */
 .context-bar {
+  flex: none;
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  /* Breathing room (owner request 2026-11-10): the context label stands
-     apart from the properties; rows wrap deliberately on narrow windows. */
-  gap: 12px 32px;
-  width: fit-content;
-  min-width: min(440px, 100%);
-  max-width: 100%;
-  margin: 0 auto;
-  padding: 14px 22px;
-  border: 1px solid var(--pc-border);
-  border-radius: var(--pc-radius-md);
+  align-items: stretch;
+  height: 56px;
+  overflow: hidden;
   background: var(--pc-surface);
-  box-shadow: var(--pc-shadow);
+  border-bottom: 1px solid var(--tall-wb-ink-950);
+}
+
+/* The scrolling part: label, subtype control, option controls and hint. Only
+   this part scrolls, so the pinned actions (Apply Crop, Delete) never sit on
+   top of a control. */
+.options-scroll {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px 20px;
+  padding: 0 12px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  white-space: nowrap;
+}
+
+.options-scroll > * {
+  flex: none;
 }
 
 /* Destructive selection action: distinct but not oversized. Stays grouped
@@ -423,41 +552,95 @@ body {
 }
 
 .properties-context {
-  flex: 0 0 auto;
-  color: var(--muted);
+  min-width: 5.5em;
+  color: var(--fg);
   font-weight: 650;
 }
 
 .property-controls {
   display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: 14px 24px;
-  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0 20px;
   min-width: 0;
 }
 
-/* Keep these overrides after the base property controls so the narrower
-   gaps take effect when screenshot space is limited. */
-@media (max-width: 600px) {
-  .context-bar {
-    gap: 10px 18px;
-    padding: 12px 14px;
-  }
+.property-controls:empty {
+  display: none;
+}
 
-  .property-controls {
-    gap: 12px 16px;
+.options-hint {
+  color: var(--muted);
+}
+
+.options-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px 0 4px;
+  white-space: nowrap;
+}
+
+.options-actions:not(:has(> :not([hidden]))) {
+  display: none;
+}
+
+/* Segmented subtype control (Shapes / Privacy): one visible choice among the
+   same tools the menus select. */
+.subtype-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--btn-border);
+  border-radius: 9px;
+  background: var(--tall-wb-ink-900);
+}
+
+.subtype-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.subtype-option:hover {
+  background: var(--btn-hover);
+}
+
+.subtype-option[aria-checked="true"] {
+  background: var(--accent);
+  border-color: var(--accent-edge);
+  color: var(--accent-fg);
+}
+
+.subtype-option:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .subtype-option {
+    transition: background-color 90ms ease, border-color 90ms ease;
   }
 }
 
-/* Every property is a label row over one 36px control row, so labels share a
-   baseline and control bottoms line up whatever the control type. */
+/* One row in the strip: a muted label beside its 36px control, so labels and
+   control edges line up whatever the control type. */
 .property-field {
-  --property-control-height: 36px;
-  display: grid;
-  grid-template-rows: auto var(--property-control-height);
-  gap: 8px;
+  --property-control-height: 34px;
+  display: flex;
   align-items: center;
+  gap: 8px;
   color: var(--muted);
   font-size: 12px;
   font-weight: 600;
@@ -466,7 +649,7 @@ body {
 .property-select {
   min-height: var(--property-control-height, 36px);
   height: var(--property-control-height, 36px);
-  width: 100%;
+  width: auto;
   max-width: none;
   padding: 4px 7px;
   border: 1px solid var(--btn-border);
@@ -499,7 +682,7 @@ body {
 }
 
 .color-trigger-name {
-  min-width: 4.5em;
+  min-width: 3.6em;
   text-align: left;
 }
 
@@ -584,7 +767,7 @@ body {
 }
 
 .property-range {
-  width: 132px;
+  width: 104px;
   accent-color: var(--accent);
 }
 
@@ -603,7 +786,7 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 48px;
+  width: 40px;
   height: var(--property-control-height, 36px);
   border: 1px solid var(--border);
   border-radius: 7px;
@@ -934,8 +1117,16 @@ body {
 
 /* ---- image viewport ---- */
 
+/* Overview slot (right of the viewport): placement only. Its width and inside
+   are owned by editor-overview.css; while [hidden] it takes no space. */
+.overview-panel {
+  flex: none;
+}
+
 .viewport {
-  flex: 1;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
   overflow: auto;
   outline: none;
   /* Warm neutral screenshot mat: same in light and dark. */
@@ -955,6 +1146,10 @@ body {
 .editor-stage {
   position: relative;
   display: inline-block;
+  /* Align to the line top so the wrap's baseline strut adds no descender gap
+     below the stage: at an exact Fit the extra few pixels used to overflow the
+     viewport, toggle its scrollbars and change the Fit scale between passes. */
+  vertical-align: top;
   line-height: 0;
   overflow: hidden;
   /* Screenshot edge + restrained shadow. Painted on the stage (a child

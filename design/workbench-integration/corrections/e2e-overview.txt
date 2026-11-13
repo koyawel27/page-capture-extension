@@ -1,0 +1,90 @@
+[e2e] starting fixture server...
+[e2e] fixtures at http://127.0.0.1:57443/fixture/
+
+[e2e] === part 1/3 === building test extension...
+[e2e] launching C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe (headless)...
+[e2e] DevTools on port 57444
+[e2e] extension loaded: kcikcpfdhddbamhccpodkcehjdjmoblf
+[e2e] 0.0s  START editor overview
+[e2e] 0.0s  fixture: opening
+[e2e] 1.3s  fixture: opened
+[e2e] 1.7s  capture: sending CAPTURE_START
+[e2e] 1.7s  capture: ack received
+[e2e] runner keepalive attached (background throttling disabled, active state re-asserted every 10s)
+[e2e] part 1/3: runner open; waiting for report (up to 7 min)...
+[e2e] 15.2s  heartbeat
+[e2e] 30.2s  heartbeat
+[e2e] 45.3s  heartbeat
+[e2e] 60.3s  #1  PASS  preview: whole-page overview navigates only, stays privacy-safe, follows zoom/crop
+[e2e] 60.3s  cleanup enter
+[e2e] 60.3s  heartbeat
+[e2e] 60.4s  cleanup done
+[e2e] part 1/3: 1 passed, 0 failed
+
+[e2e] === part 2/3 === building test extension...
+[e2e] launching C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe (headless)...
+[e2e] DevTools on port 53996
+[e2e] extension loaded: kcikcpfdhddbamhccpodkcehjdjmoblf
+[e2e] 0.0s  START editor overview privacy
+[e2e] 0.0s  fixture: opening
+[e2e] 1.5s  fixture: opened
+[e2e] 2.0s  capture: sending CAPTURE_START
+[e2e] runner keepalive attached (background throttling disabled, active state re-asserted every 10s)
+[e2e] part 2/3: runner open; waiting for report (up to 7 min)...
+[e2e] 2.1s  capture: ack received
+[e2e] 15.5s  heartbeat
+[e2e] 18.5s  ov2 a-create
+[e2e] 24.5s  ov2 c-move
+[e2e] 28.5s  ov2 group
+[e2e] 30.6s  heartbeat
+[e2e] 32.5s  ov2 d-cancel
+[e2e] 36.5s  ov2 e-undo
+[e2e] 42.5s  #1  PASS  preview: overview hides outdated pixels at once on privacy gestures, undo/redo and cancel
+[e2e] 42.5s  cleanup enter
+[e2e] 42.6s  cleanup done
+[e2e] part 2/3: 1 passed, 0 failed
+
+[e2e] === part 3/3 === building test extension...
+[e2e] launching C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe (headless)...
+[e2e] DevTools on port 55459
+[e2e] extension loaded: kcikcpfdhddbamhccpodkcehjdjmoblf
+[e2e] 0.0s  START editor overview rapid
+[e2e] 0.0s  fixture: opening
+[e2e] 1.7s  fixture: opened
+[e2e] 1.7s  capture: sending CAPTURE_START
+[e2e] 1.8s  capture: ack received
+[e2e] runner keepalive attached (background throttling disabled, active state re-asserted every 10s)
+[e2e] part 3/3: runner open; waiting for report (up to 7 min)...
+[e2e] 15.7s  heartbeat
+[e2e] 18.7s  ov2 fg-rapid
+[e2e] 25.0s  ov2 h-pointer
+[e2e] 25.7s  ov2 i-aria
+[e2e] 30.7s  heartbeat
+[e2e] 37.7s  #1  PASS  preview: overview survives rapid edits and in-flight renders; pointer path and strip ARIA
+[e2e] 37.7s  cleanup enter
+[e2e] 37.7s  cleanup done
+[e2e] part 3/3: 1 passed, 0 failed
+
+=== E2E RESULTS ===
+PASS  preview: whole-page overview navigates only, stays privacy-safe, follows zoom/crop
+PASS  preview: overview hides outdated pixels at once on privacy gestures, undo/redo and cancel
+PASS  preview: overview survives rapid edits and in-flight renders; pointer path and strip ARIA
+
+3 passed, 0 failed in 3 part(s) (Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36 Edg/157.0.0.0)
+
+--- runner log ---
+runner starting; base = http://127.0.0.1:57443/fixture/ focus = overview part = 1/3
+focus overview part 1/3: scenarios editor overview
+tabs: 862926675  | 862926677 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 862926679*http://127.0.0.1:57443/fixture/tall-10000.html
+PASS preview: whole-page overview navigates only, stays privacy-safe, follows zoom/crop
+SUMMARY 1 passed, 0 failed
+runner starting; base = http://127.0.0.1:57443/fixture/ focus = overview part = 2/3
+focus overview part 2/3: scenarios editor overview privacy
+tabs: 363932358  | 363932360 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 363932362*
+PASS preview: overview hides outdated pixels at once on privacy gestures, undo/redo and cancel
+SUMMARY 1 passed, 0 failed
+runner starting; base = http://127.0.0.1:57443/fixture/ focus = overview part = 3/3
+focus overview part 3/3: scenarios editor overview rapid
+tabs: 749856199  | 749856201 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 749856203*
+PASS preview: overview survives rapid edits and in-flight renders; pointer path and strip ARIA
+SUMMARY 1 passed, 0 failed
