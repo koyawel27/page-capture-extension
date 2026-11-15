@@ -1,0 +1,44 @@
+[e2e] starting fixture server...
+[e2e] fixtures at http://127.0.0.1:49882/fixture/
+
+[e2e] === suite === building test extension...
+[e2e] launching C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe (headless)...
+[e2e] DevTools on port 49883
+[e2e] extension loaded: kcikcpfdhddbamhccpodkcehjdjmoblf
+[e2e] 0.0s  START guide-step-edit roundtrip: workspace entry, save, cancel, isolation
+[e2e] runner keepalive attached (background throttling disabled, active state re-asserted every 10s)
+[e2e] suite: runner open; waiting for report (up to 7 min)...
+[e2e] 15.9s  heartbeat
+[e2e] 22.9s  fixture: opening
+[e2e] 23.9s  fixture: opened
+[e2e] 23.9s  capture: sending CAPTURE_START
+[e2e] 23.9s  capture: ack received
+[e2e] 25.5s  #1  PASS  guide-step-edit roundtrip: workspace entry, save, cancel, isolation
+[e2e] 25.5s  START guide-step-edit conflict: shared-revision race, banner, reload, return
+[e2e] 30.9s  heartbeat
+[e2e] 45.9s  heartbeat
+[e2e] 47.5s  #2  PASS  guide-step-edit conflict: shared-revision race, banner, reload, return
+[e2e] 47.5s  START guide-step-edit privacy: redact/blur/pixelate/focus survive the roundtrip
+[e2e] 53.5s  #3  PASS  guide-step-edit privacy: redact/blur/pixelate/focus survive the roundtrip
+[e2e] 53.5s  START guide-step-edit saved-fallback: embedded save shows Saved, retry never resaves
+[e2e] 60.9s  heartbeat
+[e2e] 61.4s  #4  PASS  guide-step-edit saved-fallback: embedded save shows Saved, retry never resaves
+[e2e] suite: 4 passed, 0 failed
+
+=== E2E RESULTS ===
+PASS  guide-step-edit roundtrip: workspace entry, save, cancel, isolation
+PASS  guide-step-edit conflict: shared-revision race, banner, reload, return
+PASS  guide-step-edit privacy: redact/blur/pixelate/focus survive the roundtrip
+PASS  guide-step-edit saved-fallback: embedded save shows Saved, retry never resaves
+
+4 passed, 0 failed in 1 part(s) (Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36 Edg/157.0.0.0)
+
+--- runner log ---
+runner starting; base = http://127.0.0.1:49882/fixture/ focus = saved-step-edit part = -
+tabs: 1281788611  | 1281788613 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1281788616 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1281788622*http://127.0.0.1:49882/fixture/short.html
+PASS guide-step-edit roundtrip: workspace entry, save, cancel, isolation
+PASS guide-step-edit conflict: shared-revision race, banner, reload, return
+PASS guide-step-edit privacy: redact/blur/pixelate/focus survive the roundtrip
+PASS guide-step-edit saved-fallback: embedded save shows Saved, retry never resaves
+SUMMARY 4 passed, 0 failed
+EXIT 0

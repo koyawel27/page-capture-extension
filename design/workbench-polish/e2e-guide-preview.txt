@@ -1,0 +1,55 @@
+[e2e] starting fixture server...
+[e2e] fixtures at http://127.0.0.1:52050/fixture/
+
+[e2e] === suite === building test extension...
+[e2e] launching C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe (headless)...
+[e2e] DevTools on port 52051
+[e2e] extension loaded: kcikcpfdhddbamhccpodkcehjdjmoblf
+[e2e] 0.0s  START guide-preview: route, read model, omission, missing-step, empty states
+[e2e] 2.0s  #1  PASS  guide-preview: route, read model, omission, missing-step, empty states
+[e2e] 2.0s  START guide-preview-entry: workspace button, flush, back, history, selection
+[e2e] runner keepalive attached (background throttling disabled, active state re-asserted every 10s)
+[e2e] suite: runner open; waiting for report (up to 7 min)...
+[e2e] 3.2s  #2  PASS  guide-preview-entry: workspace button, flush, back, history, selection
+[e2e] 3.2s  START guide-preview-blocked: conflict refusal preserves workspace, recovery opens
+[e2e] 4.0s  #3  PASS  guide-preview-blocked: conflict refusal preserves workspace, recovery opens
+[e2e] 4.0s  START guide-preview-state: disabled empty, delete-to-zero, active guide, same tab
+[e2e] 5.2s  #4  PASS  guide-preview-state: disabled empty, delete-to-zero, active guide, same tab
+[e2e] 5.2s  START guide-preview-print: readiness gate, seam invocation, gaps, zero-step, no-write
+[e2e] 6.1s  #5  PASS  guide-preview-print: readiness gate, seam invocation, gaps, zero-step, no-write
+[e2e] 6.1s  START guide-preview-print-media: action chrome hidden, document visible
+[e2e] 6.5s  #6  PASS  guide-preview-print-media: action chrome hidden, document visible
+[e2e] 6.5s  START guide-preview-render: privacy-safe pixels, order, full resolution, settled
+[e2e] 7.1s  #7  PASS  guide-preview-render: privacy-safe pixels, order, full resolution, settled
+[e2e] 7.1s  START guide-preview-failures: bounded errors, settle-with-gaps, no raw fallback
+[e2e] 7.6s  #8  PASS  guide-preview-failures: bounded errors, settle-with-gaps, no raw fallback
+[e2e] 7.6s  START guide-preview polish: selected row, rapid switching, loading feedback, disposed guard
+[e2e] 15.0s  heartbeat
+[e2e] 15.3s  #9  PASS  guide-preview polish: selected row, rapid switching, loading feedback, disposed guard
+[e2e] suite: 9 passed, 0 failed
+
+=== E2E RESULTS ===
+PASS  guide-preview: route, read model, omission, missing-step, empty states
+PASS  guide-preview-entry: workspace button, flush, back, history, selection
+PASS  guide-preview-blocked: conflict refusal preserves workspace, recovery opens
+PASS  guide-preview-state: disabled empty, delete-to-zero, active guide, same tab
+PASS  guide-preview-print: readiness gate, seam invocation, gaps, zero-step, no-write
+PASS  guide-preview-print-media: action chrome hidden, document visible
+PASS  guide-preview-render: privacy-safe pixels, order, full resolution, settled
+PASS  guide-preview-failures: bounded errors, settle-with-gaps, no raw fallback
+PASS  guide-preview polish: selected row, rapid switching, loading feedback, disposed guard
+
+9 passed, 0 failed in 1 part(s) (Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36 Edg/157.0.0.0)
+
+--- runner log ---
+runner starting; base = http://127.0.0.1:52050/fixture/ focus = guide-preview part = -
+PASS guide-preview: route, read model, omission, missing-step, empty states
+PASS guide-preview-entry: workspace button, flush, back, history, selection
+PASS guide-preview-blocked: conflict refusal preserves workspace, recovery opens
+PASS guide-preview-state: disabled empty, delete-to-zero, active guide, same tab
+PASS guide-preview-print: readiness gate, seam invocation, gaps, zero-step, no-write
+PASS guide-preview-print-media: action chrome hidden, document visible
+PASS guide-preview-render: privacy-safe pixels, order, full resolution, settled
+PASS guide-preview-failures: bounded errors, settle-with-gaps, no raw fallback
+PASS guide-preview polish: selected row, rapid switching, loading feedback, disposed guard
+SUMMARY 9 passed, 0 failed

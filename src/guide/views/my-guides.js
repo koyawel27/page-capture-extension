@@ -24,11 +24,17 @@ function el(tag, props = {}, children = []) {
   return element;
 }
 
-function inlineConfirm({ label, confirmLabel, onConfirm, danger = true }) {
+/**
+ * Inline destructive confirmation. Default: an arm button (`label`) that swaps
+ * to [confirm, Cancel]. With `label` omitted the container starts empty and is
+ * armed from outside through `container.startConfirm()` (the per-guide menu's
+ * Delete item). `onCancel` runs after Cancel restores the idle state.
+ */
+function inlineConfirm({ label = null, confirmLabel, onConfirm, danger = true, onCancel = null }) {
   const container = el('span', { class: 'guide-actions' });
-  const arm = el('button', { class: `btn${danger ? ' btn-danger' : ''}`, type: 'button', text: label });
+  const arm = label ? el('button', { class: `btn${danger ? ' btn-danger' : ''}`, type: 'button', text: label }) : null;
   let confirmButton = null;
-  arm.addEventListener('click', () => {
+  function startConfirm() {
     confirmButton = el('button', {
       class: `btn${danger ? ' btn-danger is-confirm' : ''}`,
       type: 'button',
@@ -40,14 +46,22 @@ function inlineConfirm({ label, confirmLabel, onConfirm, danger = true }) {
       type: 'button',
       text: 'Cancel',
       onclick: () => {
-        container.replaceChildren(arm);
-        arm.focus();
+        if (arm) container.replaceChildren(arm);
+        else container.replaceChildren();
+        container.classList.remove('is-armed');
+        if (onCancel) onCancel();
+        else arm?.focus();
       },
     });
+    container.classList.add('is-armed');
     container.replaceChildren(confirmButton, cancel);
     confirmButton.focus();
-  });
-  container.append(arm);
+  }
+  container.startConfirm = startConfirm;
+  if (arm) {
+    arm.addEventListener('click', startConfirm);
+    container.append(arm);
+  }
   return container;
 }
 
@@ -57,10 +71,14 @@ export function renderMyGuides({ store, section, topbarActions, navigate, staleN
 
   let creating = false;
 
-  const heading = el('h1', { class: 'view-heading', text: 'My Guides' });
+  const heading = el('h1', { class: 'view-heading', text: 'My Guides', tabindex: '-1' });
+  // Guide count beside the heading (hybrid finish): a sibling, so the h1 text
+  // stays exactly "My Guides".
+  const countElement = el('span', { class: 'view-count', hidden: true });
+  const headRow = el('div', { class: 'view-head' }, [heading, countElement]);
   const staleNoticeElement = staleNotice ? el('p', { class: 'notice', role: 'status', text: staleNotice }) : null;
-  const listElement = el('div', { class: 'guide-list stack' });
-  const formCard = el('div', { class: 'card', hidden: true });
+  const listElement = el('div', { class: 'guide-list' });
+  const formCard = el('div', { class: 'guide-form', hidden: true });
 
   // ---- New Guide inline form (locked correction: title is required) ----
   const titleInput = el('input', { type: 'text', id: 'new-guide-title', maxlength: '200', autocomplete: 'off' });
@@ -157,44 +175,170 @@ export function renderMyGuides({ store, section, topbarActions, navigate, staleN
 
   // ---- List rendering ------------------------------------------------------
 
+  // ---- Per-guide actions menu ------------------------------------------------
+  // A real menu button (aria-haspopup="menu" + aria-expanded) with Open and
+  // Delete. One menu open at a time; Escape closes with focus back on the
+  // opener; an outside pointerdown closes without moving focus; focus moves
+  // to the first item on open; arrow keys / Home / End move between items.
+  let openMenu = null; // { button, menu } while open
+  function menuItems(menu) {
+    return [...menu.querySelectorAll('[role="menuitem"]')].filter((item) => !item.disabled);
+  }
+  function closeMenu(returnFocus) {
+    if (!openMenu) return;
+    const { button, menu } = openMenu;
+    openMenu = null;
+    // Hiding the focused item must not leave focus on a hidden node.
+    if (!returnFocus && menu.contains(document.activeElement)) document.activeElement.blur();
+    menu.hidden = true;
+    button.setAttribute('aria-expanded', 'false');
+    if (returnFocus) button.focus();
+  }
+  function openMenuFor(button, menu) {
+    closeMenu(false);
+    openMenu = { button, menu };
+    menu.hidden = false;
+    button.setAttribute('aria-expanded', 'true');
+    menuItems(menu)[0]?.focus();
+  }
+  function onDocumentPointerDown(event) {
+    if (openMenu && !openMenu.button.parentElement.contains(event.target)) closeMenu(false);
+  }
+  function onDocumentKeyDown(event) {
+    if (!openMenu) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeMenu(true);
+      return;
+    }
+    if (event.key === 'Tab') {
+      // Leave the menu on its opener so Tab continues from there.
+      closeMenu(true);
+      return;
+    }
+    if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+      const items = menuItems(openMenu.menu);
+      if (!items.length) return;
+      event.preventDefault();
+      const current = items.indexOf(document.activeElement);
+      let next;
+      if (event.key === 'Home') next = items[0];
+      else if (event.key === 'End') next = items[items.length - 1];
+      else if (event.key === 'ArrowDown') next = items[(current + 1) % items.length];
+      else next = items[(current - 1 + items.length) % items.length];
+      next.focus();
+    }
+  }
+  document.addEventListener('pointerdown', onDocumentPointerDown);
+  document.addEventListener('keydown', onDocumentKeyDown);
+
+  /** A real link that opens the guide through the router's navigate(): plain
+   * clicks navigate in place; modified/middle clicks keep the browser's own
+   * open-in-new-tab behaviour. */
+  function openLink(guide, props) {
+    const url = buildWorkspaceUrl(guide.id);
+    return el('a', {
+      href: url,
+      ...props,
+      onclick: (event) => {
+        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        navigate(url);
+      },
+    });
+  }
+
+  /** After a delete the focus goes to the title of the tile that took the
+   * deleted tile's place (or the new last tile); an empty library lands on
+   * the heading. */
+  function focusAfterDelete(index) {
+    const tiles = [...listElement.querySelectorAll('.guide-row')];
+    const target = tiles[Math.min(index, tiles.length - 1)]?.querySelector('a.guide-title');
+    (target ?? heading).focus();
+  }
+
   function renderableCard(guide) {
-    const open = () => navigate(buildWorkspaceUrl(guide.id));
     const coverUrl = coverUrls.get(guide.id);
-    // The cover sits on a mat so white and near-black captures both separate
-    // from the card; the image keeps its own hairline + soft shadow (CSS).
-    return el('div', { class: 'card guide-row' }, [
-      el('span', { class: 'guide-cover', 'aria-hidden': coverUrl ? null : 'true' }, [
-        coverUrl
-          ? el('img', { class: 'guide-thumb', src: coverUrl, alt: '' })
-          : el('span', { class: 'guide-thumb is-empty' }, [icon('image', { size: 20 })]),
-      ]),
-      el('span', { class: 'guide-meta' }, [
-        el('span', { class: 'guide-title', text: guide.title }),
-        el('span', { class: 'guide-sub', text: `Updated ${formatUpdatedDate(guide.updatedAt)} · ${guide.stepOrder.length} step${guide.stepOrder.length === 1 ? '' : 's'}` }),
-      ]),
-      el('div', { class: 'guide-card-footer' }, [
-        el('span', { class: 'guide-actions' }, [
-          el('button', { class: 'btn', type: 'button', text: 'Open', onclick: open }),
-        ]),
-        inlineConfirm({
-          label: 'Delete',
-          confirmLabel: 'Delete guide',
-          onConfirm: async () => {
-            try {
-              await store.deleteGuide(guide.id);
-              await clearActiveGuideFor(guide.id);
-              await refresh();
-            } catch (error) {
-              showDeleteFailure(error);
-            }
-          },
-        }),
-      ]),
+    const stepCount = guide.stepOrder.length;
+    const menuId = `guide-menu-${guide.id}`;
+    const menuButton = el('button', {
+      class: 'btn guide-menu-button',
+      type: 'button',
+      'aria-label': `Actions for ${guide.title}`,
+      'aria-haspopup': 'menu',
+      'aria-expanded': 'false',
+      'aria-controls': menuId,
+    });
+    menuButton.append(icon('more'));
+    const openItem = el('button', {
+      class: 'guide-menu-item',
+      type: 'button',
+      role: 'menuitem',
+      text: 'Open',
+      onclick: () => { closeMenu(false); navigate(buildWorkspaceUrl(guide.id)); },
+    });
+    const deleteItem = el('button', {
+      class: 'guide-menu-item guide-menu-delete',
+      type: 'button',
+      role: 'menuitem',
+      onclick: () => { closeMenu(false); confirmBox.startConfirm(); },
+    });
+    deleteItem.append(icon('trash', { size: 14 }), el('span', { text: 'Delete' }));
+    const menu = el('div', { class: 'guide-menu', id: menuId, role: 'menu', 'aria-label': `Actions for ${guide.title}`, hidden: true }, [
+      openItem,
+      el('span', { class: 'guide-menu-separator', 'aria-hidden': 'true' }),
+      deleteItem,
     ]);
+    menuButton.addEventListener('click', () => {
+      if (openMenu?.button === menuButton) closeMenu(false);
+      else openMenuFor(menuButton, menu);
+    });
+    // Delete keeps the same inline confirmation (same confirm label), armed
+    // from the menu and shown directly under the meta row of THIS tile.
+    const confirmBox = inlineConfirm({
+      confirmLabel: 'Delete guide',
+      onCancel: () => menuButton.focus(),
+      onConfirm: async () => {
+        const index = [...listElement.querySelectorAll('.guide-row')].indexOf(tile);
+        try {
+          await store.deleteGuide(guide.id);
+          await clearActiveGuideFor(guide.id);
+          await refresh();
+          focusAfterDelete(index);
+        } catch (error) {
+          showDeleteFailure(error);
+        }
+      },
+    });
+    confirmBox.classList.add('guide-confirm');
+    // Cover (pointer target) and title (keyboard target) are two separate
+    // real links: never nested, never inside another interactive element. The
+    // cover stays focusable by script but out of the Tab order, so opening
+    // costs one Tab stop per tile.
+    const cover = openLink(guide, { class: 'guide-cover', 'aria-label': `Open ${guide.title}`, tabindex: '-1', draggable: 'false' });
+    if (coverUrl) {
+      cover.append(el('img', { class: 'guide-thumb', src: coverUrl, alt: '', draggable: 'false' }));
+    } else {
+      cover.classList.add('is-empty');
+      cover.append(
+        el('span', { class: 'guide-thumb is-empty' }, [icon('image', { size: 20 })]),
+        el('span', { class: 'guide-cover-note', text: stepCount === 0 ? 'No steps yet' : 'No preview' }),
+      );
+    }
+    const tile = el('div', { class: 'guide-row', role: 'listitem', dataset: { guideId: guide.id } }, [
+      cover,
+      el('div', { class: 'guide-row-head' }, [
+        openLink(guide, { class: 'guide-title', text: guide.title }),
+        el('span', { class: 'guide-menu-wrap' }, [menuButton, menu]),
+      ]),
+      el('span', { class: 'guide-sub', text: `Updated ${formatUpdatedDate(guide.updatedAt)} · ${stepCount} step${stepCount === 1 ? '' : 's'}` }),
+      confirmBox,
+    ]);
+    return tile;
   }
 
   function corruptCard(record) {
-    return el('div', { class: 'card guide-row is-corrupt' }, [
+    return el('div', { class: 'guide-row is-corrupt', role: 'listitem' }, [
       el('span', { class: 'guide-meta' }, [
         el('span', { class: 'guide-title', text: 'This guide could not be loaded' }),
         el('span', { class: 'guide-sub', text: 'Its saved data appears to be damaged. It was left untouched; you can delete it to recover the space.' }),
@@ -218,7 +362,7 @@ export function renderMyGuides({ store, section, topbarActions, navigate, staleN
   }
 
   function unreadableCard() {
-    return el('div', { class: 'card guide-row is-unreadable' }, [
+    return el('div', { class: 'guide-row is-unreadable', role: 'listitem' }, [
       el('span', { class: 'guide-meta' }, [
         el('span', { class: 'guide-title', text: 'Unreadable local guide data was found' }),
         el('span', { class: 'guide-sub', text: 'A saved record could not be identified. Tall left it untouched — no data was changed or removed.' }),
@@ -277,7 +421,7 @@ export function renderMyGuides({ store, section, topbarActions, navigate, staleN
     } catch (error) {
       // A failed read is a visible failure state, never a silent empty list.
       listElement.replaceChildren(
-        el('div', { class: 'card empty-state', role: 'alert' }, [
+        el('div', { class: 'empty-state', role: 'alert' }, [
           el('strong', { text: 'Guides could not be loaded' }),
           el('span', { text: `Your saved guides were not modified (${error?.code ?? 'unknown error'}).` }),
           el('button', { class: 'btn', type: 'button', text: 'Retry', onclick: () => refresh() }),
@@ -286,17 +430,26 @@ export function renderMyGuides({ store, section, topbarActions, navigate, staleN
       topbarActions.replaceChildren(newGuideButton);
       libraryFooter.hidden = true;
       libraryFooter.replaceChildren();
+      countElement.hidden = true;
+      listElement.removeAttribute('role');
       setLibraryState('populated');
       return;
     }
     const { renderable, corrupt, unreadable } = classifyGuideRecords(records);
     await loadCovers(renderable);
+    closeMenu(false);
     listElement.replaceChildren();
     setLibraryState(records.length === 0 ? 'empty' : 'populated');
+    // Guide count beside the heading; nothing to count in the empty state.
+    countElement.hidden = records.length === 0;
+    countElement.textContent = String(records.length);
+    countElement.setAttribute('aria-label', `${records.length} guide${records.length === 1 ? '' : 's'}`);
+    if (records.length === 0) listElement.removeAttribute('role');
+    else listElement.setAttribute('role', 'list');
 
     if (records.length === 0) {
       listElement.append(
-        el('div', { class: 'card empty-state' }, [
+        el('div', { class: 'empty-state' }, [
           el('strong', { text: 'No guides yet' }),
           el('span', { text: 'Create a guide, then capture screenshots into it as steps. Everything stays on this device.' }),
           emptyStateCta(),
@@ -354,7 +507,7 @@ export function renderMyGuides({ store, section, topbarActions, navigate, staleN
   const libraryFooter = el('div', { class: 'library-footer', hidden: true });
   topbarActions.append(newGuideButton);
   section.append(
-    heading,
+    headRow,
     ...(staleNoticeElement ? [staleNoticeElement] : []),
     formCard,
     listElement,
@@ -363,6 +516,8 @@ export function renderMyGuides({ store, section, topbarActions, navigate, staleN
 
   const handle = {
     async dispose() {
+      document.removeEventListener('pointerdown', onDocumentPointerDown);
+      document.removeEventListener('keydown', onDocumentKeyDown);
       revokeCoverUrls(); // My Guides holds no unsaved state
       delete document.body.dataset.guideLibrary;
       return true;

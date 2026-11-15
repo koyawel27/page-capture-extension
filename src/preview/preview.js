@@ -224,6 +224,9 @@ function applyZoom() {
   els.editorOverlay.dataset.imageScale = String(zoom);
   els.editorOverlay.dataset.tool = editorViewState.activeTool;
   els.zoomLevel.textContent = `${Math.round(zoom * 100)}%`;
+  // Presentation only: the filled "current" state of the two zoom-mode buttons.
+  els.zoomFit.classList.toggle('is-current-zoom', editorViewState.zoomMode === ZOOM_MODE.FIT);
+  els.zoomFull.classList.toggle('is-current-zoom', editorViewState.zoomMode !== ZOOM_MODE.FIT && Math.abs(zoom - 1) < 0.001);
   renderCropOverlay();
   renderAnnotations();
   editorOverview?.viewChanged();
@@ -511,14 +514,14 @@ function wireExportControls() {
   els.exportJpegCompact.addEventListener('click', () => { void downloadJpegAction('export-jpeg-compact'); });
   els.copy.addEventListener('click', async () => {
     if (textEdit) commitTextEdit();
-    const label = els.copy.textContent;
+    const label = 'Copy';
     try {
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': await (await fetch(exportDataUrl())).blob() })]);
       setButtonFeedback(els.copy, 'Copied', { check: true });
     } catch (error) {
       console.error('[PageCapture preview] clipboard write failed:', error);
-      els.copy.textContent = 'Copy failed';
-    } finally { setTimeout(() => (els.copy.textContent = label), 1600); }
+      setButtonFeedback(els.copy, 'Copy failed');
+    } finally { setTimeout(() => resetButtonLabel(els.copy, label), 1600); }
   });
 }
 
@@ -819,25 +822,58 @@ function downloadPng() {
 
 /** Transient label with an optional SVG check mark (not a text glyph). Presentation only. */
 const CHECK_ICON = '<svg class="btn-check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 4.5" /></svg>';
+const CHECK_PATH = '<path d="M3 8.5l3.2 3.2L13 4.5" />';
+/** Icon buttons keep a `.btn-glyph` + `.btn-label`; the label text is the only thing that changes. */
+function setButtonLabel(button, text) {
+  const label = button.querySelector('.btn-label');
+  if (label) label.textContent = text;
+  else button.textContent = text;
+}
+function restoreButtonGlyph(button) {
+  const glyph = button.querySelector('.btn-glyph');
+  if (!glyph || glyph.dataset.rest === undefined) return;
+  glyph.innerHTML = glyph.dataset.rest;
+  delete glyph.dataset.rest;
+  glyph.classList.remove('btn-check');
+}
+/** Back to the resting label AND the resting icon. */
+function resetButtonLabel(button, text) {
+  setButtonLabel(button, text);
+  restoreButtonGlyph(button);
+}
+/**
+ * On an icon button a success check REPLACES the leading icon (same 14px box);
+ * failures and busy labels keep the resting icon. Buttons without a glyph keep
+ * the old trailing mark.
+ */
 function setButtonFeedback(button, text, { check = false } = {}) {
-  button.textContent = text;
-  if (check) button.insertAdjacentHTML('beforeend', CHECK_ICON);
+  setButtonLabel(button, text);
+  const glyph = button.querySelector('.btn-glyph');
+  if (!glyph) {
+    if (check) button.insertAdjacentHTML('beforeend', CHECK_ICON);
+    return;
+  }
+  if (check) {
+    if (glyph.dataset.rest === undefined) glyph.dataset.rest = glyph.innerHTML;
+    glyph.innerHTML = CHECK_PATH;
+    glyph.classList.add('btn-check');
+  } else restoreButtonGlyph(button);
 }
 
 /** View-only busy label; the trigger re-enables on settle (never persisted). */
 function setExportBusy(busy) {
   exportBusy = Boolean(busy);
   els.export.disabled = exportBusy;
-  if (exportBusy) els.export.textContent = 'Exporting…';
+  if (exportBusy) setButtonFeedback(els.export, 'Exporting…');
 }
 
 /** Brief settled feedback mirroring the Copy control's transient style. */
 function flashExportResult(ok) {
   const run = exportRunId;
   if (ok) setButtonFeedback(els.export, 'Exported', { check: true });
-  else els.export.textContent = 'Export failed';
+  else setButtonFeedback(els.export, 'Export failed');
   setTimeout(() => {
-    if (run === exportRunId && !exportBusy) els.export.textContent = 'Export';
+    if (run === exportRunId && !exportBusy) resetButtonLabel(els.export, 'Export');
   }, 1600);
 }
 
@@ -890,7 +926,7 @@ async function downloadJpeg(preset) {
     if (run === exportRunId) {
       exportBusy = false;
       els.export.disabled = false;
-      if (els.export.textContent === 'Exporting…') els.export.textContent = 'Export';
+      if (els.export.textContent === 'Exporting…') resetButtonLabel(els.export, 'Export');
     }
   }
 }

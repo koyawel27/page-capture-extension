@@ -1,6 +1,192 @@
 # HANDOFF
 
-## Current status (2026-11-13): Workbench functionality accepted; visual polish requested
+## Current status (2026-11-15): Hybrid finish direction owner-accepted for local checkpoint
+
+Built on `0f204e9` plus the accepted finish polish. The owner confirmed
+hands-on testing and authorized a local checkpoint on 2026-11-15.
+Release readiness is not established; no push is authorized. Decisions:
+DECISIONS.md D066 (selection) and D067 (implementation choices). Spec, matched
+screenshots and logs: `design/hybrid-integration/` (`SPEC.md`,
+`guides/PAIRS.md`, `editor/PAIRS.md`, each folder's `VERIFICATION.md` and
+`measurements.txt`).
+
+**(a) Source implemented (working tree only).**
+Guides: `src/guide/guide.css` (rewritten; print block kept verbatim),
+`guide-chrome.js`, `views/workspace.js`, `views/my-guides.js`,
+`views/preview.js`; `src/shared/tokens.css` (additive serif, faint and
+soft-line tokens). Editor: `src/preview/preview.html`, `preview.css`,
+`preview.js`, `editor-overview.css` (caption type only). Tests:
+`tools/e2e/runner.js`. Not touched: popup HTML/JS, overview scripts, flatten,
+export, document, geometry, history, Guide storage, manifest, background,
+content.
+- Guide Workspace (A): rail on the page stone and one paper sheet with an
+  868 px column; serif guide title 32 px and step title 23 px; fields plain
+  at rest with hover wash and focus ring; screenshot directly on the paper;
+  no step card or mat; selected step by surface, border and weight.
+- Edit / Preview (B): boxed switch with pencil and eye icons, identical
+  position in Workspace and Preview. Back control (B): chevron "Guides"
+  button, accessible name and tooltip still "Back to My Guides".
+- My Guides (B): cover grid without card boxes; cover and title are separate
+  links through the existing navigation; per-guide menu button with Open and
+  Delete; Delete arms the existing inline confirmation in that tile.
+- Editor (A): labelled rail (brass active tile, shortcut letters on rail
+  hover or focus), quiet options strip (neutral selected segment, borderless
+  chips), clustered zoom and history in a 48 px bar.
+- Add to Guide, Copy, Export (B): icon and label, in that order in the DOM
+  and on screen; ids, names, handlers and Export anchoring unchanged.
+- Kept as before because not selected: narrow Steps toggle, popup, autosave
+  status position, visible Delete guide, labels and casing, grips at rest.
+
+**(b) Agent verification (headless Edge 157, Windows 11, DPR 1; both workers
+`claude-sonnet-5-5`; the lead reviewed diffs and renders and checked E2E logs
+and scenario counts, and did not re-run).**
+- Unit, relevant files only: Guide and popup-entry 103/103; editor keyboard
+  and overview files 73/73. The full unit suite was not run.
+- E2E, names and counts confirmed: editor filters `menus` 4/4, `workbench`
+  2/2, `responsive` 1/1, `export-ui` 2/2, `editor-shortcuts` 4/4,
+  `style-controls` 1/1, `multi-select` 1/1, `text` 5/5, `privacy` 3/3,
+  `saved-step-edit` 4/4, `guide-steps` 3/3, `overview` 3/3; Guide filters
+  `guides-ui` 8/8 (includes the new `guides-ui library menu`),
+  `guide-step-management` 3/3, `guide-preview` 9/9, `conflict` 3/3.
+- Three failures were found and fixed in source, with no assertion weakened:
+  the editor stylesheet had lost its only reduced-motion block; an
+  outside-click close of the My Guides menu left focus on a hidden item; and
+  visually hidden live regions made the Workspace page scroll by 58 px.
+- Run order: eight editor filters (`editor-shortcuts`, `style-controls`,
+  `multi-select`, `text`, `privacy`, `saved-step-edit`, `guide-steps`,
+  `overview`) passed before the reduced-motion fix and before the two Guide
+  fixes and were not repeated. The Guide filters were repeated after the
+  Guide fixes. The full inventory (87 scenarios) was not run.
+- Measured: Steps rail delta 0 px on tall-to-short switches at 1366x768 and
+  1024x768, rapid five-row run 5/5; switch rect identical in Workspace and
+  Preview at 1366, 1024 and 420; editor stage delta 0 px across option,
+  selection, multi-select, Crop and menu changes; Fit unchanged (24% tall,
+  90% short); Export anchoring held at 1366/560/420 and while resizing;
+  toolbar shift during Copied / Exported now 0 px (measured 14.8 and 16.3 px
+  before, not the 2.3 px recorded earlier); print PDFs identical before and
+  after in light and dark; no overflow or clipped control in the scans;
+  introduced text at least 4.5:1 and rings at least 3:1; overview placeholder
+  still shown in the same task as a Redact commit, no transition on overview
+  elements.
+- Forced or stubbed: editor renders use a stubbed capture; guide-mode,
+  saved-Step and chooser renders are partly forced; delete confirmations,
+  corrupt records and the empty library were script-driven; the Preview
+  loading render is script-slowed; dark and reduced motion are emulated.
+
+**Not verified:** real headed Chrome with the extension loaded, the toolbar
+popup, DPR above 1, GPU canvas, touch, a screen reader, other operating
+systems' serif fallbacks, windows 1900 px and wider, drag-reorder visuals,
+export hashes (no export module changed; not re-hashed).
+
+**(c) Owner acceptance: PASS (2026-11-15).** The owner said, "I tested it
+already too and it's working," and explicitly requested the checkpoint.
+The exact device/browser and individual cases exercised were not specified;
+the verification limits above remain recorded.
+
+Owner feedback (2026-11-15): the owner accepted keeping the flatter My Guides
+frame without B's rounded inset panel before the broader acceptance above.
+Checkpoint scope: finish polish and hybrid source, associated tests, records
+and text evidence. Prototypes, image/PDF evidence and owner prompts are
+preserved outside the commit. No tests were re-run for this checkpoint;
+whitespace and owner prompt hashes were checked.
+
+## Historical record (2026-11-14): Hybrid finish direction selected (D066)
+
+The owner selected a hybrid of the prototypes in `design/finish-directions/`:
+- Overall preference: B (Bench), with the specific component choices below.
+- Guide Workspace: A (Page), with B's boxed, icon-labelled Edit / Preview
+  switch and B's back-arrow Guides control instead of A's breadcrumb.
+- My Guides: B's cover grid, not A's list.
+- Screenshot editor: A, including its labelled tool rail and quieter options,
+  with B's icon-and-label Add to Guide, Copy and Export buttons in the top bar.
+
+This is the next integration target (DECISIONS.md D066), not an implemented
+or runtime-accepted hybrid. Unspecified prototype surfaces and interaction
+proposals are not automatically selected. The warm palette and existing
+functional safeguards remain the baseline. No application source changed
+while recording this choice; no new checkpoint or push is authorized.
+
+The owner also accepted the preceding finish polish in chat ("Yeah they look
+fine bro"). It remains uncommitted on top of `0f204e9`; the broader request for
+a more finished visual direction does not revoke acceptance of those fixes.
+
+## Previous implementation (2026-11-13): Workbench finish polish; subsequently owner-accepted
+
+Built on checkpoint `0f204e9` (accepted Workbench integration and review
+fixes). Uncommitted. Owner-accepted in chat; release readiness is not
+established, and no push is authorized.
+Decision: DECISIONS.md D065. Evidence: `design/workbench-polish/`
+(`VERIFICATION.md`, `measurements.txt`, 35 before/after pairs, logs).
+
+**(a) Source implemented (working tree only).** `src/shared/tokens.css` (one
+additive token, `--tall-radius-small: 6px`), `src/guide/guide.css`,
+`src/guide/guide.js`, `src/guide/views/preview.js`, `src/guide/guide-ui.js`
+(pure helper `previewShotSize`), `src/preview/preview.css`,
+`src/popup/popup.css`, `tests/unit/guide-ui.test.js`, `tools/e2e/runner.js`.
+Not touched: editor scripts and HTML, the overview files, flatten, export,
+document, geometry, history, Guide storage, manifest, background, content.
+- Corners: one radius set by element size (6 small controls and nested
+  items, 8 buttons/inputs/title fields, 10 menus/popovers/notices/segmented
+  switches, 12 cards); stray 7 and 9 px literals removed in editor, popup and
+  Guides. Captured pixels, annotations, crop handles, thumbnails, step and
+  Preview images and the overview are unchanged.
+- Borders: resting hairlines were left as they were (judged already light);
+  only the selected Step border and the title focus treatment changed.
+- Guide and Step titles: rounded 8 px fields with a faint wash. Pointer focus
+  shows wash plus a darker underline and no ring; keyboard and programmatic
+  focus add a 2 px rounded ring in the muted text colour (5.07 to 7.78:1
+  against page, paper and wash in light and dark; it was a near-black
+  rectangle at 13 to 16:1). The Guide title text sits about 8 px further
+  right, aligned with the description. `data-focus-mode` logic is unchanged.
+- Selected Step: the inset brass stripe is removed; the row is marked by a
+  paper surface, a soft border and a 600-weight title. Row box identical
+  selected or not; `aria-current` unchanged.
+- Edit / Preview: Workspace and Preview bars share one grid, so the switch
+  no longer moves between views (420 px: was +117.3 / -43.5 px, now 0 / 0).
+  Incoming view content fades in by opacity only over 120 ms after it is
+  built and focused; no fade-out, no delay, none under reduced motion, in a
+  hidden tab or in print; removed on animation end, cancel, visibility
+  change or a 400 ms timer. Preview mounts its title at once, reserves each
+  image slot's saved aspect ratio with "Rendering…" text, sets `aria-busy`
+  on the document until settled, and a disposed Preview no longer writes
+  status, datasets or Print state. Print gating, autosave flush, conflict
+  guards, dispose order and history code were not edited.
+
+**(b) Agent verification (headless Edge 157, Windows 11, DPR 1; worker
+`claude-sonnet-5-5`; the lead reviewed the diff and renders and did not
+re-run).** Unit, three groups only (Guide files, popup entry, editor
+keyboard): 130/130. E2E, names confirmed first: `guide-preview` 9/9 (8
+existing plus the new `guide-preview polish` scenario), `guides-ui` 7/7,
+`guide-step-management` 3/3, `workbench` 2/2, `menus` 4/4. Run order:
+`guides-ui`, `workbench` and `menus` ran before two late CSS-only changes
+(the reduced-motion selector fix and the ring colour) and were not re-run;
+`guide-preview` ran after the first, `guide-step-management` after both.
+Measured: Steps rail delta 0 px on a tall-to-short switch at 1366 and 1024;
+editor stage delta 0 px across 14 option, menu, palette and crop states;
+print PDFs 6 pages and identical bytes before and after in light and dark;
+no overflow at 1366/560/420 on the five surfaces; fade computed `none` under
+reduced-motion emulation.
+
+**Not run:** full unit suite, full E2E inventory, `saved-step-edit`,
+`overview`, `responsive`, `privacy`, export-hash matrix (no file they depend
+on changed, by the worker's reasoning; unproven by execution).
+
+**Limitations.** A burst of Edit/Preview clicks is one navigation (first
+click wins), as before. The fade was observed only in a visible headless
+page and is skipped in the hidden E2E page by design. The Workspace step
+list still builds after the view shows. The Preview loading screenshot is
+script-slowed; editor screenshots boot on a stubbed capture; some editor
+focus shots are script-forced after a real Tab. The new scenario was not
+run against the old code. The popup active-guide block and chip keep their
+brass stripe (out of the stated scope). `popup.css` is LF in the working
+copy and Git will convert it to CRLF. Not verified: real headed Chrome, the
+loaded toolbar popup, DPR above 1, touch, a screen reader.
+
+**(c) Owner acceptance: accepted in chat; recorded 2026-11-14.** The owner
+reported that the finish polish looks fine. This does not establish additional
+test coverage or verification of every environment listed above.
+
+## Historical record (2026-11-13): Workbench functionality accepted and checkpointed as `0f204e9`; visual polish requested
 
 Built on the uncommitted Workbench integration below (base `3fa5ef3`).
 Owner accepted working functionality and authorized a local Git checkpoint

@@ -64,6 +64,7 @@
   /* ---- Radius scale (intended future vocabulary) ----
      Legacy/outlier values (7px pc-sm, 9px editor menus, 6px/4px/2-3px
      smalls, 50% dots) are inventoried, NOT folded in — see A5.1F report. */
+  --tall-radius-small: 6px; /* small controls, segments, chips (finish polish) */
   --tall-radius-control: 8px; /* buttons, inputs */
   --tall-radius-surface: 10px; /* cards, default surface */
   --tall-radius-card: 12px; /* large cards, document shells */
@@ -189,6 +190,12 @@
   --tall-wb-notice-text: #594207;
   --tall-wb-danger: #a83220;
   --tall-wb-danger-bg: #fbe9e4;
+  /* Hybrid finish (D066, additive): quiet text that still reaches 4.5:1 on
+     paper/page, a softer hairline for document separators, and the faint
+     text on chrome. */
+  --tall-wb-text-faint: #6a6257;
+  --tall-wb-line-soft: #e4dccd;
+  --tall-wb-on-ink-faint: #8d8477;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -206,5 +213,14 @@
     --tall-wb-notice-text: #efd591;
     --tall-wb-danger: #ff9a86;
     --tall-wb-danger-bg: #3a221e;
+    --tall-wb-text-faint: #9c9285;
+    --tall-wb-line-soft: #2f2a25;
   }
+}
+
+/* Document typography for the Guide pages (hybrid finish, D066). Serif speaks
+   for the guide's own words, sans for the tool. System fonts only. */
+:root {
+  --tall-font-serif-display: "Sitka Heading", "Sitka Display", "Iowan Old Style", "Charter", "Cambria", Georgia, serif;
+  --tall-font-serif: "Sitka Text", "Iowan Old Style", "Charter", "Cambria", Georgia, serif;
 }

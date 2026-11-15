@@ -1,0 +1,83 @@
+[e2e] starting fixture server...
+[e2e] fixtures at http://127.0.0.1:51849/fixture/
+
+[e2e] === suite === building test extension...
+[e2e] launching C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe (headless)...
+[e2e] DevTools on port 51850
+[e2e] extension loaded: kcikcpfdhddbamhccpodkcehjdjmoblf
+[e2e] 0.0s  START guide-steps workspace
+[e2e] runner keepalive attached (background throttling disabled, active state re-asserted every 10s)
+[e2e] suite: runner open; waiting for report (up to 7 min)...
+[e2e] 3.1s  #1  PASS  guide-steps: real steps render privacy-safe, selection/URL canonical, covers, reconciliation
+[e2e] 3.1s  START guide-first save as step
+[e2e] 4.1s  fixture: opening
+[e2e] 5.9s  fixture: opened
+[e2e] 6.0s  capture: sending CAPTURE_START
+[e2e] 6.0s  capture: ack received
+[e2e] 11.9s  fixture: opening
+[e2e] 13.0s  fixture: opened
+[e2e] 13.1s  capture: sending CAPTURE_START
+[e2e] 13.2s  capture: ack received
+[e2e] 14.9s  fixture: opening
+[e2e] 15.9s  heartbeat
+[e2e] 15.9s  fixture: opened
+[e2e] 16.0s  capture: sending CAPTURE_START
+[e2e] 16.0s  capture: ack received
+[e2e] 17.9s  cleanup enter
+[e2e] 18.0s  cleanup done
+[e2e] 18.0s  #2  PASS  guide-first: Capture Next Step, editor Save as Step, persistence, workspace return
+[e2e] 18.0s  START guide-first capture-first add to guide
+[e2e] 18.9s  fixture: opening
+[e2e] 19.9s  fixture: opened
+[e2e] 19.9s  capture: sending CAPTURE_START
+[e2e] 19.9s  capture: ack received
+[e2e] 26.9s  fixture: opening
+[e2e] 27.9s  fixture: opened
+[e2e] 28.0s  capture: sending CAPTURE_START
+[e2e] 28.0s  capture: ack received
+[e2e] 30.9s  heartbeat
+[e2e] 31.9s  fixture: opening
+[e2e] 32.9s  fixture: opened
+[e2e] 33.0s  capture: sending CAPTURE_START
+[e2e] 33.0s  capture: ack received
+[e2e] 36.9s  fixture: opening
+[e2e] 38.9s  fixture: opened
+[e2e] 39.0s  capture: sending CAPTURE_START
+[e2e] 39.0s  capture: ack received
+[e2e] 42.9s  fixture: opening
+[e2e] 44.9s  fixture: opened
+[e2e] 45.0s  capture: sending CAPTURE_START
+[e2e] 45.0s  capture: ack received
+[e2e] 45.9s  heartbeat
+[e2e] 46.9s  fixture: opening
+[e2e] 47.9s  fixture: opened
+[e2e] 48.0s  capture: sending CAPTURE_START
+[e2e] 48.0s  capture: ack received
+[e2e] 50.9s  cleanup enter
+[e2e] 51.0s  cleanup done
+[e2e] 51.1s  #3  PASS  guide-first: capture-first Add to Guide (existing, preservation, new, cancel, failure)
+[e2e] suite: 3 passed, 0 failed
+
+=== E2E RESULTS ===
+PASS  guide-steps: real steps render privacy-safe, selection/URL canonical, covers, reconciliation
+PASS  guide-first: Capture Next Step, editor Save as Step, persistence, workspace return
+PASS  guide-first: capture-first Add to Guide (existing, preservation, new, cancel, failure)
+
+3 passed, 0 failed in 1 part(s) (Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36 Edg/157.0.0.0)
+
+--- runner log ---
+runner starting; base = http://127.0.0.1:51849/fixture/ focus = guide-steps part = -
+PASS guide-steps: real steps render privacy-safe, selection/URL canonical, covers, reconciliation
+tabs: 688759016  | 688759018 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 688759020*http://127.0.0.1:51849/fixture/short.html
+tabs: 688759016  | 688759018 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 688759020 http://127.0.0.1:51849/fixture/short.html | 688759021 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 688759022 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 688759023*http://127.0.0.1:51849/fixture/short.html
+tabs: 688759016  | 688759018 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 688759020 http://127.0.0.1:51849/fixture/short.html | 688759023 http://127.0.0.1:51849/fixture/short.html | 688759026 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 688759027 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 688759028*http://127.0.0.1:51849/fixture/short.html
+PASS guide-first: Capture Next Step, editor Save as Step, persistence, workspace return
+tabs: 688759016  | 688759018 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 688759020 http://127.0.0.1:51849/fixture/short.html | 688759023 http://127.0.0.1:51849/fixture/short.html | 688759034*http://127.0.0.1:51849/fixture/short.html
+tabs: 688759016  | 688759018 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 688759020 http://127.0.0.1:51849/fixture/short.html | 688759023 http://127.0.0.1:51849/fixture/short.html | 688759034 http://127.0.0.1:51849/fixture/short.html | 688759035 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 688759036 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 688759037*http://127.0.0.1:51849/fixture/short.html
+tabs: 688759016  | 688759018 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 688759020 http://127.0.0.1:51849/fixture/short.html | 688759023 http://127.0.0.1:51849/fixture/short.html | 688759034 http://127.0.0.1:51849/fixture/short.html | 688759037 http://127.0.0.1:51849/fixture/short.html | 688759040 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 688759041 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 688759042*http://127.0.0.1:51849/fixture/short.html
+tabs: 688759016  | 688759018 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 688759020 http://127.0.0.1:51849/fixture/short.html | 688759023 http://127.0.0.1:51849/fixture/short.html | 688759034 http://127.0.0.1:51849/fixture/short.html | 688759037 http://127.0.0.1:51849/fixture/short.html | 688759042 http://127.0.0.1:51849/fixture/short.html | 688759045 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 688759046 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 688759047*
+tabs: 688759016  | 688759018 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 688759020 http://127.0.0.1:51849/fixture/short.html | 688759023 http://127.0.0.1:51849/fixture/short.html | 688759034 http://127.0.0.1:51849/fixture/short.html | 688759037 http://127.0.0.1:51849/fixture/short.html | 688759042 http://127.0.0.1:51849/fixture/short.html | 688759047 http://127.0.0.1:51849/fixture/short.html | 688759050 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 688759051 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 688759052*
+tabs: 688759016  | 688759018 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 688759020 http://127.0.0.1:51849/fixture/short.html | 688759023 http://127.0.0.1:51849/fixture/short.html | 688759034 http://127.0.0.1:51849/fixture/short.html | 688759037 http://127.0.0.1:51849/fixture/short.html | 688759042 http://127.0.0.1:51849/fixture/short.html | 688759047 http://127.0.0.1:51849/fixture/short.html | 688759052 http://127.0.0.1:51849/fixture/short.html | 688759055 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 688759056*http://127.0.0.1:51849/fixture/short.html
+PASS guide-first: capture-first Add to Guide (existing, preservation, new, cancel, failure)
+SUMMARY 3 passed, 0 failed
+EXIT 0

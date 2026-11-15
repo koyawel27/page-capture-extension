@@ -24,6 +24,7 @@ import {
   pointerReorderExceeded,
   previewPrintAvailability,
   previewShotFailureText,
+  previewShotSize,
   previewStepHeading,
   reconcileGuideSteps,
   resolveDeleteSelection,
@@ -543,6 +544,17 @@ test('previewStepHeading never uses the workspace untitled fallback', () => {
   assert.equal(previewStepHeading(3, '   '), 'Step 3');
   assert.equal(previewStepHeading(4, null), 'Step 4');
   assert.equal(previewStepHeading(5, '  Padded  '), 'Step 5 — Padded');
+});
+
+test('previewShotSize reads the crop, else the image, and rejects anything unusual', () => {
+  assert.deepEqual(previewShotSize({ imageWidth: 1280, imageHeight: 900, cropRect: null }), { width: 1280, height: 900 });
+  assert.deepEqual(previewShotSize({ imageWidth: 1280, imageHeight: 900, cropRect: { x: 10, y: 20, width: 400, height: 300 } }), { width: 400, height: 300 });
+  assert.equal(previewShotSize(null), null);
+  assert.equal(previewShotSize('x'), null);
+  assert.equal(previewShotSize({ imageWidth: 0, imageHeight: 10 }), null);
+  assert.equal(previewShotSize({ imageWidth: 10.5, imageHeight: 10 }), null);
+  assert.equal(previewShotSize({ imageWidth: 100001, imageHeight: 10 }), null);
+  assert.equal(previewShotSize({ imageWidth: 100, imageHeight: 100, cropRect: { width: -1, height: 5 } }), null);
 });
 
 test('buildPreviewModel follows stepOrder with stable numbering and omission', () => {

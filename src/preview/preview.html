@@ -16,23 +16,37 @@
       </div>
 
       <div class="toolbar-group zoom">
-        <button id="zoom-out" class="btn icon-btn" title="Zoom out (Ctrl −)" aria-label="Zoom out"><svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 8h7" /></svg></button>
+        <button id="zoom-out" class="btn icon-btn btn-bar" title="Zoom out (Ctrl −)" aria-label="Zoom out"><svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 8h7" /></svg></button>
         <span id="zoom-level" class="zoom-level">100%</span>
-        <button id="zoom-in" class="btn icon-btn" title="Zoom in (Ctrl +)" aria-label="Zoom in"><svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4.5v7M4.5 8h7" /></svg></button>
-        <button id="zoom-fit" class="btn" title="Fit to screen (0)">Fit</button>
-        <button id="zoom-full" class="btn" title="Actual size (1)">100%</button>
+        <button id="zoom-in" class="btn icon-btn btn-bar" title="Zoom in (Ctrl +)" aria-label="Zoom in"><svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4.5v7M4.5 8h7" /></svg></button>
+        <button id="zoom-fit" class="btn btn-bar" title="Fit to screen (0)">Fit</button>
+        <button id="zoom-full" class="btn btn-bar" title="Actual size (1)">100%</button>
       </div>
 
       <div class="toolbar-group doc-actions" aria-label="Document actions">
-        <button id="btn-undo" class="btn icon-btn" title="Undo (Ctrl+Z)" aria-label="Undo" disabled><svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3 2.5 6l3 3" /><path d="M2.5 6h6.2a3.3 3.3 0 0 1 0 6.6H5.5" /></svg></button>
-        <button id="btn-redo" class="btn icon-btn" title="Redo (Ctrl+Shift+Z or Ctrl+Y)" aria-label="Redo" disabled><svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 3l3 3-3 3" /><path d="M13.5 6H7.3a3.3 3.3 0 0 0 0 6.6h3.2" /></svg></button>
+        <button id="btn-undo" class="btn icon-btn btn-bar" title="Undo (Ctrl+Z)" aria-label="Undo" disabled><svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3 2.5 6l3 3" /><path d="M2.5 6h6.2a3.3 3.3 0 0 1 0 6.6H5.5" /></svg></button>
+        <button id="btn-redo" class="btn icon-btn btn-bar" title="Redo (Ctrl+Shift+Z or Ctrl+Y)" aria-label="Redo" disabled><svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 3l3 3-3 3" /><path d="M13.5 6H7.3a3.3 3.3 0 0 0 0 6.6h3.2" /></svg></button>
       </div>
 
       <div class="toolbar-secondary">
+        <div id="guide-controls" class="toolbar-group guide-controls" aria-label="Guide actions" hidden>
+          <span id="guide-status" class="guide-status" role="status" hidden></span>
+          <button id="btn-save-step" class="btn btn-primary btn-bar" hidden>Save as Step</button>
+          <span class="guide-anchor-wrap">
+            <button id="btn-add-to-guide" class="btn btn-bar btn-bar-line" hidden><svg class="btn-glyph" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M3 3.2h4a1.5 1.5 0 011.5 1.5v8.6A1.5 1.5 0 007 12.3H3ZM13 3.2H9.5A1.5 1.5 0 008 4.7" /><path d="M8.5 13.3A1.5 1.5 0 0110 12.3h3V3.2" /></svg><span class="btn-label">Add to Guide</span></button>
+            <div id="guide-chooser" class="guide-chooser" role="dialog" aria-label="Add to Guide" hidden></div>
+          </span>
+        </div>
+
+        <div id="step-edit-controls" class="toolbar-group step-edit-controls" aria-label="Saved step actions" data-dirty="false" hidden>
+          <button id="btn-save-step-edit" class="btn btn-primary btn-bar" title="Save screenshot changes to this step" disabled>Save Step</button>
+          <button id="btn-cancel-step-edit" class="btn btn-bar btn-bar-line" title="Cancel editing this saved step">Cancel</button>
+        </div>
+
         <div class="toolbar-group export">
-          <button id="btn-copy" class="btn">Copy</button>
+          <button id="btn-copy" class="btn btn-bar btn-bar-line"><svg class="btn-glyph" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="5.5" y="5.5" width="8" height="8" rx="1.2" /><path d="M3.5 10.5h-1v-8h8v1" /></svg><span class="btn-label">Copy</span></button>
           <span class="export-anchor-wrap">
-            <button id="btn-export" class="btn btn-primary" title="Export image" aria-haspopup="menu" aria-expanded="false" aria-controls="export-menu" aria-label="Export">Export</button>
+            <button id="btn-export" class="btn btn-primary btn-bar" title="Export image" aria-haspopup="menu" aria-expanded="false" aria-controls="export-menu" aria-label="Export"><svg class="btn-glyph" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 2.5v7.5M4.8 7.2L8 10.4l3.2-3.2M3 13.5h10" /></svg><span class="btn-label">Export</span></button>
             <div id="export-menu" class="export-menu" role="menu" aria-label="Export image" hidden>
               <button id="btn-export-png" class="btn" role="menuitem">PNG — Lossless</button>
               <div class="export-separator" role="separator"></div>
@@ -41,20 +55,6 @@
               <button id="btn-export-jpeg-compact" class="btn" role="menuitem">JPEG — Compact (60%)</button>
             </div>
           </span>
-        </div>
-
-        <div id="guide-controls" class="toolbar-group guide-controls" aria-label="Guide actions" hidden>
-          <span id="guide-status" class="guide-status" role="status" hidden></span>
-          <button id="btn-save-step" class="btn btn-primary" hidden>Save as Step</button>
-          <span class="guide-anchor-wrap">
-            <button id="btn-add-to-guide" class="btn" hidden>Add to Guide</button>
-            <div id="guide-chooser" class="guide-chooser" role="dialog" aria-label="Add to Guide" hidden></div>
-          </span>
-        </div>
-
-        <div id="step-edit-controls" class="toolbar-group step-edit-controls" aria-label="Saved step actions" data-dirty="false" hidden>
-          <button id="btn-save-step-edit" class="btn btn-primary" title="Save screenshot changes to this step" disabled>Save Step</button>
-          <button id="btn-cancel-step-edit" class="btn" title="Cancel editing this saved step">Cancel</button>
         </div>
       </div>
     </header>

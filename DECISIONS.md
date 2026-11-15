@@ -921,3 +921,75 @@ Append-only; never edit or delete an entry (supersede with a new entry instead).
   left stripe, and smoother Edit / Preview switching. This is functional
   acceptance, not proof that every checklist case or environment was tested,
   and does not establish release readiness. See HANDOFF.md.
+
+- **D065 — Finish Polish: One Radius Set, Quiet Selected Step, Settled
+  Edit/Preview.** Implemented 2026-11-13 on `0f204e9` (owner acceptance
+  pending). (1) Application chrome uses one radius set by element size:
+  6 px small controls and nested items (`--tall-radius-small`, additive),
+  8 px buttons, inputs and title fields, 10 px menus, popovers, notices and
+  segmented switches, 12 px cards; nested radius is the outer radius minus
+  the padding. Captured pixels, annotations, crop geometry, thumbnails,
+  step and Preview images and exports are never rounded, clipped or tinted.
+  (2) Editable Guide and Step titles: pointer focus is a wash plus
+  underline with no ring; keyboard and programmatic focus add a 2 px
+  rounded ring in the muted text colour (at least 5:1 in light and dark).
+  This softens, and does not remove, the accessibility-safe default from
+  KNOWN_ISSUES item 21. (3) The selected Step is marked by surface, soft
+  border and title weight; the brass leading stripe is retired for Step
+  rows. (4) Guide views enter with an opacity-only 120 ms fade applied after
+  the view is built and focused; never a fade-out, a delay or a minimum
+  spinner time; none under reduced motion, in hidden tabs or in print. The
+  overview stylesheet stays free of any transition or fade (D064).
+  (5) Preview shows its title at once, reserves saved image aspect ratios,
+  marks the document `aria-busy` until settled, and a disposed Preview
+  writes nothing. Navigation guards, autosave flushing, print gating and
+  router serialization (first click of a burst wins) are unchanged.
+
+  Owner status update (recorded 2026-11-14): the owner accepted this finish
+  polish in chat. It remains uncommitted; no new runtime checks were implied
+  by that acceptance.
+
+- **D066 — Owner-Selected Hybrid Finish Direction.** Selected 2026-11-14
+  from `design/finish-directions/`; integration is pending. The owner prefers
+  B (Bench) overall, with these explicit component choices: (1) A's Guide
+  Workspace, using B's boxed Edit / Preview switch with icons and B's
+  back-arrow Guides control instead of A's breadcrumb; (2) B's My Guides
+  cover grid rather than A's list; (3) A's screenshot editor, including its
+  labelled tools and quieter options, with B's icon-and-label Add to Guide,
+  Copy and Export controls in the top bar. The supplied cropped screenshots
+  clarify the selected controls. Keep Warm Charcoal / Ivory / Brass and the
+  accepted functional contracts. Unspecified prototype surfaces and proposed
+  interactions are not automatically approved by this selection. This records
+  a design choice, not an implemented hybrid, owner runtime acceptance of
+  that hybrid, release readiness, or permission to commit or push.
+
+- **D067 — Hybrid Finish Implemented: Lead Interpretation Of D066.**
+  Implemented 2026-11-15 (uncommitted; owner acceptance pending). Choices
+  made where D066 was silent, each open to owner reversal: (1) One 48 px
+  charcoal bar for every Guide view; My Guides does not take B's rounded
+  inset shell, so the frame matches the A Workspace. (2) Not selected and
+  therefore unchanged: narrow Steps toggle, popup, autosave status position,
+  visible Delete guide with inline confirmation, existing labels and casing,
+  reorder grips visible at rest. (3) Guide Preview takes A's document
+  typography on screen only; print rules are untouched and print output is
+  identical. (4) Guide and Step titles become multi-line text areas so long
+  titles wrap. (5) Steps rail stability is provided by independently
+  scrolling rail and sheet columns, replacing the sticky rail and viewport
+  floor. (6) My Guides: cover and title are separate links; Delete lives in
+  a per-guide menu and reuses the existing inline confirmation. (7) Editor:
+  rail and strip keep their sizes (0 px capture movement and Fit unchanged);
+  the top bar is 48 px; Add to Guide precedes Copy and Export in the DOM;
+  Copy and Export reserve width so feedback labels move nothing; selected
+  subtype segments are neutral, brass stays for the active tool and the
+  primary action. (8) The overview's concealment code is untouched; only its
+  caption typography changed, with no transition or fade (D064).
+
+  Owner feedback (2026-11-15): keeping the flatter My Guides frame without B's
+  rounded inset shell is accepted. Other implementation acceptance and runtime
+  coverage remain as recorded in HANDOFF.md.
+
+  Owner acceptance update (2026-11-15): the owner confirmed hands-on testing
+  with working results and explicitly authorized a local checkpoint of the
+  finish polish and hybrid integration. Browser/device and individual test
+  cases were not specified; existing verification gaps remain. No push or
+  release is authorized.

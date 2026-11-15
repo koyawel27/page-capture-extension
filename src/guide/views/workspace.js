@@ -5,7 +5,7 @@
 
 import { createAutosaveCoordinator } from '../autosave.js';
 import { buildMyGuidesUrl, buildPreviewUrl, buildStepEditorUrl, buildWorkspaceUrl } from '../guide-nav.js';
-import { brandMark, currentViewItem, icon, setButtonContent, viewSwitch } from '../guide-chrome.js';
+import { backToGuidesButton, brandMark, currentViewItem, icon, setButtonContent, viewSwitch } from '../guide-chrome.js';
 import { flattenEditorDocument } from '../../preview/editor-flatten.js';
 import { parseEditorDocument } from '../../preview/editor-document-io.js';
 import {
@@ -64,26 +64,42 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
 
   // ---- Header controls ----------------------------------------------------
 
-  const backButton = el('button', {
-    class: 'btn btn-quiet',
-    type: 'button',
-    text: 'Back to My Guides',
-    onclick: () => navigate(buildMyGuidesUrl()),
-  });
-  backButton.prepend(icon('arrow-left'));
-  const titleInput = el('input', {
-    type: 'text',
+  // Back-arrow "Guides" button (hybrid finish): the visible text is short,
+  // the accessible name and tooltip stay "Back to My Guides"; same
+  // navigate() path as before.
+  const backButton = backToGuidesButton(() => navigate(buildMyGuidesUrl()));
+  // The two document titles wrap instead of truncating, so they are
+  // single-paragraph textareas (field-sizing: content) rather than one-line
+  // inputs: same ids, aria-labels, maxlength, input events and autosave.
+  // Line breaks never enter a title (Enter is swallowed; pasted breaks
+  // become spaces). Registered before the autosave listeners so the value
+  // they read is already clean.
+  function singleParagraph(field) {
+    field.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') event.preventDefault();
+    });
+    field.addEventListener('input', () => {
+      if (!/[\r\n]/.test(field.value)) return;
+      const caret = field.selectionStart;
+      field.value = field.value.replace(/[\r\n]+/g, ' ');
+      try { field.setSelectionRange(caret, caret); } catch { /* not selectable */ }
+    });
+    return field;
+  }
+  const titleInput = singleParagraph(el('textarea', {
     id: 'workspace-guide-title',
     maxlength: '200',
     autocomplete: 'off',
-    value: guide.title,
+    rows: '1',
+    placeholder: 'Guide title',
     'aria-label': 'Guide title',
-  });
+  }));
+  titleInput.value = guide.title;
   const descriptionInput = el('textarea', {
     id: 'workspace-guide-description',
     maxlength: '10000',
     'aria-label': 'Guide description',
-    rows: '3',
+    rows: '1',
     placeholder: 'What is this guide for? (optional)',
   });
   descriptionInput.value = guide.description;
@@ -103,6 +119,7 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
     input.addEventListener('blur', () => { delete input.dataset.focusMode; });
   }
   bindTitleFocusMode(titleInput);
+  bindTitleFocusMode(descriptionInput);
 
   const autosaveStatus = el('p', { class: 'autosave-status', role: 'status', hidden: true });
   const previewButton = el('button', {
@@ -113,7 +130,7 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
     'aria-label': 'Preview becomes available once the guide has steps',
     title: 'Preview becomes available once the guide has steps',
   });
-  previewButton.prepend(icon('eye'));
+  previewButton.prepend(icon('eye', { size: 14 }));
   previewButton.addEventListener('click', () => {
     // Navigation only: the router's navigate() awaits this view's dispose(),
     // whose flush-first contract persists pending text or refuses (leaving
@@ -462,7 +479,9 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
           ? el('img', { class: 'step-thumb', src: thumbnailUrls.get(stepId), alt: '', draggable: 'false' })
           : el('span', { class: 'step-thumb is-empty', 'aria-hidden': 'true' }),
         el('span', { class: 'step-meta' }, [
-          el('span', { class: 'step-num', text: `Step ${number}` }),
+          // Rail shows the bare digit; the hidden "Step " keeps the row's text
+          // (and its accessible name) "Step N".
+          el('span', { class: 'step-num' }, [el('span', { class: 'visually-hidden', text: 'Step ' }), String(number)]),
           el('span', { class: 'step-row-title', text: stepDisplayTitle(entry.step) }),
         ]),
       ]);
@@ -537,7 +556,15 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
     if (head && activeStepEdit && activeStepEdit.stepId === stepId) {
       head.textContent = stepNumberCue(number);
     }
+    refreshStepOf();
     refreshMoveStates();
+  }
+
+  /** "of M" beside the bare "Step N" cue (the h2 text stays exactly the cue). */
+  function refreshStepOf() {
+    const of = mainRenderHost.querySelector('.step-of');
+    if (of) of.textContent = `of ${stepEntries.length}`;
+    stepsCount.textContent = String(stepEntries.length);
   }
 
   function refreshMoveStates() {
@@ -593,6 +620,10 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
    * bounded compensation and nudge the scroll/rail a few pixels. The host's
    * offset inside the surface is constant, so the shift math is unchanged.
    */
+  function sheetScrolls() {
+    return getComputedStyle(sheet).overflowY === 'auto';
+  }
+
   function switchAnchorViewportTop() {
     return (mainRenderHost.parentElement ?? mainRenderHost).getBoundingClientRect().top;
   }
@@ -613,9 +644,17 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
     mainRenderHost.style.minHeight = '';
     const shift = Math.round(switchAnchorViewportTop() - anchorViewportTop);
     if (shift !== 0) {
-      const maxY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-      const y = Math.min(Math.max(0, window.scrollY + shift), maxY);
-      if (y !== Math.round(window.scrollY)) window.scrollTo(0, y);
+      // Desktop: the sheet is its own scroll container (the rail never moves
+      // because the page itself does not scroll). Narrow: the document scrolls.
+      if (sheetScrolls()) {
+        const maxY = Math.max(0, sheet.scrollHeight - sheet.clientHeight);
+        const y = Math.min(Math.max(0, sheet.scrollTop + shift), maxY);
+        if (y !== Math.round(sheet.scrollTop)) sheet.scrollTop = y;
+      } else {
+        const maxY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+        const y = Math.min(Math.max(0, window.scrollY + shift), maxY);
+        if (y !== Math.round(window.scrollY)) window.scrollTo(0, y);
+      }
     }
     mainRenderHost.classList.remove('is-step-enter');
     void mainRenderHost.offsetWidth; // restart so rapid switches replay the latest only
@@ -660,21 +699,21 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
     const number = stepNumberFor(stepId);
     const storedTitle = typeof stored?.title === 'string' ? stored.title : '';
     const storedInstruction = typeof stored?.instruction === 'string' ? stored.instruction : '';
-    const titleInputEl = el('input', {
-      type: 'text',
+    const titleInputEl = singleParagraph(el('textarea', {
       class: 'step-title-input',
       id: 'workspace-step-title',
       maxlength: '200',
       autocomplete: 'off',
-      value: carried ? carried.title : storedTitle,
+      rows: '1',
       placeholder: 'Add a Step title',
       'aria-label': 'Step title',
-    });
+    }));
+    titleInputEl.value = carried ? carried.title : storedTitle;
     const instructionInputEl = el('textarea', {
       class: 'step-instruction-input',
       id: 'workspace-step-instruction',
       maxlength: '10000',
-      rows: '3',
+      rows: '1',
       placeholder: 'Add an instruction…',
       'aria-label': 'Instruction (optional)',
     });
@@ -700,7 +739,7 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
       'aria-haspopup': 'menu',
       'aria-expanded': 'false',
     });
-    menuButton.append(icon('dots'));
+    menuButton.append(icon('more'));
     menuButton.addEventListener('click', () => {
       if (openStepMenu) closeStepMenu(false);
       else openStepMenuFor(menuWrap, menuButton, menu);
@@ -716,7 +755,10 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
     });
     setButtonContent(editShotButton, 'pencil', 'Edit Screenshot');
     const headRow = el('div', { class: 'step-main-head' }, [
-      el('h2', { class: 'step-main-title', text: stepNumberCue(number) }),
+      el('div', { class: 'step-meta-line' }, [
+        el('h2', { class: 'step-main-title', text: stepNumberCue(number) }),
+        el('span', { class: 'step-of', text: `of ${stepEntries.length}` }),
+      ]),
       el('div', { class: 'step-head-actions' }, [editShotButton, menuWrap]),
     ]);
     // The screenshot slot: a bounded loading state with the previous canvas
@@ -768,6 +810,7 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
       actions: headRow,
     };
     bindTitleFocusMode(titleInputEl);
+    bindTitleFocusMode(instructionInputEl);
     titleInputEl.addEventListener('input', onStepFieldInput);
     instructionInputEl.addEventListener('input', onStepFieldInput);
     if (deleted) setStepInputsDisabled(true);
@@ -897,6 +940,7 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
       stepsNotice.hidden = true;
     }
     renderSidebar();
+    refreshStepOf();
     if (selectedStepId) {
       const step = stepsById.get(selectedStepId);
       const head = mainRenderHost.querySelector('.step-main-title');
@@ -1507,8 +1551,9 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
   });
 
   const sidebarFooter = el('div', { class: 'steps-footer' }, [captureNextButton, activeChip, switchConfirm]);
+  const stepsCount = el('span', { class: 'steps-count', 'aria-hidden': 'true', text: '0' });
   const sidebar = el('nav', { class: 'steps-sidebar', id: 'steps-sidebar', 'aria-label': 'Steps' }, [
-    el('h2', { text: 'Steps' }),
+    el('div', { class: 'steps-head' }, [el('h2', { text: 'Steps' }), stepsCount]),
     stepsNotice,
     stepsOrderError,
     stepsHost,
@@ -1544,6 +1589,23 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
     titleInput,
   ]);
 
+  // The sheet: ONE continuous paper surface holding the Guide identity, the
+  // notices and the selected Step in a centred column. On desktop the rail
+  // and the sheet each scroll on their own inside a viewport-high grid, so a
+  // Step switch can never move the rail.
+  const sheet = el('div', { class: 'workspace-sheet' }, [
+    el('div', { class: 'workspace-col' }, [
+      el('div', { class: 'workspace-identity' }, [
+        titleField,
+        descriptionField,
+        autosaveStatus,
+      ]),
+      conflictBanner,
+      deleteFailure,
+      main,
+    ]),
+  ]);
+
   section.append(
     // Shared Workbench chrome bar (replaces the hidden top bar in this
     // view): brand + Back at the start, the Edit / Preview switch centered,
@@ -1557,14 +1619,7 @@ export function renderWorkspace({ store, section, topbarActions, navigate, repla
         headerActions,
       ]),
     ]),
-    el('div', { class: 'workspace-identity' }, [
-      titleField,
-      descriptionField,
-      autosaveStatus,
-    ]),
-    conflictBanner,
-    deleteFailure,
-    el('div', { class: 'workspace-grid' }, [sidebar, main]),
+    el('div', { class: 'workspace-grid' }, [sidebar, sheet]),
   );
 
   loadSteps();

@@ -1679,6 +1679,24 @@ async function testEditorDockShell() {
       else if (!deleteButton.closest('.context-bar')) problems.push('btn-delete-annotation must live in the context bar');
     }
 
+    // Hybrid finish: shortcut letters are hidden at rest and shown while focus is inside the rail; titles and
+    // aria-keyshortcuts keep them; the focus ring is the ivory ring; overview elements never transition.
+    if (win.matchMedia('(min-width: 760px)').matches) {
+      const letter = (id) => win.getComputedStyle(doc.getElementById(id), '::after');
+      doc.activeElement?.blur?.();
+      await waitForLayout();
+      if (letter('btn-text').opacity !== '0') problems.push(`rail shortcut letters must be hidden at rest (opacity ${letter('btn-text').opacity})`);
+      doc.getElementById('btn-text').focus();
+      await waitForLayout();
+      if (letter('btn-text').opacity !== '1') problems.push('rail shortcut letters must show while focus is inside the rail');
+      if (doc.getElementById('btn-text').getAttribute('aria-keyshortcuts') !== 'T' || !doc.getElementById('btn-text').title.includes('(T)')) problems.push('rail shortcut hints must stay in aria-keyshortcuts and the title');
+      doc.getElementById('btn-text').blur();
+    }
+    for (const node of doc.querySelectorAll('.overview-panel, .overview-panel *')) {
+      const cs = win.getComputedStyle(node);
+      if (cs.transitionDuration.split(',').some((d) => Number.parseFloat(d) > 0) || cs.animationName !== 'none') problems.push(`overview element ${node.className || node.tagName} must not transition or animate`);
+    }
+
     // aria-pressed is truthful and parent buttons reflect subtype tools.
     const pressed = (id) => doc.getElementById(id).getAttribute('aria-pressed') === 'true';
     doc.getElementById('btn-select').click();
@@ -2962,7 +2980,7 @@ async function testContextBarA11y() {
       const icon = doc.querySelector('#btn-shapes .dock-icon').getBoundingClientRect();
       const labelStyle = win.getComputedStyle(doc.querySelector('#btn-shapes .dock-label'));
       if (icon.width < 18.5 || icon.width > 22.5) problems.push(`dock icon size out of polish range (got ${icon.width.toFixed(1)}px, want ~19-21px)`);
-      if (labelStyle.fontSize !== '12px') problems.push(`dock label size must be 12px (got ${labelStyle.fontSize})`);
+      if (labelStyle.fontSize !== '11px') problems.push(`dock label size must be 11px (got ${labelStyle.fontSize})`);
     }
     // Workbench: the options strip is a permanent, fixed-height region across
     // the window width under the document bar; opening tool options neither
@@ -3000,6 +3018,22 @@ async function testContextBarA11y() {
       const rowOffset = Math.abs(info.getBoundingClientRect().top - secondary.getBoundingClientRect().top);
       if (rowOffset > 12) problems.push(`top document bar split across rows at desktop width (offset ${rowOffset.toFixed(0)}px)`);
       if (secondary.getBoundingClientRect().width >= header.getBoundingClientRect().width - 24) problems.push('secondary actions still claim a full row');
+      // Hybrid finish: at >= 1100px the zoom + history clusters are centred whatever the right-hand actions need.
+      {
+        const zoomRect = doc.querySelector('.toolbar-group.zoom').getBoundingClientRect();
+        const histRect = doc.querySelector('.toolbar-group.doc-actions').getBoundingClientRect();
+        const centre = (zoomRect.left + histRect.right) / 2;
+        if (Math.abs(centre - win.innerWidth / 2) > 1.5) problems.push(`zoom/history clusters are not centred (${centre.toFixed(1)} vs ${(win.innerWidth / 2).toFixed(1)})`);
+        const fitOn = doc.getElementById('zoom-fit').classList.contains('is-current-zoom');
+        const fullOn = doc.getElementById('zoom-full').classList.contains('is-current-zoom');
+        if (fitOn === fullOn && !(Math.abs(Number.parseFloat(doc.getElementById('zoom-level').textContent) - 100) < 0.5)) problems.push('exactly one zoom-mode button must carry is-current-zoom');
+        doc.getElementById('zoom-full').click();
+        await sleep(120);
+        if (!doc.getElementById('zoom-full').classList.contains('is-current-zoom') || doc.getElementById('zoom-fit').classList.contains('is-current-zoom')) problems.push('100% must be the current zoom mode after clicking it');
+        doc.getElementById('zoom-fit').click();
+        await sleep(120);
+        if (!doc.getElementById('zoom-fit').classList.contains('is-current-zoom') || doc.getElementById('zoom-full').classList.contains('is-current-zoom')) problems.push('Fit must be the current zoom mode after clicking it');
+      }
     }
     iframe.style.width = '560px';
     await sleep(100);
@@ -4059,6 +4093,13 @@ async function testWorkbenchSubtypes() {
     if (shapes.hidden || !privacy.hidden) problems.push('Rectangle tool must show the Shape control only');
     if (checkedIds(shapes) !== 'seg-rectangle') problems.push(`Rectangle must be the checked shape (got ${checkedIds(shapes)})`);
     if (radios(shapes).map((r) => r.tabIndex).join() !== '0,-1,-1,-1') problems.push('shape radios must use a roving tabindex');
+    // Hybrid finish: the selected segment is a neutral filled state, never the brass of a primary action.
+    {
+      const sel = win.getComputedStyle(doc.getElementById('seg-rectangle'));
+      const rest = win.getComputedStyle(doc.getElementById('seg-ellipse'));
+      if (sel.backgroundColor === 'rgb(201, 162, 77)') problems.push('selected subtype segment must not be brass');
+      if (sel.backgroundColor === rest.backgroundColor) problems.push('selected subtype segment must differ from an unselected one');
+    }
     if (!doc.getElementById('btn-undo').disabled) problems.push('setup created history');
 
     // Segment = menu item action.
@@ -6625,7 +6666,9 @@ async function testGuidesUiDeletionCorruptStale() {
     // Delete from My Guides list.
     const rowA = [...iframe.contentDocument.querySelectorAll('#view-my-guides .guide-row')]
       .find((row) => row.textContent.includes('Guide A'));
-    [...rowA.querySelectorAll('button')].find((button) => button.textContent === 'Delete').click();
+    rowA.querySelector('.guide-menu-button').click();
+    await sleep(100);
+    [...rowA.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent === 'Delete').click();
     await sleep(100);
     [...rowA.querySelectorAll('button')].find((button) => button.textContent === 'Delete guide').click();
     await sleep(400);
@@ -6665,6 +6708,134 @@ async function testGuidesUiDeletionCorruptStale() {
         if (remaining !== 0) problems.push(`Delete All left ${remaining} record(s) in ${storeName}`);
       }
     });
+  } catch (err) {
+    problems.push(`exception: ${err?.message ?? err}`);
+  } finally {
+    iframe?.remove();
+  }
+  record(name, problems.length === 0, problems.join('; '));
+}
+
+// Hybrid finish: My Guides tiles. The cover and the title are two separate real
+// links (never nested); each tile has a real menu button (Open, Delete). Covers
+// the menu contract (open, Escape, outside click, focus in / back, arrow keys,
+// one at a time) and the Delete path: it targets THAT guide, others untouched,
+// same confirm label, Cancel and completion return focus sensibly.
+async function testGuidesUiLibraryMenu() {
+  const name = 'guides-ui library menu: tile links, per-guide menu, keyboard path, scoped delete';
+  const problems = [];
+  await resetGuidesDatabase();
+  let iframe = null;
+  try {
+    const guides = [];
+    await withProbeStore(async (store) => {
+      for (const title of ['Menu A', 'Menu B', 'Menu C']) {
+        guides.push(await store.createGuide({ title }));
+        await sleep(15); // distinct updatedAt: newest first => C, B, A
+      }
+    });
+    iframe = openExtensionPageIframe('src/guide/guide.html', '');
+    await waitForGuideView(iframe, 10000, 'my-guides');
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+    const tiles = () => [...doc.querySelectorAll('#view-my-guides .guide-row')];
+    await pollFor(() => tiles().length === 3, 4000);
+    if (tiles().map((t) => t.querySelector('.guide-title').textContent).join() !== 'Menu C,Menu B,Menu A') problems.push(`unexpected tile order ${tiles().map((t) => t.querySelector('.guide-title').textContent).join()}`);
+    const key = (k) => doc.dispatchEvent(new win.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+    const menuButtonOf = (tile) => tile.querySelector('.guide-menu-button');
+    const menuOf = (tile) => tile.querySelector('.guide-menu');
+    const items = (tile) => [...menuOf(tile).querySelectorAll('[role="menuitem"]')];
+
+    // ---- structure: two separate real links, a real menu button ----
+    for (const tile of tiles()) {
+      const cover = tile.querySelector('a.guide-cover');
+      const title = tile.querySelector('a.guide-title');
+      const button = menuButtonOf(tile);
+      if (!cover || !title || !button) { problems.push('tile lacks cover link, title link or menu button'); continue; }
+      if (cover.querySelector('a, button, input') || title.querySelector('a, button, input')) problems.push('a tile link contains another interactive element');
+      if (cover.parentElement.closest('button, a') || title.parentElement.closest('button, a')) problems.push('a tile link is wrapped in another interactive element');
+      if (!/guide=/.test(cover.getAttribute('href') ?? '') || cover.getAttribute('href') !== title.getAttribute('href')) problems.push('cover and title must open the same guide URL');
+      if (button.tagName !== 'BUTTON' || button.getAttribute('aria-haspopup') !== 'menu' || button.getAttribute('aria-expanded') !== 'false') problems.push('menu button lacks aria-haspopup="menu" / aria-expanded="false"');
+      if (items(tile).map((i) => i.textContent).join() !== 'Open,Delete') problems.push(`menu items are "${items(tile).map((i) => i.textContent).join()}", expected Open,Delete`);
+      if (!menuOf(tile).hidden) problems.push('menu must start closed');
+    }
+
+    // ---- open, focus in, arrow keys, Escape closes and returns focus ----
+    const [tileC, tileB] = tiles();
+    menuButtonOf(tileC).focus();
+    menuButtonOf(tileC).click();
+    if (menuButtonOf(tileC).getAttribute('aria-expanded') !== 'true' || menuOf(tileC).hidden) problems.push('menu did not open');
+    if (doc.activeElement !== items(tileC)[0]) problems.push('focus did not move to the first menu item on open');
+    key('ArrowDown');
+    if (doc.activeElement !== items(tileC)[1]) problems.push('ArrowDown did not move to Delete');
+    key('ArrowDown');
+    if (doc.activeElement !== items(tileC)[0]) problems.push('ArrowDown did not wrap to Open');
+    key('ArrowUp');
+    if (doc.activeElement !== items(tileC)[1]) problems.push('ArrowUp did not wrap to Delete');
+    key('Home');
+    if (doc.activeElement !== items(tileC)[0]) problems.push('Home did not move to the first item');
+    key('End');
+    if (doc.activeElement !== items(tileC)[1]) problems.push('End did not move to the last item');
+    key('Escape');
+    if (!menuOf(tileC).hidden || menuButtonOf(tileC).getAttribute('aria-expanded') !== 'false') problems.push('Escape did not close the menu');
+    if (doc.activeElement !== menuButtonOf(tileC)) problems.push('Escape did not return focus to the menu button');
+
+    // ---- one at a time; outside pointerdown closes without stealing focus ----
+    menuButtonOf(tileC).click();
+    menuButtonOf(tileB).click();
+    if (!menuOf(tileC).hidden || menuOf(tileB).hidden) problems.push('opening a second menu must close the first');
+    doc.querySelector('#view-my-guides .view-heading').dispatchEvent(new win.PointerEvent('pointerdown', { bubbles: true, pointerType: 'mouse' }));
+    if (!menuOf(tileB).hidden) problems.push('outside pointerdown did not close the menu');
+    if (doc.activeElement && menuOf(tileB).contains(doc.activeElement)) problems.push('closed menu kept focus inside itself');
+
+    // ---- Open (menu item) and the two links go through navigate() ----
+    menuButtonOf(tileB).click();
+    items(tileB)[0].click();
+    await waitForGuideView(iframe, 10000, 'workspace');
+    if (new URL(win.location.href).searchParams.get('guide') !== guides[1].id) problems.push('menu Open opened the wrong guide');
+    doc.querySelector('#view-workspace .workspace-header .crumb').click();
+    await waitForGuideView(iframe, 10000, 'my-guides');
+    await pollFor(() => tiles().length === 3, 4000);
+    tiles()[2].querySelector('a.guide-cover').click();
+    await waitForGuideView(iframe, 10000, 'workspace');
+    if (new URL(win.location.href).searchParams.get('guide') !== guides[0].id) problems.push('cover click opened the wrong guide');
+    doc.querySelector('#view-workspace .workspace-header .crumb').click();
+    await waitForGuideView(iframe, 10000, 'my-guides');
+    await pollFor(() => tiles().length === 3, 4000);
+    tiles()[1].querySelector('a.guide-title').click();
+    await waitForGuideView(iframe, 10000, 'workspace');
+    if (new URL(win.location.href).searchParams.get('guide') !== guides[1].id) problems.push('title click opened the wrong guide');
+    doc.querySelector('#view-workspace .workspace-header .crumb').click();
+    await waitForGuideView(iframe, 10000, 'my-guides');
+    await pollFor(() => tiles().length === 3, 4000);
+
+    // ---- keyboard path: Delete arms THIS tile only; Cancel; then confirm ----
+    const midTile = tiles()[1]; // Menu B
+    menuButtonOf(midTile).focus();
+    menuButtonOf(midTile).click();
+    key('ArrowDown');
+    doc.activeElement.click(); // Enter on the focused Delete item
+    const confirmOf = (tile) => [...tile.querySelectorAll('button')].find((b) => b.textContent === 'Delete guide');
+    if (!confirmOf(midTile)) problems.push('Delete did not arm the inline confirmation in its tile');
+    if (tiles().some((t) => t !== midTile && confirmOf(t))) problems.push('another tile showed a delete confirmation');
+    if (doc.activeElement !== confirmOf(midTile)) problems.push('focus did not move to the confirm button');
+    if (!menuOf(midTile).hidden) problems.push('menu must close when Delete arms the confirmation');
+    [...midTile.querySelectorAll('button')].find((b) => b.textContent === 'Cancel').click();
+    if (confirmOf(midTile)) problems.push('Cancel did not disarm the confirmation');
+    if (doc.activeElement !== menuButtonOf(midTile)) problems.push('Cancel did not return focus to the tile menu button');
+    await withProbeStore(async (store) => { if (!(await store.getGuide(guides[1].id))) problems.push('Cancel deleted the guide'); });
+    menuButtonOf(midTile).click();
+    items(midTile)[1].click();
+    confirmOf(midTile).click();
+    await pollFor(() => tiles().length === 2, 4000);
+    await sleep(200);
+    await withProbeStore(async (store) => {
+      if (await store.getGuide(guides[1].id)) problems.push('confirm did not delete the targeted guide');
+      if (!(await store.getGuide(guides[0].id)) || !(await store.getGuide(guides[2].id))) problems.push('deleting one guide touched another');
+    });
+    if (tiles().map((t) => t.querySelector('.guide-title').textContent).join() !== 'Menu C,Menu A') problems.push('remaining tiles wrong after delete');
+    if (doc.activeElement !== tiles()[1].querySelector('a.guide-title')) problems.push('focus after delete must land on the title of the tile that took its place');
+    if (doc.querySelector('#view-my-guides .view-count')?.textContent !== '2') problems.push('guide count beside the heading did not update');
   } catch (err) {
     problems.push(`exception: ${err?.message ?? err}`);
   } finally {
@@ -6745,7 +6916,7 @@ async function testGuidesUiLayoutKeyboard() {
     // inside a centered block — no full-viewport stretch, no per-keystroke
     // resizing (static CSS widths only).
     const identityBlock = doc.querySelector('.workspace-identity');
-    const identityTitle = doc.querySelector('.workspace-identity .workspace-title-field input');
+    const identityTitle = doc.querySelector('.workspace-identity .workspace-title-field textarea');
     const identityDesc = doc.querySelector('.workspace-identity .workspace-description textarea');
     if (!identityBlock || !identityTitle || !identityDesc) {
       problems.push('centered guide identity (title + description) not found');
@@ -6753,11 +6924,13 @@ async function testGuidesUiLayoutKeyboard() {
       const titleW = Math.round(identityTitle.getBoundingClientRect().width);
       const descW = Math.round(identityDesc.getBoundingClientRect().width);
       if (Math.abs(titleW - descW) > 4) problems.push(`guide title (${titleW}px) and description (${descW}px) do not share one measure`);
+      // Hybrid finish: the identity sits in the centred column of the paper
+      // sheet (right of the Steps rail), so it is centred in the SHEET.
       const idRect = identityBlock.getBoundingClientRect();
-      const viewportW = doc.documentElement.clientWidth;
-      const leftGap = Math.round(idRect.left);
-      const rightGap = Math.round(viewportW - idRect.right);
-      if (Math.abs(leftGap - rightGap) > 24) problems.push(`guide identity not centered (left ${leftGap}px, right ${rightGap}px)`);
+      const sheetRect = doc.querySelector('.workspace-sheet').getBoundingClientRect();
+      const leftGap = Math.round(idRect.left - sheetRect.left);
+      const rightGap = Math.round(sheetRect.right - idRect.right);
+      if (Math.abs(leftGap - rightGap) > 24) problems.push(`guide identity not centered in the sheet (left ${leftGap}px, right ${rightGap}px)`);
     }
   } catch (err) {
     problems.push(`exception: ${err?.message ?? err}`);
@@ -6795,28 +6968,34 @@ async function testGuidesUiVisualAlignment() {
     if (rows.length !== 3) problems.push(`expected 3 guide cards, got ${rows.length}`);
     for (const row of rows) {
       if (row.getBoundingClientRect().height > 360) problems.push('guide card oversized, not a restrained document card');
-      if (!row.querySelector('.guide-title') || !row.querySelector('.guide-actions .btn')) problems.push('guide row missing title or actions');
+      if (!row.querySelector('a.guide-title') || !row.querySelector('a.guide-cover') || !row.querySelector('button.guide-menu-button[aria-haspopup="menu"]')) problems.push('guide tile missing title link, cover link or actions menu button');
     }
     const newGuide = doc.querySelector('#topbar-actions .btn-primary');
     if (!newGuide || newGuide.textContent !== 'New Guide') problems.push('New Guide primary action missing from the topbar');
 
     // Token bridge resolves live to the Tall accent shared with the editor (light scheme: Tall Gold).
-    // Selection is Ink-led structure (M-BRAND1 A5.1P1 §10): the selected
-    // Step row carries an Ink border + inset leading bar, reserving Gold
-    // for primary action. Focus keeps the separate --pc-focus ring.
+    // Selection is structure, not brass (finish polish): the selected Step
+    // row has NO inset leading stripe and differs from an unselected row by
+    // surface and a soft border (reserving brass for primary action). Focus
+    // keeps the separate --pc-focus ring.
     const probePrimary = doc.createElement('button');
     probePrimary.className = 'btn btn-primary';
     const probeSelected = doc.createElement('div');
     probeSelected.className = 'step-row is-selected';
-    doc.body.append(probePrimary, probeSelected);
+    const probeRest = doc.createElement('div');
+    probeRest.className = 'step-row';
+    doc.body.append(probePrimary, probeSelected, probeRest);
     const ACCENT_RGB = 'rgb(201, 162, 77)'; // Workbench brass (--tall-wb-brass), light scheme
-    const INK_RGB = 'rgb(93, 86, 75)'; // Workbench selected-row outline (--tall-wb-text-muted), light scheme
     if (win.getComputedStyle(probePrimary).backgroundColor !== ACCENT_RGB) problems.push(`primary bridge broken (got ${win.getComputedStyle(probePrimary).backgroundColor})`);
     const probeSelStyle = win.getComputedStyle(probeSelected);
-    if (probeSelStyle.borderColor !== INK_RGB) problems.push(`selected-state bridge broken (got ${probeSelStyle.borderColor})`);
-    if (probeSelStyle.boxShadow === 'none') problems.push('selected-step leading indicator missing');
+    const probeRestStyle = win.getComputedStyle(probeRest);
+    if (/inset/.test(probeSelStyle.boxShadow)) problems.push(`selected step must not carry an inset leading stripe (got ${probeSelStyle.boxShadow})`);
+    if (probeSelStyle.backgroundColor === probeRestStyle.backgroundColor) problems.push('selected step surface must differ from an unselected row');
+    if (probeSelStyle.borderTopColor === probeRestStyle.borderTopColor) problems.push('selected step border must differ from an unselected row');
+    if (probeSelStyle.borderTopWidth !== probeRestStyle.borderTopWidth) problems.push('selected step border width must equal the unselected row (no layout shift)');
     probePrimary.remove();
     probeSelected.remove();
+    probeRest.remove();
 
     // Narrow My Guides: no overflow, rows readable, actions reachable.
     iframe.style.width = '380px';
@@ -6824,8 +7003,8 @@ async function testGuidesUiVisualAlignment() {
     if (doc.documentElement.scrollWidth > doc.documentElement.clientWidth + 1) problems.push('horizontal overflow on My Guides at 380px');
     const withinX = (el) => { const r = el.getBoundingClientRect(); return r.left >= -1 && r.right <= win.innerWidth + 1; };
     if (!withinX(doc.querySelector('#topbar-actions .btn-primary'))) problems.push('New Guide unreachable at 380px');
-    const firstRowActions = doc.querySelector('#view-my-guides .guide-row .guide-actions');
-    if (!firstRowActions || !withinX(firstRowActions)) problems.push('row actions unreachable at 380px');
+    const firstRowActions = doc.querySelector('#view-my-guides .guide-row .guide-menu-button');
+    if (!firstRowActions || !withinX(firstRowActions)) problems.push('tile actions menu button unreachable at 380px');
     iframe.style.width = '980px';
     await sleep(200);
   } catch (err) {
@@ -8559,7 +8738,11 @@ async function testGuidePreviewRoute() {
       problems.push('preview document must contain no editing controls');
     }
     const actionButtons = [...body.querySelectorAll('.preview-actions button')].map((button) => button.textContent);
-    if (actionButtons.join(',') !== 'Edit,Print') problems.push(`preview action bar must hold Edit (back) + Print, got ${actionButtons.join(',')}`);
+    if (actionButtons.join(',') !== 'Guides,Edit,Print') problems.push(`preview action bar must hold Guides (back) + Edit + Print, got ${actionButtons.join(',')}`);
+    {
+      const guidesBack = body.querySelector('.preview-actions .crumb');
+      if (!guidesBack || guidesBack.getAttribute('aria-label') !== 'Back to My Guides' || guidesBack.title !== 'Back to My Guides') problems.push('Preview Guides button must keep the Back to My Guides name and title');
+    }
     // Zero-write proof: visiting Preview must not advance any revision.
     await withProbeStore(async (store) => {
       if ((await store.getGuide(guide.id)).revision !== revBefore.guide) problems.push('preview visit mutated the guide revision');
@@ -8803,6 +8986,169 @@ async function testGuidePreviewFailures() {
   record(name, problems.length === 0, problems.join('; '));
 }
 
+async function testGuidePreviewPolish() {
+  // Finish polish: selected Step row without a leading stripe, Edit <-> Preview
+  // switching (one live view, last request wins, no stranded opacity), honest
+  // Preview loading feedback, and a disposed Preview never touching the shared
+  // section after it was replaced.
+  const name = 'guide-preview polish: selected row, rapid switching, loading feedback, disposed guard';
+  const problems = [];
+  await resetGuidesDatabase();
+  const docs = await import('../preview/editor-document.js');
+  const { generateThumbnail } = await import('../guide/thumbnails.js');
+  let iframe = null;
+  try {
+    let guide = null;
+    const ids = [];
+    await withProbeStore(async (store) => {
+      guide = await store.createGuide({ title: 'Polish Guide', description: 'Switching checks' });
+      for (const [index, title] of ['One', 'Two', 'Three'].entries()) {
+        let d = docs.createEditorDocument({ imageWidth: 64, imageHeight: 48 });
+        if (index === 1) d = docs.withCropRect(d, { x: 0, y: 0, width: 32, height: 48 });
+        d = { ...d, annotations: [docs.createRectangleAnnotation({ id: `rect-p${index}`, x: 4, y: 4, width: 16, height: 12 }, d)] };
+        const result = await seedStepFixture(generateThumbnail, store, guide.id, {
+          doc: d, paint: makeStepPaint('#ffffff', '#ffffff'), title, instruction: `I${index + 1}`,
+        }, guide.revision);
+        guide = result.guide;
+        ids.push(result.step.id);
+      }
+    });
+    iframe = openExtensionPageIframe('src/guide/guide.html', `?guide=${guide.id}&step=${ids[0]}`, 1100, 700);
+    await waitForGuideView(iframe, 10000, 'workspace');
+    const win = iframe.contentWindow;
+    let doc = iframe.contentDocument;
+    const switchButton = (view) => doc.querySelector(`#view-${view} .view-switch button.view-switch-item`);
+    const liveViews = () => ['my-guides', 'workspace', 'preview'].filter((id) => !doc.getElementById(`view-${id}`).hidden);
+    const rowsReady = await pollFor(() => doc.querySelectorAll('#steps-sidebar .step-row').length === 3 && !switchButton('workspace')?.disabled, 8000);
+    if (!rowsReady) problems.push('workspace rows / Preview entry never ready');
+
+    // ---- CSS contract: reduced motion has no transition at all ----
+    const css = await (await win.fetch(chrome.runtime.getURL('src/guide/guide.css'))).text();
+    if (!/@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.is-view-enter > :not\(\.chrome-bar\)\s*\{\s*animation: none;/.test(css)) {
+      problems.push('reduced-motion rule for the view fade is missing');
+    }
+    const fadeRule = css.match(/\.is-view-enter > :not\(\.chrome-bar\)\s*\{[^}]*\}/)?.[0] ?? '';
+    if (!/animation: view-enter/.test(fadeRule) || /transform|translate/.test(fadeRule)) problems.push('view fade rule missing or not opacity-only');
+    const keyframes = css.match(/@keyframes view-enter\s*\{[\s\S]*?\n\}/)?.[0] ?? '';
+    if (!/opacity/.test(keyframes) || /transform|translate/.test(keyframes)) problems.push('view-enter keyframes missing or not opacity-only');
+
+    // ---- Selected Step row: no inset stripe, identical box ----
+    const rows = [...doc.querySelectorAll('#steps-sidebar .step-row')];
+    const selected = rows.find((row) => row.classList.contains('is-selected'));
+    const other = rows.find((row) => row !== selected);
+    if (!selected || !other) problems.push('selected and unselected rows needed');
+    else {
+      const before = other.getBoundingClientRect();
+      const style = win.getComputedStyle(selected);
+      if (/inset/.test(style.boxShadow)) problems.push(`selected row still has an inset stripe (${style.boxShadow})`);
+      if (style.borderLeftWidth !== style.borderTopWidth) problems.push('selected row left border differs from the other sides');
+      const restStyle = win.getComputedStyle(other);
+      if (style.backgroundColor === restStyle.backgroundColor && style.borderTopColor === restStyle.borderTopColor) {
+        problems.push('selected row must differ from an unselected row by surface or border');
+      }
+      if (selected.getAttribute('aria-current') !== 'true') problems.push('selected row lost aria-current');
+      other.click();
+      await pollFor(() => other.classList.contains('is-selected'), 3000);
+      const after = other.getBoundingClientRect();
+      if (Math.round(after.width * 100) !== Math.round(before.width * 100) || Math.round(after.height * 100) !== Math.round(before.height * 100)
+        || Math.round(after.top * 100) !== Math.round(before.top * 100)) {
+        problems.push(`row box changed on selection: ${before.width}x${before.height}@${before.top} -> ${after.width}x${after.height}@${after.top}`);
+      }
+    }
+
+    // ---- Rapid switching: sequential flips, a burst, history ----
+    const goPreview = async () => { switchButton('workspace').click(); await waitForGuideView(iframe, 10000, 'preview'); };
+    const goEdit = async () => { switchButton('preview').click(); await waitForGuideView(iframe, 10000, 'workspace'); };
+    for (let i = 0; i < 3; i += 1) {
+      await goPreview();
+      await goEdit();
+    }
+    await goPreview();
+    // Burst: repeated clicks in one task are one navigation (switching guard).
+    switchButton('preview').click();
+    switchButton('preview').click();
+    switchButton('preview').click();
+    await waitForGuideView(iframe, 10000, 'workspace');
+    await sleep(300);
+    let views = liveViews();
+    if (views.length !== 1 || views[0] !== 'workspace') problems.push(`burst left live views [${views.join(', ')}], expected [workspace]`);
+    if (new URL(win.location.href).searchParams.get('view') === 'preview') problems.push('URL says preview but workspace is live');
+    if (doc.body.dataset.guideView !== 'workspace') problems.push(`body view marker ${doc.body.dataset.guideView}`);
+    // Browser history: back/forward bursts settle on one live view matching the URL.
+    await goPreview();
+    win.history.back();
+    win.history.forward();
+    win.history.back();
+    await sleep(900);
+    await pollFor(() => liveViews().length === 1, 5000);
+    views = liveViews();
+    const urlView = new URL(win.location.href).searchParams.get('view') === 'preview' ? 'preview' : 'workspace';
+    if (views.length !== 1 || views[0] !== urlView) problems.push(`history burst: live [${views.join(', ')}] vs URL ${urlView}`);
+    if (doc.body.dataset.guideView !== urlView) problems.push('body view marker out of sync after history burst');
+    if (urlView === 'preview') await waitForPreviewSettled(doc);
+    await sleep(700);
+    if (liveViews().length !== 1) problems.push('more than one live view after settle');
+    for (const section of ['workspace', 'preview']) {
+      const live = doc.getElementById(`view-${section}`);
+      if (live.hidden) continue;
+      if (live.classList.contains('is-view-enter')) problems.push(`${section} still carries is-view-enter`);
+      for (const child of live.children) {
+        if (child.classList.contains('chrome-bar')) continue;
+        if (win.getComputedStyle(child).opacity !== '1') problems.push(`${section} child ${child.className} left at opacity ${win.getComputedStyle(child).opacity}`);
+      }
+    }
+    // Normalize: end in Workspace for the loading checks.
+    if (liveViews()[0] === 'preview') await goEdit();
+
+    // ---- Loading feedback and the disposed-view guard ----
+    // Slow rendering by script (patch the iframe's createImageBitmap) so the
+    // loading state is observable deterministically.
+    const realBitmap = win.createImageBitmap.bind(win);
+    win.createImageBitmap = (source) => new Promise((resolve, reject) => setTimeout(() => realBitmap(source).then(resolve, reject), 450));
+    await goPreview();
+    doc = iframe.contentDocument;
+    const previewSection = doc.getElementById('view-preview');
+    const oldDoc = previewSection.querySelector('.preview-doc');
+    const oldPrint = previewSection.querySelector('.preview-actions .btn-primary');
+    if (previewSection.dataset.previewState !== 'loading') problems.push(`expected loading state, got ${previewSection.dataset.previewState}`);
+    if (oldDoc.getAttribute('aria-busy') !== 'true') problems.push('preview document lacks aria-busy while rendering');
+    const status = previewSection.querySelector('.preview-status');
+    if (!status || status.getAttribute('role') !== 'status' || status.hidden) problems.push('loading status line missing or not role=status');
+    const slots = [...previewSection.querySelectorAll('.preview-shot-slot')];
+    if (slots.length !== 3) problems.push(`expected 3 loading slots, got ${slots.length}`);
+    for (const slot of slots) {
+      if (!/Rendering/.test(slot.textContent)) problems.push('loading slot lacks visible Rendering text');
+      if (!/rendering/.test(slot.getAttribute('aria-label') ?? '')) problems.push('loading slot accessible name does not say rendering');
+    }
+    if (slots[0] && win.getComputedStyle(slots[0]).aspectRatio !== '64 / 48') problems.push(`slot 1 aspect ${win.getComputedStyle(slots[0]).aspectRatio}`);
+    if (slots[1] && win.getComputedStyle(slots[1]).aspectRatio !== '32 / 48') problems.push(`cropped slot aspect ${win.getComputedStyle(slots[1]).aspectRatio}`);
+    if (!oldPrint?.disabled) problems.push('Print enabled while rendering');
+    if (doc.activeElement !== previewSection.querySelector('.preview-title')) problems.push('Preview title heading not focused on entry');
+    // Leave while rendering: the disposed view must stay silent.
+    await goEdit();
+    await sleep(2800); // longer than the remaining slowed renders
+    if (previewSection.dataset.previewState !== 'loading') problems.push(`disposed Preview wrote previewState=${previewSection.dataset.previewState}`);
+    if (!oldPrint.disabled) problems.push('disposed Preview re-enabled Print');
+    if (oldDoc.getAttribute('aria-busy') !== 'true') problems.push('disposed Preview changed aria-busy');
+    if (!previewSection.hidden || liveViews().join() !== 'workspace') problems.push(`after leaving, live views [${liveViews().join(', ')}]`);
+    // A fresh Preview with normal speed settles, clears busy state and slots.
+    win.createImageBitmap = realBitmap;
+    await goPreview();
+    if (!await waitForPreviewSettled(doc)) problems.push('replacement Preview did not settle');
+    const fresh = doc.getElementById('view-preview');
+    if (fresh.querySelector('.preview-doc').getAttribute('aria-busy') !== 'false') problems.push('settled Preview still aria-busy');
+    if (fresh.querySelector('.preview-shot-slot')) problems.push('settled Preview kept a loading slot');
+    if (fresh.querySelector('.preview-actions .btn-primary').disabled) problems.push('settled Preview Print stayed disabled');
+    await sleep(400);
+    if (fresh.classList.contains('is-view-enter')) problems.push('fade class left on the Preview section');
+  } catch (err) {
+    problems.push(`exception: ${err?.message ?? err}`);
+  } finally {
+    iframe?.remove();
+  }
+  record(name, problems.length === 0, problems.join('; '));
+}
+
 async function testGuidePreviewEntry() {
   const name = 'guide-preview-entry: workspace button, flush, back, history, selection';
   const problems = [];
@@ -8869,7 +9215,7 @@ async function testGuidePreviewEntry() {
       if ((await store.getGuide(guide.id)).revision < 2) problems.push('flush did not advance the guide revision');
     });
     // Explicit Back returns to the same guide + step.
-    doc.querySelector('.preview-actions button').click();
+    doc.querySelector('.preview-actions .view-switch button').click();
     await waitForGuideView(iframe, 10000, 'workspace');
     let backUrl = new URL(iframe.contentWindow.location.href);
     if (backUrl.searchParams.get('guide') !== guide.id) problems.push('Back left the guide');
@@ -9076,7 +9422,7 @@ async function testGuidePreviewEntryState() {
     await waitForGuideView(iframe, 10000, 'preview');
     if ((await chrome.tabs.query({})).length !== tabsBefore) problems.push('preview entry opened a new tab');
     doc = iframe.contentDocument;
-    doc.querySelector('.preview-actions button').click();
+    doc.querySelector('.preview-actions .view-switch button').click();
     await waitForGuideView(iframe, 10000, 'workspace');
     if ((await chrome.tabs.query({})).length !== tabsBefore) problems.push('preview return opened a new tab');
     if ((await session.getActiveGuide())?.guideId !== tabbedGuide.id) problems.push('preview roundtrip disturbed the active guide');
@@ -9149,7 +9495,7 @@ async function testGuidePreviewPrint() {
       if (after.join(',') !== revBefore.steps.join(',')) problems.push('print mutated step revisions');
     });
     // Back still works after the print call: no one-shot destruction.
-    doc.querySelector('.preview-actions button').click();
+    doc.querySelector('.preview-actions .view-switch button').click();
     await waitForGuideView(frame, 10000, 'workspace');
 
     // Ready-with-gaps: warning visible, Print enabled and invoking.
@@ -10231,19 +10577,27 @@ async function testStepWorkspacePresentationStability() {
     const description = doc.getElementById('workspace-guide-description');
     pointerDown(description);
     description.focus();
-    if (description.dataset.focusMode !== undefined) problems.push('description field must not take a title focus mode');
+    // Hybrid finish: the description and the instruction share the document
+    // fields' pointer = wash / keyboard = ring behaviour.
+    if (description.dataset.focusMode !== 'pointer') problems.push(`description field pointer focus stamped "${description.dataset.focusMode}"`);
     description.blur();
+    if (description.dataset.focusMode !== undefined) problems.push('description focus mode survived blur');
     if (!computedChecked) log('A5.1P3 stability: iframe never held :focus; computed outline checks skipped (dataset stamping still asserted)');
 
     // ---- (2) Rail stays put on a bottom tall → short switch -----------------
-    win.scrollTo(0, doc.documentElement.scrollHeight);
+    // Hybrid finish: the rail and the paper sheet each scroll inside a
+    // viewport-high grid, so the page never scrolls and the rail cannot move
+    // (by construction). Scroll the SHEET to the bottom of the tall Step.
+    const sheet = doc.querySelector('.workspace-sheet');
+    sheet.scrollTop = sheet.scrollHeight;
     await new Promise((resolve) => win.requestAnimationFrame(() => win.requestAnimationFrame(resolve)));
     const rowOf = (index) => doc.querySelector(`.step-row[data-step-id="${stepIds[index]}"]`);
     const rect = rowOf(1).getBoundingClientRect();
     const aimX = Math.round(rect.left + rect.width / 2);
     const aimY = Math.round(rect.top + rect.height / 2);
-    const scrolledY = win.scrollY;
-    if (scrolledY < 200) problems.push(`fixture did not scroll far enough to exercise the sticky rail (scrollY ${scrolledY})`);
+    const scrolledY = sheet.scrollTop;
+    if (scrolledY < 200) problems.push(`fixture did not scroll the sheet far enough to exercise the rail (scrollTop ${scrolledY})`);
+    if (win.scrollY !== 0 || doc.documentElement.scrollHeight > win.innerHeight + 1) problems.push('the page itself must not scroll in the desktop Workspace (the sheet and the rail own scrolling)');
     rowOf(1).click();
     if (!(await pollFor(() => shotIs(2), 10000))) problems.push('Step 2 screenshot never rendered after the switch');
     await new Promise((resolve) => win.requestAnimationFrame(() => win.requestAnimationFrame(resolve)));
@@ -10884,6 +11238,21 @@ async function testExportMenuUi() {
     if (!doc.getElementById('btn-copy') || doc.getElementById('btn-copy').hidden) problems.push('Copy missing');
     if (!trigger || trigger.hidden) problems.push('Export trigger missing');
     else if (trigger.textContent !== 'Export') problems.push(`Export label wrong: ${trigger.textContent}`);
+    // Hybrid finish: Add to Guide / Copy / Export are icon + label buttons that keep names and ids.
+    for (const [id, label] of [['btn-copy', 'Copy'], ['btn-export', 'Export'], ['btn-add-to-guide', 'Add to Guide']]) {
+      const node = doc.getElementById(id);
+      if (!node) { problems.push(`${id} missing`); continue; }
+      const glyph = node.querySelector('svg.btn-glyph');
+      if (!glyph || glyph.getAttribute('aria-hidden') !== 'true') problems.push(`${id} needs an aria-hidden leading icon`);
+      if (node.querySelector('.btn-label')?.textContent !== label || node.textContent !== label) problems.push(`${id} visible label must stay "${label}"`);
+    }
+    if (trigger.getAttribute('aria-label') !== 'Export' || trigger.getAttribute('aria-controls') !== 'export-menu') problems.push('Export name/controls changed');
+    {
+      const lefts = ['btn-add-to-guide', 'btn-copy', 'btn-export'].map((id) => doc.getElementById(id).getBoundingClientRect().left);
+      if (!doc.getElementById('btn-add-to-guide').hidden && !(lefts[0] < lefts[1] && lefts[1] < lefts[2])) problems.push('visual order must be Add to Guide, Copy, Export');
+      const follows = (x, y) => Boolean(x.compareDocumentPosition(y) & win.Node.DOCUMENT_POSITION_FOLLOWING);
+      if (!follows(doc.getElementById('btn-add-to-guide'), doc.getElementById('btn-copy')) || !follows(doc.getElementById('btn-copy'), trigger)) problems.push('DOM order must match the visual order (Add to Guide, Copy, Export)');
+    }
     // D. Initial menu semantics.
     if (trigger.getAttribute('aria-haspopup') !== 'menu') problems.push('trigger missing aria-haspopup=menu');
     if (trigger.getAttribute('aria-expanded') !== 'false') problems.push('trigger aria-expanded must start false');
@@ -10930,8 +11299,17 @@ async function testExportMenuUi() {
       // H. JPEG High: blob URL, .jpg name, decodable image/jpeg at capture dims.
       trigger.click();
       await sleep(60);
+      const restRects = ['zoom-fit', 'btn-undo', 'btn-copy', 'btn-export'].map((id) => [id, doc.getElementById(id).getBoundingClientRect().left]);
       if (!await clickItem('btn-export-jpeg-high')) problems.push('JPEG High produced no download');
       else {
+        // Hybrid finish: the success check REPLACES the leading icon, the label reads Exported, and nothing in the bar moves.
+        if (!await pollFor(() => trigger.textContent === 'Exported', 6000, 20)) problems.push('Export success label never showed');
+        else {
+          if (!trigger.querySelector('svg.btn-glyph.btn-check')) problems.push('Exported feedback must swap the leading icon for the check mark');
+          for (const [id, left] of restRects) {
+            if (Math.abs(doc.getElementById(id).getBoundingClientRect().left - left) > 2.3) problems.push(`${id} moved during the Exported feedback`);
+          }
+        }
         if (!download.href.startsWith('blob:')) problems.push('JPEG High must download through a blob URL');
         if (!download.download.endsWith('.jpg')) problems.push(`JPEG filename wrong: ${download.download}`);
         const decoded = await fetchDecoded(download.href);
@@ -10964,6 +11342,7 @@ async function testExportMenuUi() {
         win.URL.createObjectURL = originalCreateObjectURL;
       }
       await sleep(1700); // let the transient result label restore
+      if (trigger.textContent !== 'Export' || trigger.querySelector('.btn-check') || !trigger.querySelector('svg.btn-glyph')) problems.push('Export label/icon did not restore after the feedback');
     } finally {
       anchorProto.click = originalClick;
     }
@@ -11305,6 +11684,7 @@ async function main() {
     ['guides-ui core', testGuidesUiCore],
     ['guides-ui autosave + conflict', testGuidesUiAutosaveConflict],
     ['guides-ui deletion + corrupt + stale', testGuidesUiDeletionCorruptStale],
+    ['guides-ui library menu', testGuidesUiLibraryMenu],
     ['guides-ui layout + keyboard', testGuidesUiLayoutKeyboard],
     ['guides-ui visual alignment', testGuidesUiVisualAlignment],
     ['popup guides entry', testPopupGuidesEntry],
@@ -11324,6 +11704,7 @@ async function main() {
     ['guide-preview-print-media: action chrome hidden, document visible', testGuidePreviewPrintMedia],
     ['guide-preview-render: privacy-safe pixels, order, full resolution, settled', testGuidePreviewRender],
     ['guide-preview-failures: bounded errors, settle-with-gaps, no raw fallback', testGuidePreviewFailures],
+    ['guide-preview polish: selected row, rapid switching, loading feedback, disposed guard', testGuidePreviewPolish],
     ['jpeg core', testMexp1JpegCore],
     ['export menu ui', testExportMenuUi],
     ['export menu saved step', testExportMenuSavedStep],

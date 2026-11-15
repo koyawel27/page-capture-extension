@@ -1,0 +1,116 @@
+MEASUREMENTS (headless Edge 157, real chrome-extension:// pages, DPR 1)
+
+## Rail stability (tall -> short Step switch, still pointer)
+-- rail 1366x768
+switch row 1 (tall, sheet scrolled to bottom: 1232px) -> row 2 (short): rail delta 0 px; selected ok true; sheet scrollTop after 146; page scrollY 0
+switch row 3 (tall, sheet scrolled to bottom: 1232px) -> row 4 (short): rail delta 0 px; selected ok true; sheet scrollTop after 146; page scrollY 0
+switch row 3 (tall, sheet scrolled to bottom: 1232px) -> row 5 (short): rail delta 0 px; selected ok true; sheet scrollTop after 146; page scrollY 0
+rapid 5-row click run (60 ms apart, positions measured before the first click): 5/5 clicks landed on the intended row; final selected row 5 (the router drops clicks that arrive during an in-flight switch, unchanged behaviour)
+-- rail 1024x768
+switch row 1 (tall, sheet scrolled to bottom: 981px) -> row 2 (short): rail delta 0 px; selected ok true; sheet scrollTop after 52; page scrollY 0
+switch row 3 (tall, sheet scrolled to bottom: 981px) -> row 4 (short): rail delta 0 px; selected ok true; sheet scrollTop after 52; page scrollY 0
+switch row 3 (tall, sheet scrolled to bottom: 981px) -> row 5 (short): rail delta 0 px; selected ok true; sheet scrollTop after 52; page scrollY 0
+rapid 5-row click run (60 ms apart, positions measured before the first click): 5/5 clicks landed on the intended row; final selected row 5 (the router drops clicks that arrive during an in-flight switch, unchanged behaviour)
+
+## Overflow / clipped-control scan (horizontal overflow of the page; visible controls outside the viewport)
+1366px My Guides: page overflow 0px; controls outside viewport / clipped: none
+1366px My Guides, menu open: page overflow 0px; controls outside viewport / clipped: none
+1366px Workspace: page overflow 0px; controls outside viewport / clipped: none
+1366px Workspace, step menu open: page overflow 0px; controls outside viewport / clipped: none
+1366px Preview: page overflow 0px; controls outside viewport / clipped: none
+1024px My Guides: page overflow 0px; controls outside viewport / clipped: none
+1024px My Guides, menu open: page overflow 0px; controls outside viewport / clipped: none
+1024px Workspace: page overflow 0px; controls outside viewport / clipped: none
+1024px Workspace, step menu open: page overflow 0px; controls outside viewport / clipped: none
+1024px Preview: page overflow 0px; controls outside viewport / clipped: none
+560px My Guides: page overflow 0px; controls outside viewport / clipped: none
+560px My Guides, menu open: page overflow 0px; controls outside viewport / clipped: none
+560px Workspace: page overflow 0px; controls outside viewport / clipped: none
+560px Workspace, Steps drawer open: page overflow 0px; controls outside viewport / clipped: none
+560px Workspace, step menu open: page overflow 0px; controls outside viewport / clipped: none
+560px Preview: page overflow 0px; controls outside viewport / clipped: none
+420px My Guides: page overflow 0px; controls outside viewport / clipped: none
+420px My Guides, menu open: page overflow 0px; controls outside viewport / clipped: none
+420px Workspace: page overflow 0px; controls outside viewport / clipped: none
+420px Workspace, Steps drawer open: page overflow 0px; controls outside viewport / clipped: none
+420px Workspace, step menu open: page overflow 0px; controls outside viewport / clipped: none
+420px Preview: page overflow 0px; controls outside viewport / clipped: none
+
+## Reduced motion (prefers-reduced-motion: reduce emulated)
+.step-row: transition none 0s, animation none 0s
+#workspace-guide-title: transition none 0s, animation none 0s
+#workspace-step-title: transition none 0s, animation none 0s
+#workspace-step-instruction: transition none 0s, animation none 0s
+.step-main-host: transition all 0s, animation none 0s
+#view-workspace: transition all 0s, animation none 0s
+after a Step switch: .step-main-host class="step-main-host is-step-enter", animation none
+
+## Edit/Preview switch rect, Workspace vs Preview (after the Preview scroll-region change)
+1366px: workspace [596,9,178,30] preview [596,9,178,30] delta x/y/w/h = 0/0/0/0
+420px: workspace [12,48,178,30] preview [12,48,178,30] delta x/y/w/h = 0/0/0/0
+1024px: workspace [425,9,178,30] preview [425,9,178,30] delta x/y/w/h = 0/0/0/0
+
+## Real keyboard run of the My Guides menu (CDP key events)
+Tab x3 reached: btn guide-menu-button|Actions for Quarterly report walkthrough
+Enter opens: expanded=true, focus guide-menu-item|Open
+ArrowDown: guide-menu-item guide-menu-delete|Delete
+Escape: expanded=false, focus btn guide-menu-button|Actions for Quarterly report walkthrough
+Enter on Delete: focus btn btn-danger is-confirm|Delete guide; armed tiles: 1
+Tab: btn|Cancel
+Enter on Cancel: focus btn guide-menu-button|Actions for Quarterly report walkthrough
+mouse open: expanded=true
+outside click: expanded=false
+
+## Print (Page.printToPDF), before vs after
+light: before pages=5 bytes=239694 sha16=1f4921188969b681 | after pages=5 bytes=239694 sha16=1f4921188969b681 | IDENTICAL
+dark: before pages=5 bytes=239694 sha16=1f4921188969b681 | after pages=5 bytes=239694 sha16=1f4921188969b681 | IDENTICAL
+
+## Contrast pairs introduced (computed from the token hex values; text >= 4.5:1, rings and graphics >= 3:1)
+-- light scheme
+PASS 5.66:1 (need 4.5) placeholder/faint text on paper (sheet fields) #6a6257 on #fbf8f0
+PASS 5.06:1 (need 4.5) faint text on inset (focus wash, empty cover note) #6a6257 on #f1ebdf
+PASS 4.70:1 (need 4.5) faint text on page (rail count, rail row number, cover note on page) #6a6257 on #e9e3d7
+PASS 5.67:1 (need 4.5) muted text on page (rail titles, meta, desc) #5d564b on #e9e3d7
+PASS 6.83:1 (need 4.5) muted text on paper (description, step meta) #5d564b on #fbf8f0
+PASS 6.10:1 (need 4.5) muted text on inset wash (description focused) #5d564b on #f1ebdf
+PASS 5.23:1 (need 4.5) error text on page (Delete All Local Guides, 12px) #a83220 on #e9e3d7
+PASS 6.30:1 (need 4.5) error text on paper #a83220 on #fbf8f0
+PASS 8.38:1 (need 4.5) notice text on notice bg (corrupt tile) #594207 on #fbf0d3
+PASS 6.83:1 (need 3) keyboard ring (muted) vs paper #5d564b on #fbf8f0
+PASS 5.67:1 (need 3) keyboard ring (muted) vs page #5d564b on #e9e3d7
+PASS 12.96:1 (need 3) focus ring (text colour) vs page (rail rows, tile links) #221e19 on #e9e3d7
+PASS 4.70:1 (need 3) reorder grip at rest (faint) vs page #6a6257 on #e9e3d7
+PASS 1.20:1 (need 1) selected-row border (line) vs page: decorative hairline, not a text/ring requirement #d8d0c0 on #e9e3d7
+-- dark scheme
+PASS 5.54:1 (need 4.5) placeholder/faint text on paper (sheet fields) #9c9285 on #1f1c19
+PASS 4.97:1 (need 4.5) faint text on inset (focus wash, empty cover note) #9c9285 on #292521
+PASS 6.11:1 (need 4.5) faint text on page (rail count, rail row number, cover note on page) #9c9285 on #141210
+PASS 7.78:1 (need 4.5) muted text on page (rail titles, meta, desc) #b0a697 on #141210
+PASS 7.06:1 (need 4.5) muted text on paper (description, step meta) #b0a697 on #1f1c19
+PASS 6.33:1 (need 4.5) muted text on inset wash (description focused) #b0a697 on #292521
+PASS 9.09:1 (need 4.5) error text on page (Delete All Local Guides, 12px) #ff9a86 on #141210
+PASS 8.25:1 (need 4.5) error text on paper #ff9a86 on #1f1c19
+PASS 9.39:1 (need 4.5) notice text on notice bg (corrupt tile) #efd591 on #382d15
+PASS 7.06:1 (need 3) keyboard ring (muted) vs paper #b0a697 on #1f1c19
+PASS 7.78:1 (need 3) keyboard ring (muted) vs page #b0a697 on #141210
+PASS 16.03:1 (need 3) focus ring (text colour) vs page (rail rows, tile links) #f2ede4 on #141210
+PASS 6.11:1 (need 3) reorder grip at rest (faint) vs page #9c9285 on #141210
+PASS 1.59:1 (need 1) selected-row border (line) vs page: decorative hairline, not a text/ring requirement #3d3730 on #141210
+-- charcoal chrome (both schemes)
+PASS 7.65:1 (need 4.5) bar crumb / switch labels, on-ink-muted on ink-900 #b5ab9c on #1d1a17
+PASS 8.25:1 (need 4.5) switch inactive label, on-ink-muted on ink-950 #b5ab9c on #141210
+PASS 11.52:1 (need 4.5) switch current label on-ink on ink-700 #f2ede4 on #332e29
+PASS 5.07:1 (need 3) disabled Preview label, on-ink-faint on ink-950 (disabled: exempt, shown for the record) #8d8477 on #141210
+PASS 8.43:1 (need 4.5) Delete guide, danger-on-ink on ink-900 #ff9a86 on #1d1a17
+PASS 13.36:1 (need 4.5) menu items on-ink on ink-800 #f2ede4 on #272320
+PASS 7.58:1 (need 4.5) menu Delete danger-on-ink on ink-800 #ff9a86 on #272320
+PASS 4.23:1 (need 3) menu disabled Move up, on-ink-faint on ink-800 (disabled: exempt) #8d8477 on #272320
+PASS 11.52:1 (need 4.5) menu hover on-ink on ink-700 #f2ede4 on #332e29
+PASS 14.85:1 (need 3) focus ring on-ink vs ink-900 #f2ede4 on #1d1a17
+PASS 13.36:1 (need 3) focus ring on-ink vs ink-800 (menu items) #f2ede4 on #272320
+PASS 7.22:1 (need 4.5) Print/New Guide label on-brass on brass #1d1a17 on #c9a24d
+
+## Notes
+- Rail: the desktop Workspace is a viewport-high grid whose rail and sheet each scroll; the page never scrolls (page scrollY 0 in every switch), so the rail has no dependence on document scroll. The old sticky rail / viewport floor is removed, not half kept.
+- The rapid run clicks 5 rows 60 ms apart with positions measured before the first click; the router's existing switching guard drops clicks that arrive during an in-flight switch, which is why the final row is row 5 only when the last click lands after the previous switch settles (it did).
+- Print: Page.printToPDF with preferCSSPageSize and background printing, same seed in both profiles, CreationDate/ModDate/ID stripped before hashing. BEFORE = a copy of the working tree taken before the Guides changes (the Editor worker's ext-before folder, whose guide.css is byte-identical to the pre-change file).

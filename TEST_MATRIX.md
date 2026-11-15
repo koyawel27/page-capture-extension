@@ -222,6 +222,34 @@ Unit: `editor-overview-geometry.test.js` (26) and `editor-overview-state.test.js
 (9) pass. The full unit suite last ran on 2026-11-12 (461/461), before the
 state tests existed.
 
+### Workbench finish polish scenario (2026-11-13; agent evidence, owner acceptance pending)
+
+Joins the `guide-preview` filter (now 9 scenarios; inventory 86).
+
+| Scenario | Expected | Result |
+| --- | --- | --- |
+| `guide-preview polish: selected row, rapid switching, loading feedback, disposed guard` | Opacity-only fade rule and reduced-motion rule present; selected Step row has no inset stripe and the same box as an unselected row; Edit/Preview round trips, a click burst and a history burst each end with one live view matching the URL, no fade class and full opacity; slowed Preview shows loading state, `aria-busy`, "Rendering…" slots with reserved aspect ratios, Print disabled and the title focused; a Preview left mid-render writes nothing afterwards; a fresh Preview settles with `aria-busy=false` | pass (2026-11-13) |
+
+`guides-ui visual alignment` now asserts the selected row differs from an
+unselected one by surface and border colour with no inset shadow (it used to
+assert a fixed border colour and a leading marker).
+
+### Hybrid finish direction (2026-11-15; agent evidence, owner acceptance pending)
+
+Inventory is 87 scenarios. New: `guides-ui library menu` (joins `guides-ui`,
+now 8): separate cover and title links, menu button semantics, focus in and
+return, arrows/Home/End, Escape, outside click, one menu at a time, Open,
+keyboard Delete with scoped deletion, Cancel and completion focus, count
+update. Result: pass (2026-11-15).
+
+Existing scenarios extended, all passing on 2026-11-15: `export menu ui`
+(icon and label on Add to Guide / Copy / Export, DOM and visual order,
+Exported feedback glyph, no bar shift), `context bar a11y` (centred clusters,
+zoom-mode state), `editor dock shell` (shortcut letters on rail focus, no
+overview transition), `workbench subtypes` (neutral selected segment).
+Guide scenarios updated for the new structure (menu-based delete, bar button
+set "Guides, Edit, Print", sheet scrolling in the rail-stability check).
+
 ## Manual test matrix (needs a human on real Chrome)
 
 Priority order. For each: load the unpacked extension, open the page, click the

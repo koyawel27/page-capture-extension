@@ -1,0 +1,124 @@
+MEASUREMENTS (headless Edge 157, DPR 1, stubbed GET_CAPTURE; before = unpacked copy of the tree at the start of this task, after = current tree)
+
+== Fit zoom at 1366x768 (zoom label | stage w x h | viewport h) ==
+tall: before 24% | 309x627 | vp 658.5   after 24% | 311x632 | vp 664   (toolbar 53.5 -> 48, strip 56 -> 56, rail width 76 -> 76)
+short: before 90% | 1147x627 | vp 658.5   after 90% | 1156x632 | vp 664   (toolbar 53.5 -> 48, strip 56 -> 56, rail width 76 -> 76)
+
+== Top-bar shift during feedback at 1366x900 (px, max over left/right/top/bottom edges) ==
+before: Copied -> zoom/undo/other groups max 14.77; Copy button itself 29.53; Copy width 56.28 -> 85.81; text "Copied" back to "Copy", residual after revert 0
+before: Exported -> other groups max 16.33; Export button itself 32.66; Export width 64.73 -> 97.39; text "Exported" back to "Export", residual 0
+before: per-element Copied: {"info-name":0,"info-dims":0,"zoom-out":14.77,"zoom-level":14.77,"zoom-in":14.77,"zoom-fit":14.77,"zoom-full":14.77,"btn-undo":14.77,"btn-redo":14.77,"btn-copy":29.53,"btn-export":0,"btn-add-to-guide":0,"__toolbar":0}
+before: per-element Exported: {"info-name":0,"info-dims":0,"zoom-out":16.33,"zoom-level":16.33,"zoom-in":16.33,"zoom-fit":16.33,"zoom-full":16.33,"btn-undo":16.33,"btn-redo":16.33,"btn-copy":32.66,"btn-export":32.66,"btn-add-to-guide":0,"__toolbar":0}
+after: Copied -> zoom/undo/other groups max 0; Copy button itself 0; Copy width 82 -> 82; text "Copied" back to "Copy", residual after revert 0
+after: Exported -> other groups max 0; Export button itself 0; Export width 96 -> 96; text "Exported" back to "Export", residual 0
+after: per-element Copied: {"info-name":0,"info-dims":0,"zoom-out":0,"zoom-level":0,"zoom-in":0,"zoom-fit":0,"zoom-full":0,"btn-undo":0,"btn-redo":0,"btn-copy":0,"btn-export":0,"btn-add-to-guide":0,"__toolbar":0}
+after: per-element Exported: {"info-name":0,"info-dims":0,"zoom-out":0,"zoom-level":0,"zoom-in":0,"zoom-fit":0,"zoom-full":0,"btn-undo":0,"btn-redo":0,"btn-copy":0,"btn-export":0,"btn-add-to-guide":0,"__toolbar":0}
+
+== Export menu anchoring (menu right edge - trigger right edge; menu top - trigger bottom; px) ==
+before: 1366: right 0, gap 5, menu left 1060 | 560: right 0, gap 5, menu left 254 | 420: right 0, gap 5, menu left 114
+before: while resizing with the menu open: 1100: right 0, gap 5, left 794 | 800: right 0, gap 5, left 494 | 560: right 0, gap 5, left 254 | 420: right 0, gap 5, left 114 | 1366: right 0, gap 5, left 1060
+after: 1366: right 0, gap 5, menu left 1182 | 560: right 0, gap 5, menu left 376 | 420: right 0, gap 5, menu left 236
+after: while resizing with the menu open: 1100: right 0, gap 5, left 916 | 800: right 0, gap 5, left 616 | 560: right 0, gap 5, left 376 | 420: right 0, gap 5, left 236 | 1366: right 0, gap 5, left 1182
+
+== Stage rect delta (max |dx,dy,dw,dh|, px) after, reference state, tall capture, 1366x900 ==
+options open (Highlight): 0
+palette open: 0
+colour changed: 0
+options change (Text): 0
+shapes menu open: 0
+Rectangle options: 0
+options close (Move hint): 0
+select annotation: 0
+deselect (Escape): 0
+multi-select: 0
+Crop in: 0
+Crop out (Cancel): 0
+privacy menu: 0
+multi-select produced: "2 objects selected"; strip height 56
+
+== Overflow / overlap / clipped-control scan (after) ==
+ordinary 420: toolbar h 113.75, strip h 56, strip scrolls inside: true; no overflow, overlap or clipped control
+ordinary 560: toolbar h 113.75, strip h 56, strip scrolls inside: true; no overflow, overlap or clipped control
+ordinary 759: toolbar h 75.75, strip h 56, strip scrolls inside: true; no overflow, overlap or clipped control
+ordinary 760: toolbar h 75.75, strip h 56, strip scrolls inside: true; no overflow, overlap or clipped control
+ordinary 1024: toolbar h 85, strip h 56, strip scrolls inside: true; no overflow, overlap or clipped control
+ordinary 1366: toolbar h 48, strip h 56, strip scrolls inside: false; no overflow, overlap or clipped control
+crop 420: toolbar h 113.75, strip h 56, strip scrolls inside: true; no overflow, overlap or clipped control
+crop 560: toolbar h 113.75, strip h 56, strip scrolls inside: false; no overflow, overlap or clipped control
+crop 759: toolbar h 75.75, strip h 56, strip scrolls inside: false; no overflow, overlap or clipped control
+crop 760: toolbar h 75.75, strip h 56, strip scrolls inside: false; no overflow, overlap or clipped control
+crop 1024: toolbar h 85, strip h 56, strip scrolls inside: false; no overflow, overlap or clipped control
+crop 1366: toolbar h 48, strip h 56, strip scrolls inside: false; no overflow, overlap or clipped control
+guide 420: toolbar h 159.25, strip h 56, strip scrolls inside: false; no overflow, overlap or clipped control
+guide 560: toolbar h 151.75, strip h 56, strip scrolls inside: false; no overflow, overlap or clipped control
+guide 759: toolbar h 123, strip h 56, strip scrolls inside: false; no overflow, overlap or clipped control
+guide 760: toolbar h 123, strip h 56, strip scrolls inside: false; no overflow, overlap or clipped control
+guide 1024: toolbar h 85, strip h 56, strip scrolls inside: false; no overflow, overlap or clipped control
+guide 1366: toolbar h 85, strip h 56, strip scrolls inside: false; no overflow, overlap or clipped control
+saved-step 420: toolbar h 113.75, strip h 56, strip scrolls inside: false; no overflow, overlap or clipped control
+saved-step 560: toolbar h 113.75, strip h 56, strip scrolls inside: false; no overflow, overlap or clipped control
+saved-step 759: toolbar h 85, strip h 56, strip scrolls inside: false; no overflow, overlap or clipped control
+saved-step 760: toolbar h 85, strip h 56, strip scrolls inside: false; no overflow, overlap or clipped control
+saved-step 1024: toolbar h 48, strip h 56, strip scrolls inside: false; no overflow, overlap or clipped control
+saved-step 1366: toolbar h 48, strip h 56, strip scrolls inside: false; no overflow, overlap or clipped control
+
+== Overview ==
+after adding a Redact (synchronous, same task as pointerup): placeholder up true, thumbnail pixels still shown false; thumbnail returned true after 282 ms
+computed transition/animation/opacity on .overview-panel and descendants: none (no transition, no animation, opacity 1 everywhere)
+
+== Contrast (computed colours, background composited from the DOM; text >= 4.5, rings >= 3) ==
+-- light interface theme --
+info-name: {"color":"rgb(242, 237, 228)","size":"13.5px","weight":"600","ratio":14.85}
+info-dims: {"color":"rgb(181, 171, 156)","size":"12.5px","weight":"400","ratio":7.65}
+zoom-level: {"color":"rgb(181, 171, 156)","size":"12.5px","weight":"400","ratio":7.65}
+btn Fit: {"color":"rgb(242, 237, 228)","size":"13px","weight":"400","ratio":14.85}
+btn 100% current: {"color":"rgb(242, 237, 228)","size":"13px","weight":"400","ratio":11.52}
+Add to Guide (hidden here): {"color":"rgb(242, 237, 228)","size":"13px","weight":"500","ratio":13.36}
+Copy: {"color":"rgb(242, 237, 228)","size":"13px","weight":"500","ratio":13.36}
+Export: {"color":"rgb(29, 26, 23)","size":"13px","weight":"600","ratio":7.22}
+strip name: {"color":"rgb(242, 237, 228)","size":"13px","weight":"600","ratio":13.36}
+property label: {"color":"rgb(181, 171, 156)","size":"12px","weight":"400","ratio":6.88}
+select chip: {"color":"rgb(242, 237, 228)","size":"12px","weight":"400","ratio":11.52}
+colour trigger name: {"color":"rgb(242, 237, 228)","size":"12px","weight":"400","ratio":11.52}
+width value: {"color":"rgb(242, 237, 228)","size":"12.5px","weight":"400","ratio":13.36}
+subtype selected: {"color":"rgb(242, 237, 228)","size":"13px","weight":"400","ratio":8.35}
+subtype unselected: {"color":"rgb(181, 171, 156)","size":"13px","weight":"400","ratio":6.88}
+rail label (inactive): {"color":"rgb(181, 171, 156)","size":"11px","weight":"400","ratio":7.65}
+rail label (active): {"color":"rgb(29, 26, 23)","size":"11px","weight":"600","ratio":7.22}
+rail shortcut (hover shown): {"color":"rgb(141, 132, 119)","size":"10px","weight":"400","ratio":4.7}
+overview title: {"color":"rgb(181, 171, 156)","size":"11.5px","weight":"400","ratio":7.65}
+overview size: {"color":"rgb(242, 237, 228)","size":"12.5px","weight":"400","ratio":14.85}
+overview cues: {"color":"rgb(242, 237, 228)","size":"11px","weight":"400","ratio":14.85}
+ringVs: {"ink900":14.85,"ink800":13.36,"ink700":11.52,"brass":2.06}
+shortcutFaintOnRail: 4.7
+subtypeKeylineVsInk800: 4.23
+subtypeSelectedFillVsInk800: 1.6
+-- dark interface theme --
+info-name: {"color":"rgb(242, 237, 228)","size":"13.5px","weight":"600","ratio":14.85}
+info-dims: {"color":"rgb(181, 171, 156)","size":"12.5px","weight":"400","ratio":7.65}
+zoom-level: {"color":"rgb(181, 171, 156)","size":"12.5px","weight":"400","ratio":7.65}
+btn Fit: {"color":"rgb(242, 237, 228)","size":"13px","weight":"400","ratio":14.85}
+btn 100% current: {"color":"rgb(242, 237, 228)","size":"13px","weight":"400","ratio":11.52}
+Add to Guide (hidden here): {"color":"rgb(242, 237, 228)","size":"13px","weight":"500","ratio":13.36}
+Copy: {"color":"rgb(242, 237, 228)","size":"13px","weight":"500","ratio":13.36}
+Export: {"color":"rgb(29, 26, 23)","size":"13px","weight":"600","ratio":7.22}
+strip name: {"color":"rgb(242, 237, 228)","size":"13px","weight":"600","ratio":13.36}
+property label: {"color":"rgb(181, 171, 156)","size":"12px","weight":"400","ratio":6.88}
+select chip: {"color":"rgb(242, 237, 228)","size":"12px","weight":"400","ratio":11.52}
+colour trigger name: {"color":"rgb(242, 237, 228)","size":"12px","weight":"400","ratio":11.52}
+width value: {"color":"rgb(242, 237, 228)","size":"12.5px","weight":"400","ratio":13.36}
+subtype selected: {"color":"rgb(242, 237, 228)","size":"13px","weight":"400","ratio":8.35}
+subtype unselected: {"color":"rgb(181, 171, 156)","size":"13px","weight":"400","ratio":6.88}
+rail label (inactive): {"color":"rgb(181, 171, 156)","size":"11px","weight":"400","ratio":7.65}
+rail label (active): {"color":"rgb(29, 26, 23)","size":"11px","weight":"600","ratio":7.22}
+rail shortcut (hover shown): {"color":"rgb(141, 132, 119)","size":"10px","weight":"400","ratio":4.7}
+overview title: {"color":"rgb(181, 171, 156)","size":"11.5px","weight":"400","ratio":7.65}
+overview size: {"color":"rgb(242, 237, 228)","size":"12.5px","weight":"400","ratio":14.85}
+overview cues: {"color":"rgb(242, 237, 228)","size":"11px","weight":"400","ratio":14.85}
+ringVs: {"ink900":14.85,"ink800":13.36,"ink700":11.52,"brass":2.06}
+shortcutFaintOnRail: 4.7
+subtypeKeylineVsInk800: 4.23
+subtypeSelectedFillVsInk800: 1.6
+Focus ring: 2px ivory (#f2ede4), offset 2px, so it is read against the surrounding chrome surface: ink-900 14.85, ink-800 13.36, ink-700 11.52 (>= 3). The ring is never drawn directly on the brass tile.
+Notes: before-Export/Copy shift today measured 14.77 / 16.33 px for the zoom group (the 2.3 px in HANDOFF is an older figure); after: 0.
+Export busy label 'Exporting…' (JPEG path, transient) is wider than the reserved 96px and may shift by its own width; not part of the 1.6 s success state.

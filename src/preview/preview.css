@@ -70,7 +70,25 @@
   --pc-hover: var(--tall-wb-ink-600);
   --pc-danger: var(--tall-wb-danger-on-ink);
   --pc-focus: var(--tall-wb-focus-on-ink);
+  /* Hybrid finish (D066): quiet chrome roles. Faint on-ink text and the filled
+     "chip" surfaces (no outline) used by the strip, rail hover and menus. */
+  --faint: var(--tall-wb-on-ink-faint, #8d8477);
+  --chip: var(--tall-wb-ink-700);
+  --chip-hover: var(--tall-wb-ink-600);
+  --hairline: var(--tall-wb-ink-600);
   color-scheme: dark;
+}
+
+/* Keyboard focus on charcoal: one visible ivory ring on every chrome control,
+   in both interface themes (--focus resolves to ivory inside this scope). */
+.toolbar :focus-visible,
+.tool-dock :focus-visible,
+.context-bar :focus-visible,
+.color-palette :focus-visible,
+.export-menu :focus-visible,
+.guide-chooser :focus-visible {
+  outline: 2px solid var(--tall-wb-focus-on-ink);
+  outline-offset: 2px;
 }
 
 .toolbar,
@@ -142,17 +160,23 @@ body {
 
 /* ---- toolbar ---- */
 
-/* ---- toolbar: single coherent document/action bar ----
-   Identity (title + dimensions) left, viewport + document actions right, in
-   ONE wrapping row — no second action row, no wasted vertical chrome. Narrow
-   widths wrap deliberately (reachability first). */
+/* ---- toolbar: single coherent document/action bar (hybrid finish, D066) ----
+   Direction A's top bar: file name (semibold) and meta (muted) at the left,
+   zoom and history clusters in the middle (quiet borderless buttons, a hairline
+   between the clusters), Add to Guide / Copy / Export at the right (Direction
+   B's icon buttons). A deliberate 48px bar. From 1100px the bar is a 4-column
+   grid whose two outer columns are equal, so the clusters stay centred whatever
+   the width of the right-hand actions (Copied / Exported labels move nothing
+   else). Below 1100px it wraps (reachability first), as before. */
 .toolbar {
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  gap: 8px 12px;
+  flex: none;
+  gap: 8px 16px;
   flex-wrap: wrap;
-  padding: 8px 12px;
+  min-height: 48px;
+  padding: 8px 16px;
   background: var(--tall-wb-ink-900);
   border-bottom: 1px solid var(--tall-wb-ink-950);
 }
@@ -160,11 +184,56 @@ body {
 .toolbar-group {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 2px;
 }
 
 .doc-actions {
   flex-wrap: wrap;
+}
+
+.toolbar .zoom {
+  gap: 2px;
+}
+
+/* Action groups at the right breathe more than the icon clusters. */
+.toolbar-secondary .toolbar-group {
+  gap: 8px;
+}
+
+@media (min-width: 1100px) {
+  .toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto minmax(0, 1fr);
+    column-gap: 0;
+    row-gap: 8px;
+  }
+
+  .toolbar .info {
+    margin-right: 16px;
+  }
+
+  .toolbar .zoom {
+    padding: 0 10px 0 0;
+  }
+
+  .toolbar .doc-actions {
+    flex-wrap: nowrap;
+    padding: 0 0 0 10px;
+    border-left: 1px solid var(--hairline);
+  }
+
+  .toolbar .toolbar-secondary {
+    margin-left: 16px;
+    justify-self: end;
+    align-self: stretch;
+  }
+
+  /* Guide mode (a status line and Save as Step) keeps its own second row, as it
+     did before: the right-hand actions never crowd the clusters. */
+  .toolbar:has(#guide-controls:not([hidden]) :is(#btn-save-step:not([hidden]), #guide-status:not([hidden]))) .toolbar-secondary {
+    grid-column: 1 / -1;
+    margin-left: 0;
+  }
 }
 
 /* ---- Workbench layout: options strip, tool rail / bottom dock, overview slot ----
@@ -214,9 +283,9 @@ body {
   gap: 6px;
   min-width: max-content;
   padding: var(--pc-space-xs);
-  border: 1px solid var(--pc-border);
+  border: 0;
   border-radius: var(--pc-radius-md);
-  background: var(--pc-surface-raised);
+  background: transparent;
 }
 
 /* Below 760px: bottom dock after the viewport (visual order; DOM order keeps
@@ -246,9 +315,10 @@ body {
   }
 }
 
-/* Left tool rail (>= 760px): same buttons, order and labels, stacked. Shortcut
-   letters are small decorative hints (CSS only: never part of the accessible
-   name or the button text). */
+/* Left tool rail (>= 760px): same buttons, order and labels, stacked (Direction
+   A: icon above a small label). Shortcut letters are CSS-only hints (never part
+   of the accessible name or the button text) shown only while the pointer is
+   over the rail or focus is inside it; they stay in titles and aria-keyshortcuts. */
 @media (min-width: 760px) {
   .tool-dock {
     width: 76px;
@@ -288,65 +358,89 @@ body {
     flex-direction: column;
   }
 
-  .tool-dock .dock-btn {
+  .tool-dock .dock-row .dock-btn {
     position: relative;
     width: 100%;
     min-width: 0;
-    min-height: 48px;
+    min-height: 50px;
     padding: 5px 2px;
-  }
-
-  .tool-dock .dock-btn:not(.is-active-tool) {
-    background: transparent;
-    border-color: transparent;
-  }
-
-  .tool-dock .dock-btn:not(.is-active-tool):hover:not(:disabled) {
-    background: var(--btn-hover);
-  }
-
-  .tool-dock .dock-btn:not(.is-active-tool):active:not(:disabled) {
-    background: var(--btn-pressed);
   }
 
   .tool-dock .dock-btn[data-shortcut]::after {
     content: attr(data-shortcut) / "";
     position: absolute;
-    top: 3px;
-    right: 5px;
+    top: 4px;
+    right: 6px;
     font-size: 10px;
     line-height: 1;
-    font-weight: 600;
-    opacity: 0.7;
+    font-weight: 400;
+    color: var(--faint);
+    opacity: 0;
   }
 
-  .tool-dock .dock-separator {
+  .tool-dock:hover .dock-btn[data-shortcut]::after,
+  .tool-dock:focus-within .dock-btn[data-shortcut]::after {
+    opacity: 1;
+  }
+
+  .tool-dock .dock-btn.is-active-tool[data-shortcut]::after {
+    color: color-mix(in srgb, var(--accent-fg) 65%, transparent);
+  }
+
+  .tool-dock .dock-row .dock-separator {
     width: auto;
     height: 1px;
-    margin: 4px 8px;
+    margin: 6px 10px;
     align-self: stretch;
   }
 }
 
-.dock-btn {
+.tool-dock .dock-btn {
   display: inline-flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: 4px;
   min-width: 64px;
   min-height: 54px;
   padding: 6px 10px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 400;
   transition: background-color 90ms ease, border-color 90ms ease;
 }
 
-/* Reduced motion (Slice D §14): M-UX1's only transitions are tiny
-   color/border state fades — drop them for users who prefer less motion.
-   Functional timing, capture, pointer, crop, and focus are untouched. */
+/* Reduced motion (Slice D §14): drop the tiny color/border state fade. */
 @media (prefers-reduced-motion: reduce) {
-  .dock-btn {
+  .tool-dock .dock-btn {
     transition: none;
   }
+}
+
+/* Quiet rail/dock: inactive tools muted and borderless, brighter on hover; the
+   active tool is the brass tile with a dark icon and a semibold label. */
+.tool-dock .dock-btn:hover:not(:disabled):not(.is-active-tool) {
+  background: var(--tall-wb-ink-800);
+  color: var(--fg);
+}
+
+.tool-dock .dock-btn:active:not(:disabled):not(.is-active-tool) {
+  background: var(--tall-wb-ink-700);
+}
+
+.tool-dock .dock-btn.is-active-tool,
+.tool-dock .dock-btn.is-active-tool:hover:not(:disabled) {
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.tool-dock .dock-btn.is-active-tool:hover:not(:disabled) {
+  background: var(--accent-pressed);
+}
+
+.tool-dock .dock-btn.is-active-tool .dock-label {
+  font-weight: 600;
 }
 
 .dock-icon {
@@ -356,18 +450,18 @@ body {
 }
 
 .dock-label {
-  font-size: 12px;
+  font-size: 11px;
   line-height: 1.2;
-  font-weight: 600;
+  font-weight: 400;
   white-space: nowrap;
 }
 
-.dock-separator {
+.tool-dock .dock-separator {
   flex: none;
   align-self: stretch;
   width: 1px;
   margin: 6px 2px;
-  background: var(--pc-border);
+  background: var(--tall-wb-ink-700);
 }
 
 /* Dock-anchored menus escape the inner horizontal scroller via fixed
@@ -431,21 +525,42 @@ body {
   top: calc(100% + 5px);
   left: 0;
   display: grid;
-  min-width: 132px;
-  gap: 4px;
-  padding: 5px;
+  min-width: 148px;
+  gap: 2px;
+  padding: 4px;
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: var(--tall-radius-surface);
   background: var(--surface);
-  box-shadow: 0 12px 32px rgb(20 18 16 / 0.42), 0 0 0 1px rgb(255 255 255 / 0.06);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.32);
 }
 
+/* Quiet menu rows (hybrid finish): borderless, transparent, hover and checked
+   states are neutral fills. */
 .shapes-menu .btn,
-.privacy-menu .btn {
+.privacy-menu .btn,
+.export-menu .btn {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--tall-radius-small);
+  background: transparent;
+  font-size: 13px;
+  font-weight: 400;
   text-align: left;
+}
+
+.shapes-menu .btn:hover:not(:disabled),
+.privacy-menu .btn:hover:not(:disabled),
+.export-menu .btn:hover:not(:disabled) {
+  background: var(--chip);
+}
+
+.shapes-menu .btn:active:not(:disabled),
+.privacy-menu .btn:active:not(:disabled),
+.export-menu .btn:active:not(:disabled) {
+  background: var(--chip-hover);
 }
 
 /* Export menu (M-EXP1 Slice C): same surface language as the dock menus, but
@@ -466,16 +581,12 @@ body {
   width: max-content;
   max-width: calc(100vw - 16px);
   min-width: 168px;
-  gap: 4px;
-  padding: 5px;
+  gap: 2px;
+  padding: 4px;
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: var(--tall-radius-surface);
   background: var(--surface);
-  box-shadow: 0 12px 32px rgb(20 18 16 / 0.42), 0 0 0 1px rgb(255 255 255 / 0.06);
-}
-
-.export-menu .btn {
-  text-align: left;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.32);
 }
 
 .export-separator {
@@ -510,8 +621,8 @@ body {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 8px 20px;
-  padding: 0 12px;
+  gap: 8px 16px;
+  padding: 0 16px;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: thin;
@@ -535,7 +646,7 @@ body {
    ring (ivory on chrome), which stays distinct from the destructive color. */
 .btn.context-delete {
   color: var(--pc-danger);
-  border-color: var(--pc-danger);
+  border-color: transparent;
 }
 
 .btn.context-delete:hover:not(:disabled) {
@@ -548,20 +659,20 @@ body {
 
 .btn.context-delete:disabled {
   color: var(--pc-danger);
-  border-color: color-mix(in srgb, var(--pc-danger) 55%, var(--btn-border));
+  border-color: transparent;
 }
 
 .properties-context {
   min-width: 5.5em;
   color: var(--fg);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .property-controls {
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 0 20px;
+  gap: 0 16px;
   min-width: 0;
 }
 
@@ -586,41 +697,71 @@ body {
   display: none;
 }
 
-/* Segmented subtype control (Shapes / Privacy): one visible choice among the
-   same tools the menus select. */
+/* Strip buttons: filled chips without outlines; Apply Crop keeps the brass. */
+.options-actions .btn {
+  height: 32px;
+  padding: 0 12px;
+  border-color: transparent;
+  border-radius: var(--tall-radius-small);
+  background: var(--chip);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.options-actions .btn:hover:not(:disabled) {
+  background: var(--chip-hover);
+}
+
+.options-actions .btn.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent-edge);
+  color: var(--accent-fg);
+  font-weight: 600;
+}
+
+.options-actions .btn.btn-primary:hover:not(:disabled) {
+  background: var(--accent-pressed);
+}
+
+/* Segmented subtype control (Shapes / Privacy): quiet segments, the selected
+   one a neutral filled state (never brass). A hairline closes the group. */
 .subtype-switch {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--btn-border);
-  border-radius: 9px;
-  background: var(--tall-wb-ink-900);
+}
+
+.subtype-switch::after {
+  content: "";
+  width: 1px;
+  height: 20px;
+  margin-left: 14px;
+  background: var(--hairline);
 }
 
 .subtype-option {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 30px;
+  gap: 7px;
+  height: 32px;
   padding: 0 10px;
-  border: 1px solid transparent;
-  border-radius: 7px;
+  border: 0;
+  border-radius: var(--tall-radius-small);
   background: transparent;
-  color: var(--fg);
+  color: var(--muted);
   font: inherit;
-  font-weight: 600;
   cursor: pointer;
 }
 
 .subtype-option:hover {
-  background: var(--btn-hover);
+  background: var(--chip);
+  color: var(--fg);
 }
 
 .subtype-option[aria-checked="true"] {
-  background: var(--accent);
-  border-color: var(--accent-edge);
-  color: var(--accent-fg);
+  background: var(--chip-hover);
+  color: var(--fg);
+  box-shadow: inset 0 0 0 1px var(--faint);
 }
 
 .subtype-option:focus-visible {
@@ -628,35 +769,39 @@ body {
   outline-offset: 2px;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .subtype-option {
-    transition: background-color 90ms ease, border-color 90ms ease;
-  }
-}
-
 /* One row in the strip: a muted label beside its 36px control, so labels and
    control edges line up whatever the control type. */
 .property-field {
-  --property-control-height: 34px;
+  --property-control-height: 32px;
   display: flex;
   align-items: center;
   gap: 8px;
   color: var(--muted);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 400;
 }
 
+/* Filled chip controls without outlines (select, colour trigger). */
 .property-select {
   min-height: var(--property-control-height, 36px);
   height: var(--property-control-height, 36px);
   width: auto;
   max-width: none;
-  padding: 4px 7px;
-  border: 1px solid var(--btn-border);
-  border-radius: 7px;
-  background: var(--btn-bg);
+  padding: 4px 26px 4px 9px;
+  border: 0;
+  border-radius: var(--tall-radius-small);
+  background-color: var(--chip);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 16 16' fill='none' stroke='%23b5ab9c' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 6.5L8 10l3.5-3.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
   color: var(--fg);
   font: inherit;
+  appearance: none;
+  cursor: pointer;
+}
+
+.property-select:hover {
+  background-color: var(--chip-hover);
 }
 
 /* Compact color trigger: current color chip + name; opens the palette. */
@@ -666,19 +811,29 @@ body {
   gap: 8px;
   min-height: var(--property-control-height, 36px);
   height: var(--property-control-height, 36px);
-  padding: 3px 10px 3px 6px;
-  border-radius: 7px;
-  font-size: 12px;
-  font-weight: 600;
+  padding: 3px 9px 3px 8px;
+  border-radius: var(--tall-radius-small);
+  font-size: 13px;
+  font-weight: 400;
   color: var(--fg);
 }
 
+.btn.color-trigger:not(:disabled) {
+  background: var(--chip);
+  border-color: transparent;
+  font-weight: 400;
+}
+
+.btn.color-trigger:hover:not(:disabled) {
+  background: var(--chip-hover);
+}
+
 .color-trigger-chip {
-  width: 22px;
-  height: 22px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
   background: var(--swatch-color);
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.22);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.25);
 }
 
 .color-trigger-name {
@@ -705,9 +860,9 @@ body {
   z-index: 6;
   padding: 8px;
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: var(--tall-radius-surface);
   background: var(--surface);
-  box-shadow: 0 12px 32px rgb(20 18 16 / 0.42), 0 0 0 1px rgb(255 255 255 / 0.06);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.32);
 }
 
 .color-swatches {
@@ -730,7 +885,7 @@ body {
 }
 
 .color-swatch:hover {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--muted);
   outline-offset: 2px;
 }
 
@@ -778,6 +933,7 @@ body {
 
 .width-value {
   min-width: 3.2em;
+  font-size: 12.5px;
   color: var(--fg);
   font-variant-numeric: tabular-nums;
 }
@@ -786,10 +942,10 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 40px;
-  height: var(--property-control-height, 36px);
-  border: 1px solid var(--border);
-  border-radius: 7px;
+  width: 38px;
+  height: 24px;
+  border: 0;
+  border-radius: 4px;
   /* Light chip in both schemes so dark and light sample strokes both read
      (.is-light adds the dark hairline for white strokes). */
   background: var(--tall-wb-inset-light);
@@ -820,25 +976,29 @@ body {
 }
 
 .info-name {
+  font-size: 13.5px;
   font-weight: 600;
   max-width: 420px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  flex: none;
+  /* The name gives way first so the dimensions/meta stay readable. */
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 .info-dim {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 12.5px;
   font-variant-numeric: tabular-nums;
-  min-width: 0;
+  flex: none;
+  white-space: nowrap;
 }
 
 .btn {
   padding: 6px 12px;
   border: 1px solid var(--btn-border);
-  border-radius: 8px;
+  border-radius: var(--tall-radius-control);
   background: var(--btn-bg);
   color: var(--fg);
   font: inherit;
@@ -893,7 +1053,7 @@ body {
 
 /* Guide actions (M-G3): restrained context + Save as Step next to export. */
 .guide-status {
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--muted);
   overflow-wrap: anywhere;
 }
@@ -901,6 +1061,13 @@ body {
 /* Add to Guide chooser (M-G3 Slice C): same anchor-wrap convention as the
    Shapes/Privacy menus — the panel opens directly beneath its trigger. */
 .guide-anchor-wrap {
+  /* Static on purpose: the chooser is anchored to the right edge of the whole
+     action row (.toolbar-secondary), because Add to Guide now sits LEFT of Copy
+     and Export and a trigger-anchored panel could hang off the left edge. */
+  position: static;
+}
+
+.toolbar-secondary {
   position: relative;
 }
 
@@ -916,9 +1083,9 @@ body {
   overflow-y: auto;
   padding: 10px;
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: var(--tall-radius-surface);
   background: var(--surface);
-  box-shadow: 0 12px 32px rgb(20 18 16 / 0.42), 0 0 0 1px rgb(255 255 255 / 0.06);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.32);
 }
 
 .guide-chooser[hidden] {
@@ -928,7 +1095,7 @@ body {
 .guide-chooser-title {
   margin: 0;
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .guide-chooser-list {
@@ -944,7 +1111,7 @@ body {
   width: 100%;
   padding: 6px 8px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--tall-radius-small);
   background: var(--btn-bg);
   color: var(--fg);
   font: inherit;
@@ -959,7 +1126,8 @@ body {
 }
 
 .guide-chooser-target[aria-pressed="true"] {
-  border-color: var(--accent);
+  border-color: var(--muted);
+  background: var(--chip-hover);
 }
 
 .guide-chooser-target:focus-visible,
@@ -999,7 +1167,7 @@ body {
   font-size: 12px;
   padding: 6px 8px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--tall-radius-control);
   background: var(--bg);
   color: var(--fg);
 }
@@ -1030,25 +1198,27 @@ body {
 /* Slice 1A: Export is the primary document action in ordinary capture
    editing. While Save as Step (guide mode) or Save Step (saved-Step editing)
    is visible, that save action takes primary emphasis and Export drops to the
-   secondary look. Driven by the existing hidden states, so no DOM/JS change;
-   the active-tool brass is a separate state and is not affected. */
+   lined secondary look. Driven by the existing hidden states, so no DOM/JS
+   change; the active-tool brass is a separate state and is not affected. */
 .toolbar:has(#guide-controls:not([hidden]) #btn-save-step:not([hidden])) #btn-export,
 .toolbar:has(#step-edit-controls:not([hidden])) #btn-export {
-  background: var(--btn-bg);
-  border-color: var(--btn-border);
+  background: var(--tall-wb-ink-800);
+  border-color: transparent;
+  box-shadow: inset 0 0 0 1px var(--hairline);
   color: var(--fg);
+  font-weight: 500;
 }
 
 .toolbar:has(#guide-controls:not([hidden]) #btn-save-step:not([hidden])) #btn-export:hover:not(:disabled),
 .toolbar:has(#step-edit-controls:not([hidden])) #btn-export:hover:not(:disabled) {
-  background: var(--btn-hover);
-  border-color: var(--btn-border);
+  background: var(--chip);
+  border-color: transparent;
 }
 
 .toolbar:has(#guide-controls:not([hidden]) #btn-save-step:not([hidden])) #btn-export:active:not(:disabled),
 .toolbar:has(#step-edit-controls:not([hidden])) #btn-export:active:not(:disabled) {
-  background: var(--btn-pressed);
-  border-color: var(--btn-border);
+  background: var(--chip-hover);
+  border-color: transparent;
 }
 
 .icon-btn {
@@ -1056,6 +1226,102 @@ body {
   padding: 6px 0;
   text-align: center;
   font-size: 15px;
+}
+
+/* ---- document bar buttons (hybrid finish) ----
+   Quiet: borderless, transparent, hover/current = ink-700. Lined (Add to Guide,
+   Copy, Cancel): charcoal-800 fill with an ink-600 keyline. Primary (Export,
+   Save as Step, Save Step): brass. One 30px height and the small radius. */
+.toolbar .btn-bar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--tall-radius-small);
+  background: transparent;
+  color: var(--fg);
+  font-size: 13px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.toolbar .btn-bar:hover:not(:disabled) {
+  background: var(--chip);
+}
+
+.toolbar .btn-bar:active:not(:disabled) {
+  background: var(--chip-hover);
+}
+
+.toolbar .btn-bar.is-current-zoom {
+  background: var(--chip);
+}
+
+.toolbar .btn-bar:disabled {
+  background: transparent;
+  color: var(--faint);
+  opacity: 1;
+}
+
+.toolbar .icon-btn.btn-bar {
+  width: 30px;
+  padding: 0;
+}
+
+.toolbar .icon-btn.btn-bar .btn-icon {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+
+.toolbar .btn-bar-line,
+.toolbar .btn-bar-line:disabled {
+  background: var(--tall-wb-ink-800);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  font-weight: 500;
+}
+
+.toolbar .btn-bar-line:hover:not(:disabled) {
+  background: var(--chip);
+}
+
+.toolbar .btn-bar-line:active:not(:disabled) {
+  background: var(--chip-hover);
+}
+
+.toolbar .btn-bar.btn-primary,
+.toolbar .btn-bar.btn-primary:hover:not(:disabled) {
+  border: 1px solid var(--accent-edge);
+  font-weight: 600;
+}
+
+.toolbar .btn-bar.btn-primary {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+.toolbar .btn-bar.btn-primary:hover:not(:disabled),
+.toolbar .btn-bar.btn-primary:active:not(:disabled) {
+  background: var(--accent-pressed);
+}
+
+.toolbar .btn-bar.btn-primary:disabled {
+  background: color-mix(in srgb, var(--accent) 16%, var(--tall-wb-ink-800));
+  border-color: color-mix(in srgb, var(--accent-edge) 40%, var(--hairline));
+  color: var(--muted);
+}
+
+/* Copy and Export reserve the width of their success labels (Copied, Exported),
+   so the feedback state moves nothing in the bar. */
+.toolbar #btn-copy {
+  min-width: 82px;
+}
+
+.toolbar #btn-export {
+  min-width: 96px;
 }
 
 /* Slice 2A: one local SVG line-icon language for the document bar and the
@@ -1088,7 +1354,9 @@ body {
   height: 16px;
 }
 
-/* Transient success mark after Copy / Export (replaces a text check glyph). */
+/* Transient success mark after Copy / Export. On the icon buttons it REPLACES
+   the leading glyph (same 14px box, so nothing moves); only a glyph-less button
+   gets the old trailing mark. */
 .btn-check {
   width: 13px;
   height: 13px;
@@ -1097,9 +1365,29 @@ body {
   stroke-width: 1.8;
 }
 
+.btn-glyph {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.btn-glyph.btn-check {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  stroke-width: 1.8;
+}
+
 .zoom-level {
   min-width: 44px;
   text-align: center;
+  font-size: 12.5px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -1110,7 +1398,7 @@ body {
   margin: 8px 12px 0;
   padding: 8px 12px;
   border: 1px solid var(--notice-border);
-  border-radius: 8px;
+  border-radius: var(--tall-radius-surface);
   background: var(--notice-bg);
   color: var(--notice-fg);
 }
@@ -1495,11 +1783,11 @@ body {
   cursor: crosshair;
 }
 
-.shapes-menu .is-active-subtool,
-.privacy-menu .is-active-subtool {
-  border-color: var(--accent);
-  color: var(--accent-strong);
-  box-shadow: inset 0 0 0 1px var(--accent);
+.shapes-menu .btn.is-active-subtool,
+.privacy-menu .btn.is-active-subtool {
+  background: var(--chip-hover);
+  color: var(--fg);
+  font-weight: 600;
 }
 
 #shot {

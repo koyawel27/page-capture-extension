@@ -51,6 +51,48 @@ function hideMessage() {
   els.messageView.hidden = true;
 }
 
+// ---- View settle (finish polish) ------------------------------------------
+// A short opacity-only fade of the incoming view's content (CSS: .is-view-enter,
+// see guide.css). Presentation only, started AFTER the view is built, unhidden
+// and focus-ready, so it never delays interactivity, focus or Print readiness.
+// It is skipped for a hidden tab and for reduced motion, ends on animationend,
+// and always has a timer and visibility fallback: content can never stay
+// translucent. Every new render clears any earlier animation first.
+const VIEW_ENTER_CLASS = 'is-view-enter';
+const VIEW_ENTER_FALLBACK_MS = 400;
+let endViewEnter = null;
+
+function clearViewEnter() {
+  if (endViewEnter) endViewEnter();
+  for (const section of [els.myGuides, els.workspace, els.preview]) section.classList.remove(VIEW_ENTER_CLASS);
+}
+
+function playViewEnter(section) {
+  clearViewEnter();
+  if (document.visibilityState === 'hidden') return;
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  section.classList.add(VIEW_ENTER_CLASS);
+  let timer = 0;
+  const finish = () => {
+    clearTimeout(timer);
+    section.classList.remove(VIEW_ENTER_CLASS);
+    section.removeEventListener('animationend', onAnimationEnd);
+    section.removeEventListener('animationcancel', finish);
+    document.removeEventListener('visibilitychange', finish);
+    if (endViewEnter === finish) endViewEnter = null;
+  };
+  // animationend bubbles from each animated child; the first end is enough
+  // (all children share one duration).
+  const onAnimationEnd = (event) => {
+    if (event.target.parentElement === section) finish();
+  };
+  section.addEventListener('animationend', onAnimationEnd);
+  section.addEventListener('animationcancel', finish);
+  document.addEventListener('visibilitychange', finish);
+  timer = setTimeout(finish, VIEW_ENTER_FALLBACK_MS);
+  endViewEnter = finish;
+}
+
 /** In-page navigation: awaits the current view's dispose (autosave flush);
  * a blocked navigation (conflict/failed write) changes nothing on screen. */
 async function navigate(url, { replace = false } = {}) {
@@ -82,6 +124,7 @@ function renderFromLocation() {
 
 async function renderFromLocationInner() {
   hideMessage();
+  clearViewEnter();
   els.topbarActions.replaceChildren();
   const location = parseGuideLocation(document.location.search);
   // View identity for view-scoped CSS (notably print rules, which must never
@@ -114,6 +157,7 @@ async function renderFromLocationInner() {
     els.workspace.hidden = false;
     els.preview.hidden = true;
     current.focus?.();
+    playViewEnter(els.workspace);
     return;
   }
   if (location.view === 'preview') {
@@ -139,6 +183,7 @@ async function renderFromLocationInner() {
     els.workspace.hidden = true;
     els.preview.hidden = false;
     current.focus?.();
+    playViewEnter(els.preview);
     return;
   }
   current = renderMyGuides(context({ section: els.myGuides }));

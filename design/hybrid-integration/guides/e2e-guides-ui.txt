@@ -1,0 +1,51 @@
+[e2e] starting fixture server...
+[e2e] fixtures at http://127.0.0.1:63243/fixture/
+
+[e2e] === suite === building test extension...
+[e2e] launching C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe (headless)...
+[e2e] DevTools on port 63244
+[e2e] extension loaded: kcikcpfdhddbamhccpodkcehjdjmoblf
+[e2e] 0.0s  START guides-ui core
+[e2e] 1.9s  #1  PASS  guides-ui: My Guides shell, empty state, required title, create, duplicates, routing
+[e2e] 1.9s  START guides-ui autosave + conflict
+[e2e] runner keepalive attached (background throttling disabled, active state re-asserted every 10s)
+[e2e] suite: runner open; waiting for report (up to 7 min)...
+[e2e] 8.2s  #2  PASS  guides-ui: autosave persistence, rapid sequential edits, real two-context revision conflict
+[e2e] 8.2s  START guides-ui deletion + corrupt + stale
+[e2e] 10.9s  #3  PASS  guides-ui: delete flows, Delete All, malformed-record visibility, stale URL, session cleanup
+[e2e] 10.9s  START guides-ui library menu
+[e2e] 12.5s  #4  PASS  guides-ui library menu: tile links, per-guide menu, keyboard path, scoped delete
+[e2e] 12.5s  START guides-ui layout + keyboard
+[e2e] 14.2s  #5  PASS  guides-ui: narrow-width sidebar collapse without overflow, keyboard create flow
+[e2e] 14.2s  START guides-ui visual alignment
+[e2e] 15.0s  heartbeat
+[e2e] 15.5s  #6  PASS  guides-ui: visual alignment tokens, rows, narrow My Guides
+[e2e] 15.5s  START popup guides entry
+[e2e] 24.4s  #7  PASS  popup: My Guides opens once, focuses the registered tab, falls back when stale, preserves the workspace
+[e2e] 24.4s  START popup stale active preserves registry
+[e2e] 26.4s  #8  PASS  popup: stale active guide clears the session block, preserves the tab registry
+[e2e] suite: 8 passed, 0 failed
+
+=== E2E RESULTS ===
+PASS  guides-ui: My Guides shell, empty state, required title, create, duplicates, routing
+PASS  guides-ui: autosave persistence, rapid sequential edits, real two-context revision conflict
+PASS  guides-ui: delete flows, Delete All, malformed-record visibility, stale URL, session cleanup
+PASS  guides-ui library menu: tile links, per-guide menu, keyboard path, scoped delete
+PASS  guides-ui: narrow-width sidebar collapse without overflow, keyboard create flow
+PASS  guides-ui: visual alignment tokens, rows, narrow My Guides
+PASS  popup: My Guides opens once, focuses the registered tab, falls back when stale, preserves the workspace
+PASS  popup: stale active guide clears the session block, preserves the tab registry
+
+8 passed, 0 failed in 1 part(s) (Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36 Edg/157.0.0.0)
+
+--- runner log ---
+runner starting; base = http://127.0.0.1:63243/fixture/ focus = guides-ui part = -
+PASS guides-ui: My Guides shell, empty state, required title, create, duplicates, routing
+PASS guides-ui: autosave persistence, rapid sequential edits, real two-context revision conflict
+PASS guides-ui: delete flows, Delete All, malformed-record visibility, stale URL, session cleanup
+PASS guides-ui library menu: tile links, per-guide menu, keyboard path, scoped delete
+PASS guides-ui: narrow-width sidebar collapse without overflow, keyboard create flow
+PASS guides-ui: visual alignment tokens, rows, narrow My Guides
+PASS popup: My Guides opens once, focuses the registered tab, falls back when stale, preserves the workspace
+PASS popup: stale active guide clears the session block, preserves the tab registry
+SUMMARY 8 passed, 0 failed

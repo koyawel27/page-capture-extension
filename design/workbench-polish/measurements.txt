@@ -1,0 +1,79 @@
+Workbench finish polish: measurements (agent evidence)
+Headless Edge 157.0.4341.46, Windows 11, DPR 1, unpacked copies (before = git archive 0f204e9, after = working tree),
+real chrome-extension:// pages, fictional data seeded through the Guide store. Scripts outside the repo.
+Real input = CDP mouse/keyboard events. Viewport widths are the emulated window; the page content width is 15 px less
+where a vertical scrollbar shows (1351 at "1366", 405 at "420").
+
+1. Steps rail, tall-to-short Step switch (bottom of the 2600 px Step 2, then a real click on short Step 4, pointer not moved)
+   viewport   before rail/row delta   after rail/row delta
+   1366x768   0 / 0 px                0 / 0 px     (rail top 12 -> 12; Step 4 selected in both)
+   1024x768   0 / 0 px                0 / 0 px
+   Result: 0 px, unchanged.
+
+2. Selected vs unselected Step row (1366, light)
+   before: selected border rgb(93,86,75), box-shadow "rgb(156,122,44) 3px 0 0 0 inset, rgba(0,0,0,.08) 0 1px 3px"
+   after : selected border mix of muted+line (color(srgb 0.654 0.624 0.569)), box-shadow "rgba(0,0,0,.08) 0 1px 3px" (no inset stripe)
+   border width 1px on selected and unselected rows in both builds; row width 188 px, x 68 in both.
+   Row box before/after a real click that selects it (Step 4 row): x 68, y 450.98, 188 x 54 -> x 68, y 450.98, 188 x 54 (delta 0).
+   (A selected row is taller than another unselected row only because its title wraps to 3 lines; same in before.)
+   Selected row border vs rail background (light/dark): before 5.67 / 7.78; after 2.05 / 3.18. Selected fill vs page 1.20 / 1.10.
+   Selected title text vs row fill 15.61 / 14.54 (unchanged). The state is also carried by 600 weight and aria-current.
+
+3. Chrome Edit | Preview switch rect (x, y, w x h), Workspace vs Preview, real click on the switch
+   width  build   Workspace              Preview                bar height W/P   delta x,y
+   1366   before  589.2, 8, 172.6x39.5   589.2, 8, 172.6x39.5   55.5 / 55.5     0, 0
+   1366   after   589.2, 8, 172.6x39.5   589.2, 8, 172.6x39.5   55.5 / 55.5     0, 0
+   420    before  12, 51.5, 172.6x39.5   129.3, 8, 172.6x39.5   99 / 55.5        +117.3, -43.5   (the jump this pass fixes)
+   420    after   12, 51.5, 172.6x39.5   12, 51.5, 172.6x39.5   99 / 99          0, 0
+   Back to Workspace after Preview: same rect as the first Workspace rect (both widths).
+   Sweep (after, light, Workspace vs Preview): 1366, 1100, 900 identical; 760, 700, 640, 560, 480, 420 identical (bar 99 px);
+   820 differs 7.5 px in x only because Preview has a page scrollbar and the Workspace has none at that height; 380 px (below the
+   range checked) wraps the Workspace actions to a third row (switch y 71.3 vs 51.5).
+
+4. Edit/Preview fade (visible headless page, real click, requestAnimationFrame samples of .preview-doc opacity)
+   before: no animation (class never added, opacity 1 in all 51 frames).
+   after : class is-view-enter seen, first frame opacity 0, minimum 0, final 1.0, class removed once settled; animation
+           "view-enter 0.12s ease-out" (opacity only, no transform).
+   Fallback proof (animation forced to 30 s so animationend cannot arrive): class present at 150 ms (opacity 0.0085), removed
+   by the 400 ms timer, opacity 1.0 at 850 ms.
+   Hidden E2E page: the fade is skipped for a hidden tab (document.visibilityState); the E2E scenario asserts no is-view-enter
+   class and opacity 1 on all live view children after switching.
+
+5. prefers-reduced-motion: reduce emulation (after)
+   .is-view-enter child animation-name none, duration 0s; Guide title, Step title and Step row transition none 0s;
+   the router never added the fade class during a real Edit -> Preview switch. (A first version of the rule lost on
+   specificity and still reported "view-enter"; found by this emulation and fixed before the final runs.)
+
+6. Contrast of rings and softened borders (WCAG ratio; adjacent colours composited)
+                                              light                  dark
+   CORRECTED ring colour (lead review): --muted (#5d564b light, #b0a697 dark) instead of --fg; 2px, offset 1px, radius 8px.
+   Guide title keyboard ring vs page          5.67 (before, --fg: 12.96)   7.78 (before 16.03)
+   Guide title ring vs focused field fill     5.07                         6.83
+   Step title keyboard ring vs paper          6.83 (before 15.61)          7.06 (before 14.54)
+   Step title ring vs focused field fill      6.08                         6.06
+   All eight pairs are at least 3:1; no other colour was needed. Pointer focus still outlineStyle none (data-focus-mode pointer).
+   Guide title text vs focused field fill (earlier run, unchanged): 11.58 / 14.06
+   Ring shape: 2px solid, offset 1px (before 2px), radius 8px (before 0)
+   Step title resting hairline vs paper       1.44 (same colour as the old underline; decorative)
+   Paper button border vs paper               1.44 (unchanged), fill vs paper 1.00 / 1.12
+   Chrome button border vs bar                1.78 (unchanged), fill vs bar 1.29
+   Instruction field border vs paper          1.44 (unchanged)
+   Selected row border vs rail                2.05 / 3.18 (before 5.67 / 7.78), see 2.
+   Keyboard rings on every other control are unchanged (2px solid, offset 2px); outlines follow each control's border radius.
+
+7. Editor stage rect (#editor-stage), 1366x768, stubbed capture 1280x2600, 14 states: baseline, Rectangle tool (R), Shapes menu
+   open (S) and closed, colour palette open and closed, Export menu open and closed, Ellipse segment, Privacy tool (P) and
+   menu closed, Move (V), Crop (C) and left (Esc). Worst delta vs baseline: 0 px (before: 0 px).
+
+8. Print (Preview of the 5-step sample, A4, printBackground, Page.printToPDF; plus print-emulated layout of the document)
+              before                          after
+   light      6 pages, 269327 B               6 pages, 269327 B
+   dark       6 pages, 269327 B               6 pages, 269327 B
+   print layout (24 nodes: rects, colours, shadows, radii, display; chrome display) sha256 prefix: cb7c6437c0ddf5c7 in all four runs.
+   Chrome (.topbar, .preview-actions, .preview-status) display none under print in both builds (included in the hash).
+
+9. Overflow scan (documentElement.scrollWidth <= clientWidth and no visible, unclipped element past the viewport)
+   my-guides, workspace, preview, popup page, editor (stubbed capture) at 1366, 560, 420: all "ok" in before and after.
+
+10. Loading state (Preview, script-slowed): see after-pv-loading-SCRIPT-SLOWED-light-1366.png: status "Preparing guide...", document
+    aria-busy=true, step 1 slot reserves the 1200x700 aspect ratio with "Rendering..." text. before: no aria-busy, empty dashed box.

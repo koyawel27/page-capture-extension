@@ -4,6 +4,45 @@ Honest inventory of what does not work or only partially works in V1 (Phase A).
 None of these are hidden elsewhere; the preview surfaces truncation notices where
 applicable.
 
+## Hybrid finish direction (implemented 2026-11-15; owner acceptance pending)
+
+- **Guide and Step titles are multi-line text areas** (were single-line
+  inputs) so long titles wrap. Enter is swallowed and pasted line breaks
+  become spaces. Ids, labels, length limit and autosave are unchanged.
+- **Steps rail stability now comes from independently scrolling columns.**
+  The sticky rail and viewport floor (item 20) are removed. Measured 0 px at
+  1366x768 and 1024x768; not measured at other sizes or in headed Chrome.
+- **Bar Tab order changed in the editor:** Add to Guide and the saved-Step
+  actions now precede Copy and Export. The Guide chooser opens under the
+  right edge of the action row rather than under its button.
+- **Back control reads "Guides"**; accessible name stays "Back to My Guides".
+- **Document serif depends on the operating system** (Sitka on Windows;
+  Iowan, Charter, Cambria or Georgia elsewhere). Only Windows 11 rendered.
+- **Sheet is narrow between 821 and 1100 px** and the column is capped at
+  868 px on very wide windows.
+- **My Guides cover is not a Tab stop** (the title link is); pointer users
+  can click either.
+- **Preview keeps the "Preview" eyebrow and "Step N — Title" headings**; the
+  reference's number glyph was not adopted.
+- **Eight editor E2E filters were not repeated after three late source
+  fixes**; see HANDOFF. The full inventory and full unit suite were not run.
+
+## Workbench finish polish (implemented 2026-11-13; owner acceptance pending)
+
+- **Edit / Preview click bursts are one navigation.** The first click wins
+  and later clicks in the burst are dropped (unchanged router behaviour).
+- **View fade is unverified outside a visible headless page.** It is skipped
+  in hidden tabs, so the E2E run only proves it leaves no class and full
+  opacity behind.
+- **Workspace step list appears after the shell.** The load order was not
+  changed; the fade covers the shell only.
+- **Preview slots reserve height only when the saved step document records
+  its size.** Otherwise the slot grows when the image settles.
+- **Resting borders were not softened**; only the selected Step border and
+  the title focus ring changed. The popup's active-guide block and chip keep
+  a brass stripe.
+- **Guide title text moved about 8 px right** to align with the description.
+
 ## Workbench integration (implemented 2026-11-12, corrected 2026-11-13; owner acceptance pending)
 
 - **Whole-page overview pauses above 50 megapixels** (about 1280x39,000).

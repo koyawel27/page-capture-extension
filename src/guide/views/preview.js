@@ -15,14 +15,15 @@
 
 import { parseEditorDocument } from '../../preview/editor-document-io.js';
 import { canvasToBlob, flattenEditorDocument } from '../../preview/editor-flatten.js';
-import { buildWorkspaceUrl } from '../guide-nav.js';
-import { brandMark, currentViewItem, setButtonContent, viewSwitch } from '../guide-chrome.js';
+import { buildMyGuidesUrl, buildWorkspaceUrl } from '../guide-nav.js';
+import { backToGuidesButton, brandMark, currentViewItem, icon, setButtonContent, viewSwitch } from '../guide-chrome.js';
 import {
   buildPreviewModel,
   createPrintRequest,
   derivePreviewSummary,
   previewPrintAvailability,
   previewShotFailureText,
+  previewShotSize,
   previewStepHeading,
 } from '../guide-ui.js';
 import { renderPreviewShot, renderPreviewShotsSequentially } from '../preview-render.js';
@@ -32,6 +33,7 @@ const MISSING_STEP_TEXT = 'This saved step could not be loaded.';
 const STEPS_LOAD_FAILED_TEXT = 'Steps could not be loaded. Your saved guide was not modified.';
 const SHOT_FAILURE_LEAD_TEXT = 'This screenshot could not be rendered.';
 const PREVIEW_LOADING_TEXT = 'Preparing guide…';
+const SHOT_RENDERING_TEXT = 'Rendering…';
 const PREVIEW_GAPS_TEXT = 'Some screenshots could not be rendered. They will appear as unavailable steps in the printed guide.';
 
 function el(tag, props = {}, children = []) {
@@ -83,7 +85,14 @@ export function renderPreview({ store, section, guide, navigate, returnStepId = 
       void navigate(buildWorkspaceUrl(guideId, returnStepId));
     },
   });
-  setButtonContent(backButton, 'pencil', 'Edit');
+  backButton.replaceChildren(icon('pencil', { size: 14 }));
+  backButton.append(el('span', { class: 'btn-label', text: 'Edit' }));
+  // Hybrid finish: the back-arrow Guides button leads the bar in Preview too
+  // (same navigate() path as the Workspace's; Preview's dispose is read-only
+  // and always allows leaving).
+  const guidesButton = backToGuidesButton(() => {
+    void navigate(buildMyGuidesUrl());
+  });
   const printButton = el('button', {
     class: 'btn btn-primary',
     type: 'button',
@@ -95,7 +104,7 @@ export function renderPreview({ store, section, guide, navigate, returnStepId = 
   });
   setButtonContent(printButton, 'printer', 'Print');
   const actionBar = el('div', { class: 'preview-actions chrome-bar' }, [
-    el('div', { class: 'chrome-start' }, [brandMark()]),
+    el('div', { class: 'chrome-start' }, [brandMark(), guidesButton]),
     el('div', { class: 'chrome-center' }, [viewSwitch([backButton, currentViewItem('Preview', 'eye')])]),
     el('div', { class: 'chrome-end' }, [printButton]),
   ]);
@@ -109,9 +118,25 @@ export function renderPreview({ store, section, guide, navigate, returnStepId = 
     isAvailable: () => printAvailable && !disposed,
     invoke: () => window.print(),
   });
-  const doc = el('article', { class: 'preview-doc' });
-  const titleHeading = el('h1', { class: 'preview-title', tabindex: '-1' });
-  section.append(actionBar, statusLine, doc);
+  // aria-busy marks the document region while shots render (cleared by
+  // writeSettled); the status line above stays the one live channel.
+  const doc = el('article', { class: 'preview-doc', 'aria-busy': 'true' });
+  const titleHeading = el('h1', { class: 'preview-title', tabindex: '-1', text: guide.title });
+  // The title and eyebrow are part of the shell from the first frame (the
+  // guide record is already known), so the document never flashes empty and
+  // the router's focus() lands on a mounted heading. The body below them is
+  // replaced as a unit and never touches these two nodes.
+  const eyebrow = el('p', { class: 'preview-eyebrow', text: 'Preview' });
+  doc.append(eyebrow, titleHeading);
+  function setDocBody(...nodes) {
+    while (titleHeading.nextSibling) titleHeading.nextSibling.remove();
+    doc.append(...nodes.filter(Boolean));
+  }
+  // The status line and the document live in one scroll region under the bar
+  // (screen CSS only: print flows them as plain blocks), so the bar keeps the
+  // full window width in both views and the Edit | Preview switch cannot
+  // move when a page scrollbar appears.
+  section.append(actionBar, el('div', { class: 'preview-scroll' }, [statusLine, doc]));
   section.dataset.previewState = 'loading';
   section.dataset.previewHasGaps = 'false';
 
@@ -124,11 +149,7 @@ export function renderPreview({ store, section, guide, navigate, returnStepId = 
     } catch {
       if (disposed) return;
       titleHeading.textContent = guide.title;
-      doc.replaceChildren(
-        el('p', { class: 'preview-eyebrow', text: 'Preview' }),
-        titleHeading,
-        el('p', { class: 'preview-error', role: 'alert', text: STEPS_LOAD_FAILED_TEXT }),
-      );
+      setDocBody(el('p', { class: 'preview-error', role: 'alert', text: STEPS_LOAD_FAILED_TEXT }));
       writeSettled();
       return;
     }
@@ -141,9 +162,7 @@ export function renderPreview({ store, section, guide, navigate, returnStepId = 
     const jobs = [];
     const byId = new Map((records ?? []).map((record) => [record?.id, record]));
     const stepBlocks = model.steps.map((step) => renderStep(step, jobs, byId));
-    doc.replaceChildren(
-      el('p', { class: 'preview-eyebrow', text: 'Preview' }),
-      titleHeading,
+    setDocBody(
       ...(model.description ? [el('p', { class: 'preview-description', text: model.description })] : []),
       ...(model.empty ? [el('p', { class: 'preview-empty', text: EMPTY_GUIDE_TEXT })] : []),
       ...stepBlocks,
@@ -174,12 +193,22 @@ export function renderPreview({ store, section, guide, navigate, returnStepId = 
     } else {
       // Structural slot until the sequential pipeline replaces it (Slice B);
       // the data-step-id lets later slices address the step without re-query.
+      // Honest loading state: a neutral box with visible "Rendering…" text.
+      // When the saved document records the output size, the box reserves
+      // that aspect ratio (screen CSS only), so the page does not jump as
+      // images settle. The accessible name says it is rendering; the live
+      // announcement stays with the single status line.
       const slot = el('div', {
         class: 'preview-shot-slot',
         role: 'img',
-        'aria-label': `Step ${step.number} screenshot placeholder`,
+        'aria-label': `Step ${step.number} screenshot, rendering`,
         ...(step.stepId ? { dataset: { stepId: step.stepId } } : {}),
-      });
+      }, [el('span', { class: 'preview-shot-rendering', text: SHOT_RENDERING_TEXT })]);
+      const size = previewShotSize(byId.get(step.stepId)?.doc);
+      if (size) {
+        slot.classList.add('has-ratio');
+        slot.style.setProperty('--shot-ratio', `${size.width} / ${size.height}`);
+      }
       parts.push(slot);
       jobs.push({ number: step.number, stepId: step.stepId, slot, step: byId.get(step.stepId) ?? null });
     }
@@ -198,10 +227,15 @@ export function renderPreview({ store, section, guide, navigate, returnStepId = 
   const renderCounts = { total: 0, settled: 0, failed: 0, empty: true };
 
   function writeSettled() {
+    // A replaced Preview shares #view-preview with its successor: a late
+    // settle must never write the section datasets, the status line or the
+    // Print button once this view is disposed.
+    if (disposed) return;
     const summary = derivePreviewSummary(renderCounts);
     const availability = previewPrintAvailability({ state: summary.state, empty: renderCounts.empty });
     printAvailable = availability.enabled;
     printButton.disabled = !availability.enabled;
+    doc.setAttribute('aria-busy', summary.state === 'settled' ? 'false' : 'true');
     section.dataset.previewState = summary.state;
     section.dataset.previewHasGaps = String(summary.hasFailures);
     if (summary.state !== 'settled') {
@@ -255,6 +289,7 @@ export function renderPreview({ store, section, guide, navigate, returnStepId = 
           }
           shotUrls.delete(outcome.url);
           URL.revokeObjectURL(outcome.url);
+          if (disposed) return outcome;
           renderCounts.settled += 1;
           writeSettled();
           return outcome;

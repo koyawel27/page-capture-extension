@@ -1,0 +1,31 @@
+[e2e] starting fixture server...
+[e2e] fixtures at http://127.0.0.1:59374/fixture/
+
+[e2e] === suite === building test extension...
+[e2e] launching C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe (headless)...
+[e2e] DevTools on port 59375
+[e2e] extension loaded: kcikcpfdhddbamhccpodkcehjdjmoblf
+[e2e] 0.0s  START guides-ui autosave + conflict
+[e2e] runner keepalive attached (background throttling disabled, active state re-asserted every 10s)
+[e2e] suite: runner open; waiting for report (up to 7 min)...
+[e2e] 6.3s  #1  PASS  guides-ui: autosave persistence, rapid sequential edits, real two-context revision conflict
+[e2e] 6.3s  START guide-step-edit conflict: shared-revision race, banner, reload, return
+[e2e] 15.6s  heartbeat
+[e2e] 27.1s  #2  PASS  guide-step-edit conflict: shared-revision race, banner, reload, return
+[e2e] 27.1s  START guide-preview-blocked: conflict refusal preserves workspace, recovery opens
+[e2e] 27.9s  #3  PASS  guide-preview-blocked: conflict refusal preserves workspace, recovery opens
+[e2e] suite: 3 passed, 0 failed
+
+=== E2E RESULTS ===
+PASS  guides-ui: autosave persistence, rapid sequential edits, real two-context revision conflict
+PASS  guide-step-edit conflict: shared-revision race, banner, reload, return
+PASS  guide-preview-blocked: conflict refusal preserves workspace, recovery opens
+
+3 passed, 0 failed in 1 part(s) (Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36 Edg/157.0.0.0)
+
+--- runner log ---
+runner starting; base = http://127.0.0.1:59374/fixture/ focus = conflict part = -
+PASS guides-ui: autosave persistence, rapid sequential edits, real two-context revision conflict
+PASS guide-step-edit conflict: shared-revision race, banner, reload, return
+PASS guide-preview-blocked: conflict refusal preserves workspace, recovery opens
+SUMMARY 3 passed, 0 failed

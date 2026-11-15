@@ -1,0 +1,70 @@
+[e2e] starting fixture server...
+[e2e] fixtures at http://127.0.0.1:58000/fixture/
+
+[e2e] === suite === building test extension...
+[e2e] launching C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe (headless)...
+[e2e] DevTools on port 58001
+[e2e] extension loaded: kcikcpfdhddbamhccpodkcehjdjmoblf
+[e2e] 0.0s  START stage5 text core
+[e2e] 0.0s  fixture: opening
+[e2e] 0.8s  fixture: opened
+[e2e] 1.2s  capture: sending CAPTURE_START
+[e2e] 1.5s  capture: ack received
+[e2e] runner keepalive attached (background throttling disabled, active state re-asserted every 10s)
+[e2e] suite: runner open; waiting for report (up to 7 min)...
+[e2e] 12.2s  #1  PASS  preview: Text create, click-outside/keyboard commit, edit, move, history, and export
+[e2e] 12.2s  cleanup enter
+[e2e] 12.3s  cleanup done
+[e2e] 12.3s  START stage5 text keyboard
+[e2e] 12.3s  fixture: opening
+[e2e] 13.2s  fixture: opened
+[e2e] 13.2s  capture: sending CAPTURE_START
+[e2e] 13.2s  capture: ack received
+[e2e] 15.2s  heartbeat
+[e2e] 22.2s  #2  PASS  preview: Text multiline keyboard isolation, empty behavior, and Crop
+[e2e] 22.2s  cleanup enter
+[e2e] 22.2s  cleanup done
+[e2e] 22.2s  START stage5 tall text
+[e2e] 22.2s  fixture: opening
+[e2e] 24.5s  fixture: opened
+[e2e] 24.5s  capture: sending CAPTURE_START
+[e2e] 24.5s  capture: ack received
+[e2e] 30.2s  heartbeat
+[e2e] 37.2s  #3  PASS  preview: Text remains source-aligned through tall-editor scrolling, zoom, edit, and export
+[e2e] 37.3s  cleanup enter
+[e2e] 37.3s  cleanup done
+[e2e] 37.3s  START stage5 text resize
+[e2e] 37.3s  fixture: opening
+[e2e] 39.2s  fixture: opened
+[e2e] 39.2s  capture: sending CAPTURE_START
+[e2e] 39.2s  capture: ack received
+[e2e] 45.2s  heartbeat
+[e2e] 53.2s  #4  PASS  preview: Text resize corners scale, sides rewrap, release keeps result, Escape/no-op add no history
+[e2e] 53.2s  cleanup enter
+[e2e] 53.2s  cleanup done
+[e2e] 53.2s  START stage5 text long word
+[e2e] 54.5s  #5  PASS  preview: long unbroken Text stays fully visible in the inline editor (exact 40xA reproduction)
+[e2e] suite: 5 passed, 0 failed
+
+=== E2E RESULTS ===
+PASS  preview: Text create, click-outside/keyboard commit, edit, move, history, and export
+PASS  preview: Text multiline keyboard isolation, empty behavior, and Crop
+PASS  preview: Text remains source-aligned through tall-editor scrolling, zoom, edit, and export
+PASS  preview: Text resize corners scale, sides rewrap, release keeps result, Escape/no-op add no history
+PASS  preview: long unbroken Text stays fully visible in the inline editor (exact 40xA reproduction)
+
+5 passed, 0 failed in 1 part(s) (Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36 Edg/157.0.0.0)
+
+--- runner log ---
+runner starting; base = http://127.0.0.1:58000/fixture/ focus = text part = -
+tabs: 1576523272  | 1576523274 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1576523276*
+PASS preview: Text create, click-outside/keyboard commit, edit, move, history, and export
+tabs: 1576523272  | 1576523274 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1576523280*http://127.0.0.1:58000/fixture/short.html
+PASS preview: Text multiline keyboard isolation, empty behavior, and Crop
+tabs: 1576523272  | 1576523274 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1576523284*http://127.0.0.1:58000/fixture/medium.html
+PASS preview: Text remains source-aligned through tall-editor scrolling, zoom, edit, and export
+tabs: 1576523272  | 1576523274 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1576523288*http://127.0.0.1:58000/fixture/short.html
+PASS preview: Text resize corners scale, sides rewrap, release keeps result, Escape/no-op add no history
+PASS preview: long unbroken Text stays fully visible in the inline editor (exact 40xA reproduction)
+SUMMARY 5 passed, 0 failed
+EXIT 0

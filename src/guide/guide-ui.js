@@ -324,6 +324,23 @@ export function buildPreviewModel({ guide, stepRecords } = {}) {
 }
 
 /**
+ * Known output size of a Preview screenshot, read from the persisted step
+ * document without parsing it (finish polish: the loading placeholder can
+ * reserve the image box so the document does not jump as images settle).
+ * The flatten seam draws exactly the crop, or the whole image when there is
+ * no crop. Anything not a plain positive integer pair yields null and the
+ * placeholder keeps its fixed minimum height. Pure and DOM-free.
+ */
+export function previewShotSize(doc) {
+  if (!doc || typeof doc !== 'object') return null;
+  const crop = doc.cropRect && typeof doc.cropRect === 'object' ? doc.cropRect : null;
+  const width = crop ? crop.width : doc.imageWidth;
+  const height = crop ? crop.height : doc.imageHeight;
+  const valid = (n) => Number.isInteger(n) && n > 0 && n <= 100000;
+  return valid(width) && valid(height) ? { width, height } : null;
+}
+
+/**
  * Bounded user-facing reason lines for Preview screenshot failures (M-G5
  * Slice B). Unknown reasons collapse to the generic render failure — the
  * taxonomy visible to owners stays fixed.

@@ -1,0 +1,95 @@
+[e2e] starting fixture server...
+[e2e] fixtures at http://127.0.0.1:62897/fixture/
+
+[e2e] === part 1/3 === building test extension...
+[e2e] launching C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe (headless)...
+[e2e] DevTools on port 62898
+[e2e] extension loaded: kcikcpfdhddbamhccpodkcehjdjmoblf
+[e2e] 0.0s  START editor overview
+[e2e] 0.0s  fixture: opening
+[e2e] runner keepalive attached (background throttling disabled, active state re-asserted every 10s)
+[e2e] part 1/3: runner open; waiting for report (up to 7 min)...
+[e2e] 3.7s  fixture: opened
+[e2e] 3.7s  capture: sending CAPTURE_START
+[e2e] 3.8s  capture: ack received
+[e2e] 15.6s  heartbeat
+[e2e] 30.5s  heartbeat
+[e2e] 45.5s  heartbeat
+[e2e] 60.6s  heartbeat
+[e2e] 75.5s  heartbeat
+[e2e] 90.5s  heartbeat
+[e2e] 161.8s  heartbeat
+[e2e] 221.8s  #1  PASS  preview: whole-page overview navigates only, stays privacy-safe, follows zoom/crop
+[e2e] 221.8s  cleanup enter
+[e2e] 221.8s  heartbeat
+[e2e] 221.9s  cleanup done
+[e2e] part 1/3: 1 passed, 0 failed
+
+[e2e] === part 2/3 === building test extension...
+[e2e] launching C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe (headless)...
+[e2e] DevTools on port 65273
+[e2e] extension loaded: kcikcpfdhddbamhccpodkcehjdjmoblf
+[e2e] 0.0s  fixture: opening
+[e2e] 0.0s  START editor overview privacy
+[e2e] 1.9s  fixture: opened
+[e2e] 1.9s  capture: sending CAPTURE_START
+[e2e] 1.9s  capture: ack received
+[e2e] runner keepalive attached (background throttling disabled, active state re-asserted every 10s)
+[e2e] part 2/3: runner open; waiting for report (up to 7 min)...
+[e2e] 15.9s  heartbeat
+[e2e] 19.9s  ov2 a-create
+[e2e] 25.9s  ov2 c-move
+[e2e] 29.9s  ov2 group
+[e2e] 30.9s  heartbeat
+[e2e] 33.9s  ov2 d-cancel
+[e2e] 37.9s  ov2 e-undo
+[e2e] 44.2s  #1  PASS  preview: overview hides outdated pixels at once on privacy gestures, undo/redo and cancel
+[e2e] 44.2s  cleanup enter
+[e2e] 44.3s  cleanup done
+[e2e] part 2/3: 1 passed, 0 failed
+
+[e2e] === part 3/3 === building test extension...
+[e2e] launching C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe (headless)...
+[e2e] DevTools on port 64186
+[e2e] extension loaded: kcikcpfdhddbamhccpodkcehjdjmoblf
+[e2e] 0.0s  START editor overview rapid
+[e2e] 0.0s  fixture: opening
+[e2e] runner keepalive attached (background throttling disabled, active state re-asserted every 10s)
+[e2e] part 3/3: runner open; waiting for report (up to 7 min)...
+[e2e] 2.9s  fixture: opened
+[e2e] 3.0s  capture: sending CAPTURE_START
+[e2e] 3.0s  capture: ack received
+[e2e] 15.9s  heartbeat
+[e2e] 18.9s  ov2 fg-rapid
+[e2e] 25.3s  ov2 h-pointer
+[e2e] 26.0s  ov2 i-aria
+[e2e] 31.0s  heartbeat
+[e2e] 38.0s  #1  PASS  preview: overview survives rapid edits and in-flight renders; pointer path and strip ARIA
+[e2e] 38.0s  cleanup enter
+[e2e] 38.0s  cleanup done
+[e2e] part 3/3: 1 passed, 0 failed
+
+=== E2E RESULTS ===
+PASS  preview: whole-page overview navigates only, stays privacy-safe, follows zoom/crop
+PASS  preview: overview hides outdated pixels at once on privacy gestures, undo/redo and cancel
+PASS  preview: overview survives rapid edits and in-flight renders; pointer path and strip ARIA
+
+3 passed, 0 failed in 3 part(s) (Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36 Edg/157.0.0.0)
+
+--- runner log ---
+runner starting; base = http://127.0.0.1:62897/fixture/ focus = overview part = 1/3
+focus overview part 1/3: scenarios editor overview
+tabs: 1786323162  | 1786323164 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1786323166*http://127.0.0.1:62897/fixture/tall-10000.html
+PASS preview: whole-page overview navigates only, stays privacy-safe, follows zoom/crop
+SUMMARY 1 passed, 0 failed
+runner starting; base = http://127.0.0.1:62897/fixture/ focus = overview part = 2/3
+focus overview part 2/3: scenarios editor overview privacy
+tabs: 442135222  | 442135224 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 442135226*
+PASS preview: overview hides outdated pixels at once on privacy gestures, undo/redo and cancel
+SUMMARY 1 passed, 0 failed
+runner starting; base = http://127.0.0.1:62897/fixture/ focus = overview part = 3/3
+focus overview part 3/3: scenarios editor overview rapid
+tabs: 1207350793  | 1207350795 chrome-extension://kcikcpfdhddbamhccpodkcehjdjmo | 1207350797*
+PASS preview: overview survives rapid edits and in-flight renders; pointer path and strip ARIA
+SUMMARY 1 passed, 0 failed
+EXIT 0

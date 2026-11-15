@@ -1,0 +1,31 @@
+[e2e] starting fixture server...
+[e2e] fixtures at http://127.0.0.1:58287/fixture/
+
+[e2e] === suite === building test extension...
+[e2e] launching C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe (headless)...
+[e2e] DevTools on port 58288
+[e2e] extension loaded: kcikcpfdhddbamhccpodkcehjdjmoblf
+[e2e] 0.0s  START guide-step-management text
+[e2e] runner keepalive attached (background throttling disabled, active state re-asserted every 10s)
+[e2e] suite: runner open; waiting for report (up to 7 min)...
+[e2e] 4.2s  #1  PASS  guide-step-management: step text autosave, switch flush, conflict
+[e2e] 4.2s  START guide-step-management reorder delete
+[e2e] 15.0s  heartbeat
+[e2e] 21.7s  #2  PASS  guide-step-management: reorder, delete, cover, responsive
+[e2e] 21.7s  START guide-step-management p3 presentation stability
+[e2e] 22.7s  #3  PASS  guide-step-management: A5.1P3 title focus modality, Steps rail stays put on bottom tall→short switch
+[e2e] suite: 3 passed, 0 failed
+
+=== E2E RESULTS ===
+PASS  guide-step-management: step text autosave, switch flush, conflict
+PASS  guide-step-management: reorder, delete, cover, responsive
+PASS  guide-step-management: A5.1P3 title focus modality, Steps rail stays put on bottom tall→short switch
+
+3 passed, 0 failed in 1 part(s) (Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36 Edg/157.0.0.0)
+
+--- runner log ---
+runner starting; base = http://127.0.0.1:58287/fixture/ focus = guide-step-management part = -
+PASS guide-step-management: step text autosave, switch flush, conflict
+PASS guide-step-management: reorder, delete, cover, responsive
+PASS guide-step-management: A5.1P3 title focus modality, Steps rail stays put on bottom tall→short switch
+SUMMARY 3 passed, 0 failed
